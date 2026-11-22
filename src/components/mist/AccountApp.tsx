@@ -1154,6 +1154,7 @@ function Conversation({
   const [tagQuery, setTagQuery] = useState("");
   const [tagHits, setTagHits] = useState<LiveMsg[] | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
+  const [pictureId, setPictureId] = useState<number | null>(null);
   const loadingRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1165,6 +1166,7 @@ function Conversation({
     setConfirmDelete(false);
     setTagQuery("");
     setTagHits(null);
+    setPictureId(null);
   }, [row.key]);
 
   useLayoutEffect(() => {
@@ -1339,11 +1341,11 @@ function Conversation({
                   {album.length > 1 ? (
                     <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
                       {album.map((item) => (
-                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album />
+                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album onOpen={() => setPictureId(item.id)} />
                       ))}
                     </div>
                   ) : msg.visual ? (
-                    <MediaFrame chatKey={row.key} msg={msg} />
+                    <MediaFrame chatKey={row.key} msg={msg} onOpen={() => setPictureId(msg.id)} />
                   ) : null}
                   {caption ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
@@ -1517,6 +1519,15 @@ function Conversation({
           </div>
         </BottomSheet>
       ) : null}
+      {pictureId != null ? (
+        <PicturePage
+          chatKey={row.key}
+          items={shown.filter((item) => item.visual === "photo" || item.visual === "video")}
+          currentId={pictureId}
+          onCurrent={setPictureId}
+          onClose={() => setPictureId(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1594,7 +1605,7 @@ function Toggle({ label, detail, on, onToggle }: { label: string; detail: string
   );
 }
 
-function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: LiveMsg; album?: boolean }) {
+function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; msg: LiveMsg; album?: boolean; onOpen?: () => void }) {
   const [visible, setVisible] = useState(false);
   const [image, setImage] = useState("");
   const [clip, setClip] = useState("");
@@ -1603,7 +1614,6 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
   const [busy, setBusy] = useState(false);
   const [ratio, setRatio] = useState(0);
   const [attempt, setAttempt] = useState(0);
-  const [zoomed, setZoomed] = useState(false);
   const [playerNote, setPlayerNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
 
@@ -1713,7 +1723,7 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
   return (
     <div ref={box} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       {image ? (
-        <button type="button" className="block w-full" aria-label="放大相片" onClick={() => setZoomed(true)}>
+        <button type="button" className="block w-full" aria-label="放大相片" onClick={() => onOpen?.()}>
           <img src={image} alt="相片" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} />
         </button>
       ) : null}
@@ -1750,11 +1760,104 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
           無法載入，再試一次
         </button>
       ) : null}
-      {zoomed && image ? (
-        <div className="mist-fade fixed inset-0 z-modal grid place-items-center bg-scrim p-4" role="dialog" aria-label="相片" onClick={() => setZoomed(false)}>
-          <img src={image} alt="相片" className="max-h-full max-w-full object-contain" />
-        </div>
-      ) : null}
+    </div>
+  );
+}
+
+function PicturePage({
+  chatKey,
+  items,
+  currentId,
+  onCurrent,
+  onClose,
+}: {
+  chatKey: string;
+  items: LiveMsg[];
+  currentId: number;
+  onCurrent: (id: number) => void;
+  onClose: () => void;
+}) {
+  const index = items.findIndex((item) => item.id === currentId);
+  const msg = index >= 0 ? items[index] : undefined;
+  const [url, setUrl] = useState("");
+  const [big, setBig] = useState(false);
+
+  useEffect(() => {
+    setBig(false);
+    setUrl("");
+  }, [msg?.id]);
+
+  useEffect(() => {
+    if (!msg) return;
+    let dead = false;
+    void mediaObjectUrl(chatKey, msg.id, msg.visual === "photo" ? "image" : "poster").then((next) => {
+      if (!dead && next) setUrl(next);
+    });
+    return () => {
+      dead = true;
+    };
+  }, [chatKey, msg]);
+
+  useEffect(() => {
+    const block = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const go = (step: number) => {
+      if (index < 0) return;
+      const next = items[index + step];
+      if (next) onCurrent(next.id);
+    };
+    const down = (event: MouseEvent) => {
+      if (event.button === 1) {
+        block(event);
+        setBig((value) => !value);
+      } else if (event.button === 3) {
+        block(event);
+        go(-1);
+      } else if (event.button === 4) {
+        block(event);
+        go(1);
+      }
+    };
+    const swallow = (event: MouseEvent) => {
+      if (event.button === 1 || event.button === 3 || event.button === 4) block(event);
+    };
+    window.addEventListener("mousedown", down, true);
+    window.addEventListener("mouseup", swallow, true);
+    window.addEventListener("auxclick", swallow, true);
+    window.addEventListener("wheel", block, { capture: true, passive: false });
+    window.addEventListener("keydown", block, true);
+    window.addEventListener("contextmenu", block, true);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("mousedown", down, true);
+      window.removeEventListener("mouseup", swallow, true);
+      window.removeEventListener("auxclick", swallow, true);
+      window.removeEventListener("wheel", block, true);
+      window.removeEventListener("keydown", block, true);
+      window.removeEventListener("contextmenu", block, true);
+      document.body.style.overflow = previous;
+    };
+  }, [index, items, onCurrent]);
+
+  if (!msg) return null;
+  return (
+    <div className="fixed inset-0 z-[100] cursor-default" role="dialog" aria-modal="true" aria-label="圖片" onClick={onClose}>
+      <button type="button" className="absolute top-4 right-4 z-10 grid size-11 place-items-center rounded-full bg-ink/80 text-panel" aria-label="關閉" onClick={onClose}>
+        <X className="size-5" />
+      </button>
+      {url ? (
+        <img
+          src={url}
+          alt=""
+          onClick={(event) => event.stopPropagation()}
+          className={cn("absolute top-1/2 left-1/2 max-h-[92dvh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 object-contain", big && "scale-[2]")}
+        />
+      ) : (
+        <p className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-ivory">載入圖片…</p>
+      )}
     </div>
   );
 }
