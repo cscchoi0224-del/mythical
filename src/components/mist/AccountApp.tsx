@@ -98,6 +98,8 @@ export function AccountApp() {
   const setTheme = useMist((s) => s.setTheme);
   const compact = useMist((s) => s.compact);
   const setCompact = useMist((s) => s.setCompact);
+  const frame = useMist((s) => s.frame);
+  const setFrame = useMist((s) => s.setFrame);
   const showPreview = useMist((s) => s.showPreview);
   const setShowPreview = useMist((s) => s.setShowPreview);
 
@@ -662,6 +664,24 @@ export function AccountApp() {
               </div>
               <div className="mt-4 flex flex-col">
                 <Toggle label="緊湊列表" detail="對話列收短一點" on={compact} onToggle={() => setCompact(!compact)} />
+                <div className="flex items-center gap-3 border-b border-line py-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">對話框</span>
+                    <span className="block text-xs text-muted">訊息泡泡的大小</span>
+                  </span>
+                  <span className="flex rounded-full bg-mist p-1">
+                    {(["sm", "md", "lg"] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setFrame(size)}
+                        className={cn("h-8 rounded-full px-3 text-xs font-medium", frame === size ? "bg-brass text-on-mint" : "text-muted")}
+                      >
+                        {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
+                      </button>
+                    ))}
+                  </span>
+                </div>
                 <Toggle label="訊息預覽" detail="列表顯示最後一句" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
               </div>
               {confirmOut ? (
@@ -1139,6 +1159,7 @@ function Conversation({
   targets: LiveRow[];
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const frame = useMist((s) => s.frame);
   const stick = useRef(true);
   const adjust = useRef<number | null>(null);
   const seenKey = useRef(row.key);
@@ -1324,7 +1345,8 @@ function Conversation({
                     setConfirmDelete(false);
                   }}
                   className={cn(
-                    "max-w-[85%] rounded-3xl text-left",
+                    "w-full rounded-3xl text-left",
+                    frame === "sm" ? "max-w-72" : frame === "lg" ? "max-w-4xl" : "max-w-xl",
                     album.length > 1 || msg.visual ? "w-full p-1" : "px-3.5 py-2",
                     msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them",
                     picked && "ring-2 ring-mint",
@@ -1780,10 +1802,10 @@ function PicturePage({
   const index = items.findIndex((item) => item.id === currentId);
   const msg = index >= 0 ? items[index] : undefined;
   const [url, setUrl] = useState("");
-  const [big, setBig] = useState(false);
+  const [scale, setScale] = useState(1);
 
   useEffect(() => {
-    setBig(false);
+    setScale(1);
     setUrl("");
   }, [msg?.id]);
 
@@ -1809,10 +1831,7 @@ function PicturePage({
       if (next) onCurrent(next.id);
     };
     const down = (event: MouseEvent) => {
-      if (event.button === 1) {
-        block(event);
-        setBig((value) => !value);
-      } else if (event.button === 3) {
+      if (event.button === 3) {
         block(event);
         go(-1);
       } else if (event.button === 4) {
@@ -1821,12 +1840,17 @@ function PicturePage({
       }
     };
     const swallow = (event: MouseEvent) => {
-      if (event.button === 1 || event.button === 3 || event.button === 4) block(event);
+      if (event.button === 3 || event.button === 4) block(event);
+    };
+    const zoom = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setScale((value) => Math.min(4, Math.max(1, value + (event.deltaY < 0 ? 0.25 : -0.25))));
     };
     window.addEventListener("mousedown", down, true);
     window.addEventListener("mouseup", swallow, true);
     window.addEventListener("auxclick", swallow, true);
-    window.addEventListener("wheel", block, { capture: true, passive: false });
+    window.addEventListener("wheel", zoom, { capture: true, passive: false });
     window.addEventListener("keydown", block, true);
     window.addEventListener("contextmenu", block, true);
     const previous = document.body.style.overflow;
@@ -1835,7 +1859,7 @@ function PicturePage({
       window.removeEventListener("mousedown", down, true);
       window.removeEventListener("mouseup", swallow, true);
       window.removeEventListener("auxclick", swallow, true);
-      window.removeEventListener("wheel", block, true);
+      window.removeEventListener("wheel", zoom, true);
       window.removeEventListener("keydown", block, true);
       window.removeEventListener("contextmenu", block, true);
       document.body.style.overflow = previous;
@@ -1853,7 +1877,8 @@ function PicturePage({
           src={url}
           alt=""
           onClick={(event) => event.stopPropagation()}
-          className={cn("absolute top-1/2 left-1/2 max-h-[92dvh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 object-contain", big && "scale-[2]")}
+          className="absolute top-1/2 left-1/2 max-h-[92dvh] max-w-[92vw] object-contain"
+          style={{ transform: `translate(-50%, -50%) scale(${scale})` }}
         />
       ) : (
         <p className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-ivory">載入圖片…</p>
