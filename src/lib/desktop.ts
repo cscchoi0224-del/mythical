@@ -12,6 +12,7 @@ export type DesktopPlayBody = {
   denoiseLevel?: string;
   deband?: string;
   closeOnEnd?: boolean;
+  fresh?: boolean;
   renderer?: string;
   gpuApi?: string;
   scale?: string;
