@@ -1217,6 +1217,24 @@ function Conversation({
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    const eat = (event: MouseEvent) => {
+      if (event.button !== 3 && event.button !== 4) return;
+      event.preventDefault();
+      if (pictureId == null) event.stopPropagation();
+    };
+    window.addEventListener("mousedown", eat, true);
+    window.addEventListener("mouseup", eat, true);
+    window.addEventListener("click", eat, true);
+    window.addEventListener("auxclick", eat, true);
+    return () => {
+      window.removeEventListener("mousedown", eat, true);
+      window.removeEventListener("mouseup", eat, true);
+      window.removeEventListener("click", eat, true);
+      window.removeEventListener("auxclick", eat, true);
+    };
+  }, [pictureId]);
+
+  useEffect(() => {
     stick.current = true;
     setSelected(null);
     setReply(null);
@@ -1781,7 +1799,24 @@ function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; 
   return (
     <div ref={box} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       {image ? (
-        <button type="button" className="block w-full" aria-label="放大相片" onClick={() => onOpen?.()}>
+        <button
+          type="button"
+          className="block w-full"
+          aria-label="放大相片"
+          onPointerDown={(event) => {
+            if (event.button === 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onAuxClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            if (event.button !== 0) return;
+            onOpen?.();
+          }}
+        >
           <img src={image} alt="相片" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} />
         </button>
       ) : null}
