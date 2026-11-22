@@ -30,6 +30,7 @@ export type LiveMsg = {
   seconds?: number;
   date: number;
   replyId?: number;
+  group: string;
 };
 
 type Ask = {
@@ -92,6 +93,7 @@ type AnyMsg = {
     document?: { mimeType?: string; size?: { toString(): string } | number; attributes?: DocAttr[]; thumbs?: Thumb[] };
   };
   action?: unknown;
+  groupedId?: { toString(): string } | string | number;
 };
 
 type Peer = { userId?: { toString(): string }; chatId?: { toString(): string }; channelId?: { toString(): string } };
@@ -201,6 +203,7 @@ export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
     seconds: info.seconds,
     date: ms(m.date),
     replyId: m.replyTo?.replyToMsgId,
+    group: m.groupedId && String(m.groupedId) !== "0" ? String(m.groupedId) : "",
   };
 }
 
@@ -568,10 +571,12 @@ export async function sendToPikPak(fromKey: string, messageId: number, text?: st
   persistSession();
 }
 
-export async function removeMessage(key: string, messageId: number) {
+export async function removeMessage(key: string, messageId: number | number[]) {
   const d = dialogs.get(key);
   if (!client || !d) return;
-  await client.deleteMessages(d.inputEntity as never, [messageId], { revoke: true });
+  const ids = (Array.isArray(messageId) ? messageId : [messageId]).filter((id) => Number.isFinite(id));
+  if (!ids.length) return;
+  await client.deleteMessages(d.inputEntity as never, ids, { revoke: true });
 }
 
 export function messageKey(m: AnyMsg) {

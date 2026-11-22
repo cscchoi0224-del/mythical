@@ -1293,8 +1293,13 @@ function Conversation({
         ) : null}
         {shown.map((msg, index) => {
           const prev = shown[index - 1];
+          if (msg.group && prev?.group === msg.group) return null;
+          const album = msg.group ? shown.filter((item) => item.group === msg.group) : [msg];
+          const caption = album.map((item) => item.text).filter(Boolean).join("\n");
+          const stamp = album[album.length - 1] ?? msg;
           const day = !prev || dayKey(prev.date) !== dayKey(msg.date);
           const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
+          const picked = album.some((item) => item.id === selected);
           return (
             <div key={msg.id}>
               {day && msg.date ? <p className="my-3 text-center text-xs text-faint">{dayLabel(msg.date)}</p> : null}
@@ -1316,9 +1321,9 @@ function Conversation({
                   }}
                   className={cn(
                     "max-w-[85%] rounded-3xl text-left",
-                    msg.visual ? "w-full p-1" : "px-3.5 py-2",
+                    album.length > 1 || msg.visual ? "w-full p-1" : "px-3.5 py-2",
                     msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them",
-                    selected === msg.id && "ring-2 ring-mint",
+                    picked && "ring-2 ring-mint",
                   )}
                 >
                   {!msg.out && row.kind === "group" && msg.from ? (
@@ -1329,15 +1334,23 @@ function Conversation({
                       {bodyOf(replyMsg)}
                     </span>
                   ) : null}
-                  {msg.visual ? <MediaFrame chatKey={row.key} msg={msg} /> : null}
-                  {msg.text ? (
-                    <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", msg.visual && "block px-2.5 pt-1.5")}>
-                      <Hashtags text={msg.text} onTag={findTag} />
+                  {album.length > 1 ? (
+                    <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
+                      {album.map((item) => (
+                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album />
+                      ))}
+                    </div>
+                  ) : msg.visual ? (
+                    <MediaFrame chatKey={row.key} msg={msg} />
+                  ) : null}
+                  {caption ? (
+                    <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
+                      <Hashtags text={caption} onTag={findTag} />
                     </span>
                   ) : null}
-                  {!msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
-                  <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", msg.visual && "px-2.5 pb-1")}>
-                    {msg.date ? clock(msg.date) : ""}
+                  {album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
+                  <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", (album.length > 1 || msg.visual) && "px-2.5 pb-1")}>
+                    {stamp.date ? clock(stamp.date) : ""}
                   </span>
                 </div>
               </div>
@@ -1399,11 +1412,13 @@ function Conversation({
               type="button"
               className="h-10 shrink-0 rounded-full bg-ink px-3 text-xs font-medium text-panel"
               onClick={() => {
-                const id = chosen.id;
+                const ids = chosen.group ? shown.filter((item) => item.group === chosen.group).map((item) => item.id) : [chosen.id];
                 setSelected(null);
                 setConfirmDelete(false);
-                void removeMessage(row.key, id)
-                  .then(() => onDeleted(id))
+                void removeMessage(row.key, ids)
+                  .then(() => {
+                    for (const item of ids) onDeleted(item);
+                  })
                   .catch((err) => onToast(humanize(err)));
               }}
             >
@@ -1577,7 +1592,7 @@ function Toggle({ label, detail, on, onToggle }: { label: string; detail: string
   );
 }
 
-function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
+function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: LiveMsg; album?: boolean }) {
   const [visible, setVisible] = useState(false);
   const [image, setImage] = useState("");
   const [clip, setClip] = useState("");
@@ -1671,7 +1686,7 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
     <div ref={box} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       {image ? (
         <button type="button" className="block w-full" aria-label="放大相片" onClick={() => setZoomed(true)}>
-          <img src={image} alt="相片" className="max-h-80 w-full rounded-2xl object-contain" />
+          <img src={image} alt="相片" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} />
         </button>
       ) : null}
       {clip ? (
@@ -1683,15 +1698,15 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
           autoPlay={msg.visual === "animation"}
           muted={msg.visual === "animation"}
           loop={msg.visual === "animation"}
-          className="max-h-80 w-full rounded-2xl bg-mist"
+          className={album ? "aspect-square w-full bg-mist object-cover" : "max-h-80 w-full rounded-2xl bg-mist"}
         />
       ) : null}
       {!image && !clip && !failed && msg.visual === "photo" ? (
-        <span className="grid h-36 place-items-center rounded-2xl bg-mist text-xs text-muted">載入相片…</span>
+        <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>載入相片…</span>
       ) : null}
       {!clip && msg.visual !== "photo" && !failed ? (
         <button type="button" className="relative block w-full" aria-label={busy ? "下載中" : "播放影片"} onClick={play}>
-          {poster ? <img src={poster} alt="" className="max-h-80 w-full rounded-2xl object-contain" /> : <span className="grid h-36 place-items-center rounded-2xl bg-mist text-xs text-muted">{msg.media || "影片"}</span>}
+          {poster ? <img src={poster} alt="" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
           <span className="absolute inset-0 grid place-items-center">
             <span className="grid size-12 place-items-center rounded-full bg-brass text-on-mint">
               {busy ? <Loader2 className="size-5 animate-spin" /> : <Play className="size-5 fill-current" />}
@@ -1703,7 +1718,7 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
         </button>
       ) : null}
       {failed ? (
-        <button type="button" className="grid h-24 w-full place-items-center rounded-2xl bg-mist px-3 text-xs text-muted" onClick={() => (msg.visual === "video" ? play() : setAttempt((n) => n + 1))}>
+        <button type="button" className={cn("grid w-full place-items-center bg-mist px-3 text-xs text-muted", album ? "aspect-square" : "h-24 rounded-2xl")} onClick={() => (msg.visual === "video" ? play() : setAttempt((n) => n + 1))}>
           無法載入，再試一次
         </button>
       ) : null}
