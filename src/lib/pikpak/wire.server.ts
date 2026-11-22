@@ -46,6 +46,7 @@ function num(value) {
 function humanize(reason, message) {
 	const blob = `${reason} ${message}`.toLowerCase();
 	if (blob.includes("invalid_account_or_password") || blob.includes("password") || blob.includes("invalid_grant")) return "帳號或密碼不正確，或登入已失效。";
+	if (blob.includes("client_secret") || blob.includes("not safe")) return "PikPak 拒絕更新登入。請在 Phoenix 重新登入後再保存。";
 	if (blob.includes("captcha")) return "PikPak 要求先完成驗證。";
 	if (blob.includes("verification") || blob.includes("otp") || blob.includes("phone")) return "這個帳號需要額外驗證。請先到 PikPak 官網登入一次，再回到 Phoenix。";
 	return message || reason || "PikPak 沒有回應。";
@@ -81,6 +82,19 @@ async function readBody(res) {
 			error_description: text.slice(0, 180)
 		};
 	}
+}
+function authHeaders(deviceId, captchaToken) {
+	const headers = {
+		"User-Agent": `ANDROID-${PACKAGE_NAME}/${CLIENT_VERSION}`,
+		"x-client-id": CLIENT_ID,
+		"x-client-version": CLIENT_VERSION,
+		"x-device-id": deviceId,
+		"x-device-model": "Pixel 7",
+		"x-os-version": "13",
+		Accept: "application/json"
+	};
+	if (captchaToken) headers["x-captcha-token"] = captchaToken;
+	return headers;
 }
 function baseHeaders(deviceId, captchaToken) {
 	const headers = {
@@ -197,7 +211,7 @@ async function refreshAccess(creds) {
 			method: "POST",
 			cache: "no-store",
 			headers: {
-				...baseHeaders(cap.creds.deviceId, cap.creds.captchaToken),
+				...authHeaders(cap.creds.deviceId, cap.creds.captchaToken),
 				"Content-Type": "application/json; charset=utf-8"
 			},
 			body: JSON.stringify({
@@ -764,7 +778,7 @@ async function login(input) {
 			method: "POST",
 			cache: "no-store",
 			headers: {
-				...baseHeaders(input.deviceId, token),
+				...authHeaders(input.deviceId, token),
 				"Content-Type": "application/json; charset=utf-8"
 			},
 			body: JSON.stringify({

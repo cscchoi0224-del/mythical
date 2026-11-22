@@ -304,6 +304,7 @@ function Library() {
 	const [dragOver, setDragOver] = useState(false);
 	const [downloadsOpen, setDownloadsOpen] = useState(false);
 	const [magnetsOpen, setMagnetsOpen] = useState(false);
+	const [magnetSeed, setMagnetSeed] = useState("");
 	const [localCrumbs, setLocalCrumbs] = useState([{ id: "local-root", name: "本地" }]);
 	const [localNeedsGrant, setLocalNeedsGrant] = useState(false);
 	const localRootRef = useRef(null);
@@ -1026,6 +1027,7 @@ function Library() {
 		if (!url) return;
 		setDownloadsOpen(false);
 		setMagnetsOpen(true);
+		setMagnetSeed(url);
 		const creds = useShelf.getState().creds;
 		if (!creds) {
 			setNote("請先登入 PikPak。");
@@ -2414,6 +2416,7 @@ function Library() {
 				},
 				children: downloadsOpen ? /* @__PURE__ */ jsx(DownloadsPage, {}) : magnetsOpen ? /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: here,
+					seed: magnetSeed,
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) : /* @__PURE__ */ jsxs("div", {

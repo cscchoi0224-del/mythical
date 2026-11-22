@@ -22,15 +22,21 @@ function phaseLabel(phase: string) {
 
 export function MagnetsPage({
   parentId,
+  seed = "",
   onAuthLost,
   onCaptcha,
 }: {
   parentId: string;
+  seed?: string;
   onAuthLost: () => void;
   onCaptcha: (url: string) => void;
 }) {
   const setCreds = useShelf((s) => s.setCreds);
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(seed);
+
+  useEffect(() => {
+    if (seed) setLink(seed);
+  }, [seed]);
   const [items, setItems] = useState<Task[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
