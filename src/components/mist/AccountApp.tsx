@@ -32,6 +32,8 @@ import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/mo
 import { createChatTag, readChatTags, removeChatTag, tagNames, toggleChatTag, type ChatTagBook } from "@/lib/mist/chat-tags";
 import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
+import { useRealm } from "@/lib/realm";
+import { useMagnetQueue } from "@/lib/magnet-queue";
 import {
   forwardMessage,
   humanize,
@@ -1479,7 +1481,15 @@ function Conversation({
                   ) : null}
                   {caption ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
-                      <Hashtags text={caption} onTag={findTag} />
+                      <Hashtags
+                        text={caption}
+                        onTag={findTag}
+                        onMagnet={(url) => {
+                          useRealm.getState().setRealm("phoenix");
+                          useMagnetQueue.getState().push(url);
+                          onToast(useShelf.getState().creds ? "正在保存到 PikPak" : "請先在 Phoenix 登入 PikPak");
+                        }}
+                      />
                     </span>
                   ) : null}
                   {album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
@@ -2043,27 +2053,45 @@ function PicturePage({
   );
 }
 
-function Hashtags({ text, onTag }: { text: string; onTag: (name: string) => void }) {
+function Hashtags({ text, onTag, onMagnet }: { text: string; onTag: (name: string) => void; onMagnet: (url: string) => void }) {
   const parts: ReactNode[] = [];
-  const re = /#([\p{L}\p{N}_]{1,64})/gu;
+  const re = /magnet:\?[^\s]+|#([\p{L}\p{N}_]{1,64})/gu;
   let last = 0;
   for (const match of text.matchAll(re)) {
     const index = match.index ?? 0;
     if (index > last) parts.push(text.slice(last, index));
-    const name = match[1] ?? "";
-    parts.push(
-      <button
-        key={`${index}-${name}`}
-        type="button"
-        className="text-mint underline decoration-mint/40 underline-offset-2"
-        onClick={(event) => {
-          event.stopPropagation();
-          onTag(name);
-        }}
-      >
-        #{name}
-      </button>,
-    );
+    if (match[0].startsWith("magnet:")) {
+      const url = match[0];
+      parts.push(
+        <button
+          key={`${index}-magnet`}
+          type="button"
+          className="magnet-link break-all text-left"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onMagnet(url);
+          }}
+        >
+          {url}
+        </button>,
+      );
+    } else {
+      const name = match[1] ?? "";
+      parts.push(
+        <button
+          key={`${index}-${name}`}
+          type="button"
+          className="text-mint underline decoration-mint/40 underline-offset-2"
+          onClick={(event) => {
+            event.stopPropagation();
+            onTag(name);
+          }}
+        >
+          #{name}
+        </button>,
+      );
+    }
     last = index + match[0].length;
   }
   if (last < text.length) parts.push(text.slice(last));

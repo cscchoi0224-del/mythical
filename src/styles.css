@@ -289,7 +289,22 @@ html[data-theme="light"] {
   .z-toast { z-index: 80; }
 }
 
-.scroll { overscroll-behavior: contain; }
+.magnet-link {
+  color: #f5c542;
+  font-weight: 650;
+  border-radius: 0.45rem;
+  padding: 0 0.2rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.magnet-link:hover,
+.magnet-link:focus-visible {
+  color: #ffe7a3;
+  background: rgba(245, 197, 66, 0.16);
+  box-shadow: 0 0 0 1px rgba(245, 197, 66, 0.5), 0 0 16px rgba(245, 197, 66, 0.62);
+  outline: none;
+}
 .scroll::-webkit-scrollbar { width: 10px; height: 10px; }
 .scroll::-webkit-scrollbar-thumb {
   background: var(--color-line);
