@@ -24,9 +24,9 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Avatar } from "@/components/mist/Avatar";
-import { ChimeraMark } from "@/components/mist/ChimeraMark";
 import { RealmSwitch } from "@/components/realm-switch";
 import { desktopPlayBlob } from "@/lib/desktop";
+import { withAppPrefix } from "@/lib/prefix";
 import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
 import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
@@ -575,9 +575,7 @@ export function AccountApp() {
             ) : (
               <div className="grid h-full place-items-center px-8 text-center">
                 <div>
-                  <span className="mx-auto grid size-14 place-items-center rounded-3xl bg-mint text-on-mint">
-                    <ChimeraMark className="size-10" />
-                  </span>
+                  <img src={withAppPrefix("/mythical.png")} alt="" className="mx-auto size-16 rounded-2xl" />
                   <p className="mt-4 text-lg font-semibold">選一個對話</p>
                   <p className="mt-1 text-sm text-muted">訊息直接跟 Telegram 往來，留在這部裝置。</p>
                 </div>
