@@ -44,6 +44,8 @@ import {
   logout,
   markRead,
   mediaObjectUrl,
+  beginVideoDownload,
+  cancelVideoDownload,
   removeMessage,
   restore,
   saveCreds,
@@ -1654,12 +1656,33 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
   }, [visible, chatKey, msg.id, msg.visual]);
 
   const play = () => {
-    if (clip || busy) return;
+    if (clip) return;
+    if (busy) {
+      cancelVideoDownload(chatKey, msg.id);
+      setBusy(false);
+      setRatio(0);
+      setPlayerNote("");
+      return;
+    }
+    const signal = beginVideoDownload(chatKey, msg.id);
+    signal.addEventListener(
+      "abort",
+      () => {
+        setBusy(false);
+        setRatio(0);
+        setPlayerNote("");
+      },
+      { once: true },
+    );
     setBusy(true);
     setFailed(false);
     setPlayerNote("");
-    void mediaObjectUrl(chatKey, msg.id, "video", (next) => setRatio(next))
+    setRatio(0);
+    void mediaObjectUrl(chatKey, msg.id, "video", (next) => {
+      if (!signal.aborted) setRatio(next);
+    }, signal)
       .then(async (url) => {
+        if (signal.aborted) return;
         if (!url) {
           setFailed(true);
           return;
@@ -1671,6 +1694,7 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
               ...picturePayload(),
             })
           : null;
+        if (signal.aborted) return;
         if (onDesktop) {
           if (opened?.ok) setPlayerNote([opened.dlss, opened.hdr].filter(Boolean).join(" ") || opened.message || "已用 MPV 打開");
           else setPlayerNote(opened?.message || "MPV 沒有打開");
@@ -1678,8 +1702,12 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
         }
         setClip(url);
       })
-      .catch(() => setFailed(true))
-      .finally(() => setBusy(false));
+      .catch(() => {
+        if (!signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!signal.aborted) setBusy(false);
+      });
   };
 
   return (
@@ -1705,11 +1733,11 @@ function MediaFrame({ chatKey, msg, album = false }: { chatKey: string; msg: Liv
         <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>載入相片…</span>
       ) : null}
       {!clip && msg.visual !== "photo" && !failed ? (
-        <button type="button" className="relative block w-full" aria-label={busy ? "下載中" : "播放影片"} onClick={play}>
+        <button type="button" className="relative block w-full" aria-label={busy ? "取消下載" : "播放影片"} onClick={play}>
           {poster ? <img src={poster} alt="" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
           <span className="absolute inset-0 grid place-items-center">
             <span className="grid size-12 place-items-center rounded-full bg-brass text-on-mint">
-              {busy ? <Loader2 className="size-5 animate-spin" /> : <Play className="size-5 fill-current" />}
+              {busy ? <X className="size-5" /> : <Play className="size-5 fill-current" />}
             </span>
           </span>
           <span className="absolute bottom-2 left-2 rounded-full bg-ink px-2 py-0.5 text-[11px] text-panel">

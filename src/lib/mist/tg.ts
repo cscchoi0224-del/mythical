@@ -46,9 +46,12 @@ const dialogs = new Map<string, AnyDialog>();
 const rawMessages = new Map<string, AnyMsg>();
 const blobUrls = new Map<string, string>();
 const inflightMedia = new Map<string, Promise<string | null>>();
+const videoDownloads = new Map<string, AbortController>();
 let selfId = "";
 
 function clearMediaCache() {
+  for (const controller of videoDownloads.values()) controller.abort();
+  videoDownloads.clear();
   rawMessages.clear();
   inflightMedia.clear();
   for (const url of blobUrls.values()) URL.revokeObjectURL(url);
@@ -623,13 +626,43 @@ function bytesToUrl(data: unknown, mime: string) {
   return URL.createObjectURL(new Blob([copy], { type: mime }));
 }
 
-export function mediaObjectUrl(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void) {
+function isAbort(err: unknown) {
+  const name = err instanceof Error ? err.name : "";
+  const message = err instanceof Error ? err.message : String(err);
+  return name === "AbortError" || name === "MediaAbortError" || /abort/i.test(message);
+}
+
+export function cancelVideoDownload(key: string, id: number) {
+  videoDownloads.get(`${key}:${id}:video`)?.abort();
+}
+
+export function beginVideoDownload(key: string, id: number) {
+  const cacheKey = `${key}:${id}:video`;
+  for (const [other, controller] of videoDownloads) {
+    if (other !== cacheKey) controller.abort();
+  }
+  videoDownloads.get(cacheKey)?.abort();
+  const controller = new AbortController();
+  videoDownloads.set(cacheKey, controller);
+  controller.signal.addEventListener(
+    "abort",
+    () => {
+      if (videoDownloads.get(cacheKey) === controller) videoDownloads.delete(cacheKey);
+      inflightMedia.delete(cacheKey);
+    },
+    { once: true },
+  );
+  return controller.signal;
+}
+
+export function mediaObjectUrl(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void, signal?: AbortSignal) {
   const cacheKey = `${key}:${id}:${mode}`;
   const hit = blobUrls.get(cacheKey);
   if (hit) return Promise.resolve(hit);
+  if (signal?.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
   const pending = inflightMedia.get(cacheKey);
   if (pending) return pending;
-  const job = fetchMedia(key, id, mode, onProgress).then(
+  const job = fetchMedia(key, id, mode, onProgress, signal).then(
     (url) => {
       inflightMedia.delete(cacheKey);
       if (url) blobUrls.set(cacheKey, url);
@@ -637,6 +670,7 @@ export function mediaObjectUrl(key: string, id: number, mode: MediaMode, onProgr
     },
     (err) => {
       inflightMedia.delete(cacheKey);
+      if (isAbort(err) || signal?.aborted) return null;
       throw err;
     },
   );
@@ -644,7 +678,7 @@ export function mediaObjectUrl(key: string, id: number, mode: MediaMode, onProgr
   return job;
 }
 
-async function fetchMedia(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void) {
+async function fetchMedia(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void, signal?: AbortSignal) {
   const raw = rawMessages.get(`${key}:${id}`);
   if (!client || !raw?.media) return null;
   let thumb: number | undefined;
@@ -656,14 +690,17 @@ async function fetchMedia(key: string, id: number, mode: MediaMode, onProgress?:
   }
   const bytes = await client.downloadMedia(raw as never, {
     ...(thumb !== undefined ? { thumb } : {}),
+    signal,
     progressCallback: onProgress
       ? (downloaded, total) => {
+          if (signal?.aborted) return;
           const whole = Number(total);
           const got = Number(downloaded);
           if (whole > 0) onProgress(Math.min(1, got / whole));
         }
       : undefined,
   });
+  if (signal?.aborted) return null;
   return bytesToUrl(bytes, mimeFor(raw, asPoster ? "poster" : mode));
 }
 
