@@ -457,6 +457,14 @@ export async function loadDialogs(archived = false): Promise<LiveRow[]> {
   return rows;
 }
 
+export async function searchMessages(key: string, query: string): Promise<LiveMsg[]> {
+  const d = dialogs.get(key);
+  if (!client || !d) return [];
+  const list = await client.getMessages(d.inputEntity as never, { limit: 40, search: query });
+  const title = d.title || d.name || "";
+  return [...list].reverse().map((m) => mapStored(key, m as unknown as AnyMsg, title));
+}
+
 export async function loadMessages(key: string, offsetId?: number): Promise<LiveMsg[]> {
   const d = dialogs.get(key);
   if (!client || !d) return [];

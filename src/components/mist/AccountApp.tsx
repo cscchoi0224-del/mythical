@@ -47,6 +47,7 @@ import {
   removeMessage,
   restore,
   saveCreds,
+  searchMessages,
   sendFile,
   sendText,
   sendToPikPak,
@@ -1148,6 +1149,9 @@ function Conversation({
   const [savingPik, setSavingPik] = useState(false);
   const [sending, setSending] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [tagQuery, setTagQuery] = useState("");
+  const [tagHits, setTagHits] = useState<LiveMsg[] | null>(null);
+  const [tagBusy, setTagBusy] = useState(false);
   const loadingRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1157,6 +1161,8 @@ function Conversation({
     setSelected(null);
     setReply(null);
     setConfirmDelete(false);
+    setTagQuery("");
+    setTagHits(null);
   }, [row.key]);
 
   useLayoutEffect(() => {
@@ -1216,6 +1222,20 @@ function Conversation({
   };
 
   const chosen = messages.find((item) => item.id === selected) ?? null;
+  const shown = tagQuery ? tagHits ?? [] : messages;
+
+  const findTag = (name: string) => {
+    setTagQuery(name);
+    setTagBusy(true);
+    setSelected(null);
+    void searchMessages(row.key, `#${name}`)
+      .then((list) => setTagHits(list))
+      .catch((err) => {
+        setTagHits([]);
+        onToast(humanize(err));
+      })
+      .finally(() => setTagBusy(false));
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1233,6 +1253,21 @@ function Conversation({
             <MoreHorizontal className="size-5" />
           </button>
         </div>
+        {tagQuery ? (
+          <div className="flex h-10 items-center gap-2 border-t border-line px-3">
+            <span className="min-w-0 flex-1 truncate text-sm">搜尋 #{tagQuery}</span>
+            <button
+              type="button"
+              className="text-sm text-muted"
+              onClick={() => {
+                setTagQuery("");
+                setTagHits(null);
+              }}
+            >
+              關閉
+            </button>
+          </div>
+        ) : null}
       </header>
       <div
         ref={scroller}
@@ -1240,10 +1275,10 @@ function Conversation({
         onScroll={(event) => {
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          if (el.scrollTop < 40) void loadOlder();
+          if (el.scrollTop < 40 && !tagQuery) void loadOlder();
         }}
       >
-        {!olderDone && messages.length > 0 ? (
+        {!tagQuery && !olderDone && messages.length > 0 ? (
           <div className="mb-3 text-center">
             <button type="button" className="h-8 rounded-full bg-mist px-3 text-xs text-muted" onClick={() => void loadOlder()}>
               {loadingOlder ? "載入中…" : "更早的訊息"}
@@ -1251,9 +1286,13 @@ function Conversation({
           </div>
         ) : null}
         {error ? <p className="py-8 text-center text-sm text-muted">{error}</p> : null}
-        {!error && messages.length === 0 ? <p className="py-16 text-center text-sm text-muted">{loading ? "正在載入訊息…" : "還沒有訊息"}</p> : null}
-        {messages.map((msg, index) => {
-          const prev = messages[index - 1];
+        {!error && shown.length === 0 ? (
+          <p className="py-16 text-center text-sm text-muted">
+            {tagQuery ? (tagBusy ? "正在搜尋…" : "沒有這個標籤的訊息") : loading ? "正在載入訊息…" : "還沒有訊息"}
+          </p>
+        ) : null}
+        {shown.map((msg, index) => {
+          const prev = shown[index - 1];
           const day = !prev || dayKey(prev.date) !== dayKey(msg.date);
           const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
           return (
@@ -1293,7 +1332,7 @@ function Conversation({
                   {msg.visual ? <MediaFrame chatKey={row.key} msg={msg} /> : null}
                   {msg.text ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", msg.visual && "block px-2.5 pt-1.5")}>
-                      {msg.text}
+                      <Hashtags text={msg.text} onTag={findTag} />
                     </span>
                   ) : null}
                   {!msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
@@ -1675,4 +1714,31 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
       ) : null}
     </div>
   );
+}
+
+function Hashtags({ text, onTag }: { text: string; onTag: (name: string) => void }) {
+  const parts: ReactNode[] = [];
+  const re = /#([\p{L}\p{N}_]{1,64})/gu;
+  let last = 0;
+  for (const match of text.matchAll(re)) {
+    const index = match.index ?? 0;
+    if (index > last) parts.push(text.slice(last, index));
+    const name = match[1] ?? "";
+    parts.push(
+      <button
+        key={`${index}-${name}`}
+        type="button"
+        className="text-mint underline decoration-mint/40 underline-offset-2"
+        onClick={(event) => {
+          event.stopPropagation();
+          onTag(name);
+        }}
+      >
+        #{name}
+      </button>,
+    );
+    last = index + match[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
 }
