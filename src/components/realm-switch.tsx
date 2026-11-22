@@ -7,7 +7,7 @@ export function RealmSwitch({ size = "bar" }: { size?: "bar" | "hero" }) {
   const phoenix = realm === "phoenix";
   const name = phoenix ? "Phoenix" : "Chimera";
   const label = phoenix ? "Switch to Chimera" : "Switch to Phoenix";
-  const icon = withAppPrefix(phoenix ? "/phoenix.png" : "/chimera.svg");
+  const icon = withAppPrefix(phoenix ? "/phoenix.png" : "/chimera.png");
 
   if (size === "hero") {
     return (

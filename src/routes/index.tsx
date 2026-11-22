@@ -24,8 +24,8 @@ function MythicalApp() {
     document.title = phoenix ? "Phoenix" : "Chimera";
     const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
     if (icon) {
-      icon.type = phoenix ? "image/png" : "image/svg+xml";
-      icon.href = withAppPrefix(phoenix ? "/phoenix.png" : "/chimera.svg");
+      icon.type = "image/png";
+      icon.href = withAppPrefix(phoenix ? "/phoenix.png" : "/chimera.png");
     }
   }, [realm]);
 

@@ -575,7 +575,7 @@ export function AccountApp() {
             ) : (
               <div className="grid h-full place-items-center px-8 text-center">
                 <div>
-                  <img src={withAppPrefix("/mythical.png")} alt="" className="mx-auto size-16 rounded-2xl" />
+                  <img src={withAppPrefix("/chimera.png")} alt="" className="mx-auto size-16 rounded-2xl" />
                   <p className="mt-4 text-lg font-semibold">選一個對話</p>
                   <p className="mt-1 text-sm text-muted">訊息直接跟 Telegram 往來，留在這部裝置。</p>
                 </div>
