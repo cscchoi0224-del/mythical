@@ -1,0 +1,1557 @@
+import {
+  Archive,
+  ArrowLeft,
+  Bell,
+  BellOff,
+  ChevronLeft,
+  CloudUpload,
+  Copy,
+  Forward,
+  Loader2,
+  LogOut,
+  Moon,
+  MoreHorizontal,
+  Paperclip,
+  Pin,
+  Play,
+  Reply,
+  Search,
+  Send,
+  Settings,
+  Sun,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { Avatar } from "@/components/mist/Avatar";
+import { ChimeraMark } from "@/components/mist/ChimeraMark";
+import { RealmSwitch } from "@/components/realm-switch";
+import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
+import { useMist } from "@/lib/mist/store";
+import { useShelf } from "@/lib/shelf";
+import {
+  forwardMessage,
+  humanize,
+  loadCreds,
+  loadDialogs,
+  loadMessages,
+  listen,
+  login,
+  logout,
+  markRead,
+  mediaObjectUrl,
+  removeMessage,
+  restore,
+  saveCreds,
+  sendFile,
+  sendText,
+  sendToPikPak,
+  toggleArchive,
+  toggleMute,
+  togglePin,
+  whoAmI,
+  type LiveMsg,
+  type LiveRow,
+} from "@/lib/mist/tg";
+import { cn } from "@/lib/utils";
+
+type Gate = "checking" | "auth" | "ready";
+type AuthStep = "form" | "code" | "password";
+type Folder = "all" | "dm" | "group" | "channel";
+type Wait = { resolve: (value: string) => void; reject: (err: Error) => void };
+
+const FOLDERS: { id: Folder; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "dm", label: "個人" },
+  { id: "group", label: "群組" },
+  { id: "channel", label: "頻道" },
+];
+
+function savedCreds() {
+  if (typeof window === "undefined") return null;
+  return loadCreds();
+}
+
+function hasSession() {
+  return typeof window !== "undefined" && Boolean(localStorage.getItem("mist-tg-session"));
+}
+
+function sortRows(list: LiveRow[]) {
+  return [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date - a.date);
+}
+
+function bodyOf(msg: LiveMsg) {
+  return msg.text || msg.media || "訊息";
+}
+
+export function AccountApp() {
+  const theme = useMist((s) => s.theme);
+  const setTheme = useMist((s) => s.setTheme);
+  const compact = useMist((s) => s.compact);
+  const setCompact = useMist((s) => s.setCompact);
+  const showPreview = useMist((s) => s.showPreview);
+  const setShowPreview = useMist((s) => s.setShowPreview);
+
+  const initial = savedCreds();
+  const [gate, setGate] = useState<Gate>(() => (initial && hasSession() ? "checking" : "auth"));
+  const [apiId, setApiId] = useState(initial ? String(initial.apiId) : "");
+  const [apiHash, setApiHash] = useState(initial?.apiHash ?? "");
+  const [phone, setPhone] = useState(initial?.phone ?? "");
+  const [step, setStep] = useState<AuthStep>("form");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [codeHelp, setCodeHelp] = useState("請輸入 Telegram 發來的驗證碼");
+  const [hint, setHint] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const wait = useRef<Wait | null>(null);
+  const surfaced = useRef(false);
+
+  const [me, setMe] = useState("");
+  const [rows, setRows] = useState<LiveRow[]>([]);
+  const [archived, setArchived] = useState<LiveRow[]>([]);
+  const [synced, setSynced] = useState(false);
+  const [listError, setListError] = useState("");
+  const [mode, setMode] = useState<"inbox" | "archived">("inbox");
+  const [folder, setFolder] = useState<Folder>("all");
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState<string | null>(null);
+  const [cache, setCache] = useState<Record<string, LiveMsg[]>>({});
+  const [olderDone, setOlderDone] = useState<Record<string, boolean>>({});
+  const [threadError, setThreadError] = useState("");
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const [toast, setToast] = useState("");
+  const [confirmOut, setConfirmOut] = useState(false);
+  const history = useRef(new Set<string>());
+
+  const rowsRef = useRef(rows);
+  const archRef = useRef(archived);
+  const activeRef = useRef(active);
+  rowsRef.current = rows;
+  archRef.current = archived;
+  activeRef.current = active;
+
+  useLayoutEffect(() => {
+    void useMist.persist.rehydrate();
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(""), 1600);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  useEffect(() => {
+    const creds = loadCreds();
+    if (!creds) return;
+    setApiId((value) => value || String(creds.apiId));
+    setApiHash((value) => value || creds.apiHash);
+    setPhone((value) => value || creds.phone || "");
+  }, []);
+
+  useEffect(() => {
+    const id = Number(apiId.trim());
+    const hash = apiHash.trim();
+    if (!Number.isInteger(id) || id <= 0 || hash.length < 16) return;
+    saveCreds({ apiId: id, apiHash: hash, phone: phone.replace(/[\s-]/g, "") || undefined });
+  }, [apiId, apiHash, phone]);
+
+  const reload = async () => {
+    const [inbox, arch] = await Promise.all([
+      loadDialogs(false),
+      loadDialogs(true).catch(() => [] as LiveRow[]),
+    ]);
+    setRows(inbox);
+    setArchived(arch);
+    setSynced(true);
+    setListError("");
+  };
+
+  useEffect(() => {
+    if (gate !== "checking") return;
+    const creds = loadCreds();
+    if (!creds || !hasSession()) {
+      setGate("auth");
+      return;
+    }
+    let dead = false;
+    void restore(creds)
+      .then((ok) => {
+        if (!dead) setGate(ok ? "ready" : "auth");
+      })
+      .catch((err) => {
+        if (dead) return;
+        setError(humanize(err));
+        setGate("auth");
+      });
+    return () => {
+      dead = true;
+    };
+  }, [gate]);
+
+  useEffect(() => {
+    if (gate !== "ready") return;
+    let dead = false;
+    void reload().catch((err) => {
+      if (!dead) setListError(humanize(err));
+    });
+    void whoAmI().then((name) => {
+      if (!dead && name) setMe(name);
+    });
+    return () => {
+      dead = true;
+    };
+  }, [gate]);
+
+  const refreshTimer = useRef<number | null>(null);
+  const scheduleRefresh = () => {
+    if (refreshTimer.current) return;
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = null;
+      void reload().catch(() => undefined);
+    }, 500);
+  };
+
+  const onLiveRef = useRef<(key: string, msg: LiveMsg) => void>(() => undefined);
+  onLiveRef.current = (key, msg) => {
+    setCache((current) => {
+      const prev = current[key] ?? [];
+      if (prev.some((item) => item.id === msg.id)) return current;
+      return { ...current, [key]: [...prev, msg].sort((a, b) => a.id - b.id) };
+    });
+    const known = rowsRef.current.some((row) => row.key === key) || archRef.current.some((row) => row.key === key);
+    const viewing = activeRef.current === key;
+    const row = rowsRef.current.find((item) => item.key === key) ?? archRef.current.find((item) => item.key === key);
+    const text = bodyOf(msg);
+    const preview = msg.out ? `你：${text}` : row?.kind === "group" && msg.from ? `${msg.from}：${text}` : text;
+    const bump = (list: LiveRow[]) => {
+      let found = false;
+      const next = list.map((item) => {
+        if (item.key !== key) return item;
+        found = true;
+        return {
+          ...item,
+          preview,
+          date: msg.date || Date.now(),
+          unread: viewing || msg.out ? 0 : item.unread + 1,
+        };
+      });
+      return found ? sortRows(next) : list;
+    };
+    setRows(bump);
+    setArchived(bump);
+    if (viewing) void markRead(key);
+    if (!known) scheduleRefresh();
+  };
+
+  useEffect(() => {
+    if (gate !== "ready") return;
+    let stop = () => {};
+    let dead = false;
+    void listen((key, msg) => onLiveRef.current(key, msg)).then((fn) => {
+      if (dead) fn();
+      else stop = fn;
+    });
+    return () => {
+      dead = true;
+      stop();
+    };
+  }, [gate]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (settings) {
+        setSettings(false);
+        setConfirmOut(false);
+        return;
+      }
+      if (menuKey) {
+        setMenuKey(null);
+        return;
+      }
+      if (active && window.matchMedia("(max-width: 767px)").matches) setActive(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settings, menuKey, active]);
+
+  const startLogin = async () => {
+    const id = Number(apiId.trim());
+    const hash = apiHash.trim();
+    const normalized = phone.replace(/[\s-]/g, "");
+    if (!Number.isInteger(id) || id <= 0 || hash.length < 16) {
+      setError("請填上 my.telegram.org 的 api_id 和 api_hash。");
+      return;
+    }
+    if (!/^\+\d{8,15}$/.test(normalized)) {
+      setError("電話要連國碼，例如 +85291234567。");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    surfaced.current = false;
+    try {
+      await login({ apiId: id, apiHash: hash, phone: normalized }, normalized, {
+        onCode: (detail) => {
+          setCodeHelp(detail);
+          setCode("");
+          setStep("code");
+          setBusy(false);
+          return new Promise<string>((resolve, reject) => {
+            wait.current = { resolve, reject };
+          });
+        },
+        onPassword: (passwordHint) => {
+          setHint(passwordHint ?? "");
+          setPassword("");
+          setStep("password");
+          setBusy(false);
+          return new Promise<string>((resolve, reject) => {
+            wait.current = { resolve, reject };
+          });
+        },
+        onError: (err) => {
+          if (err instanceof Error && err.name === "LoginCancel") return;
+          surfaced.current = true;
+          setError(humanize(err));
+          setBusy(false);
+        },
+      });
+      setPhone(normalized);
+      setStep("form");
+      setGate("ready");
+    } catch (err) {
+      setBusy(false);
+      if (!surfaced.current) {
+        const message = err instanceof Error ? err.message : "";
+        if (message && message !== "AUTH_USER_CANCEL") setError(humanize(err));
+      }
+      setStep("form");
+    }
+  };
+
+  const submitWait = (value: string) => {
+    const pending = wait.current;
+    wait.current = null;
+    if (!pending) return;
+    setBusy(true);
+    setError("");
+    pending.resolve(value);
+  };
+
+  const cancelWait = () => {
+    const pending = wait.current;
+    wait.current = null;
+    const err = new Error("取消");
+    err.name = "LoginCancel";
+    pending?.reject(err);
+    setBusy(false);
+    setStep("form");
+  };
+
+  const openRow = (key: string) => {
+    setActive(key);
+    setRows((list) => list.map((row) => (row.key === key ? { ...row, unread: 0 } : row)));
+    setArchived((list) => list.map((row) => (row.key === key ? { ...row, unread: 0 } : row)));
+    void markRead(key);
+    if (history.current.has(key)) return;
+    history.current.add(key);
+    setPendingKey(key);
+    setThreadError("");
+    void loadMessages(key)
+      .then((list) => {
+        setCache((current) => {
+          const prev = current[key] ?? [];
+          const ids = new Set(list.map((item) => item.id));
+          const extra = prev.filter((item) => !ids.has(item.id));
+          return { ...current, [key]: [...list, ...extra].sort((a, b) => a.id - b.id) };
+        });
+        if (list.length < 40) setOlderDone((current) => ({ ...current, [key]: true }));
+      })
+      .catch((err) => {
+        history.current.delete(key);
+        setThreadError(humanize(err));
+      })
+      .finally(() => setPendingKey((current) => (current === key ? null : current)));
+  };
+
+  const allRows = mode === "archived" ? archived : rows;
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return allRows.filter((row) => {
+      if (mode === "inbox" && folder !== "all" && row.kind !== folder) return false;
+      if (!q) return true;
+      return `${row.title}\n${row.preview}`.toLowerCase().includes(q);
+    });
+  }, [allRows, folder, mode, query]);
+
+  const activeRow = rows.find((row) => row.key === active) ?? archived.find((row) => row.key === active) ?? null;
+
+  const patchRow = (key: string, patch: (row: LiveRow) => LiveRow) => {
+    const apply = (list: LiveRow[]) =>
+      list.some((row) => row.key === key) ? sortRows(list.map((row) => (row.key === key ? patch(row) : row))) : list;
+    setRows(apply);
+    setArchived(apply);
+  };
+
+  const onPin = async (row: LiveRow) => {
+    setMenuKey(null);
+    try {
+      await togglePin(row.key);
+      patchRow(row.key, (item) => ({ ...item, pinned: !item.pinned }));
+    } catch (err) {
+      setToast(humanize(err));
+    }
+  };
+
+  const onMute = async (row: LiveRow) => {
+    setMenuKey(null);
+    try {
+      await toggleMute(row.key, row.muted);
+      patchRow(row.key, (item) => ({ ...item, muted: !item.muted }));
+    } catch (err) {
+      setToast(humanize(err));
+    }
+  };
+
+  const onArchive = async (row: LiveRow) => {
+    setMenuKey(null);
+    try {
+      await toggleArchive(row.key);
+      if (row.archived) {
+        setArchived((list) => list.filter((item) => item.key !== row.key));
+        setRows((list) => sortRows([{ ...row, archived: false }, ...list.filter((item) => item.key !== row.key)]));
+      } else {
+        setRows((list) => list.filter((item) => item.key !== row.key));
+        setArchived((list) => sortRows([{ ...row, archived: true }, ...list.filter((item) => item.key !== row.key)]));
+        if (active === row.key) setActive(null);
+      }
+    } catch (err) {
+      setToast(humanize(err));
+    }
+  };
+
+  const signOut = async (forget: boolean) => {
+    setBusy(true);
+    try {
+      await logout(forget);
+    } finally {
+      setBusy(false);
+    }
+    if (forget) {
+      setApiId("");
+      setApiHash("");
+      setPhone("");
+    }
+    history.current.clear();
+    setGate("auth");
+    setStep("form");
+    setRows([]);
+    setArchived([]);
+    setCache({});
+    setPendingKey(null);
+    setActive(null);
+    setMe("");
+    setSynced(false);
+    setSettings(false);
+    setConfirmOut(false);
+    setMode("inbox");
+  };
+
+  const menuRow = rows.find((row) => row.key === menuKey) ?? archived.find((row) => row.key === menuKey) ?? null;
+
+  return (
+    <div className="h-dvh overflow-hidden bg-bg text-ink">
+      {gate !== "ready" ? (
+        <LoginScreen
+          gate={gate}
+          step={step}
+          apiId={apiId}
+          apiHash={apiHash}
+          phone={phone}
+          code={code}
+          password={password}
+          codeHelp={codeHelp}
+          hint={hint}
+          error={error}
+          busy={busy}
+          onApiId={setApiId}
+          onApiHash={setApiHash}
+          onPhone={setPhone}
+          onCode={setCode}
+          onPassword={setPassword}
+          onSubmit={() => void startLogin()}
+          onCodeSubmit={() => submitWait(code.trim())}
+          onPasswordSubmit={() => submitWait(password)}
+          onBack={cancelWait}
+        />
+      ) : (
+        <div className="flex h-full min-h-0">
+          <section
+            aria-label="對話列表"
+            className={cn(
+              "h-full min-h-0 w-full min-w-0 flex-col bg-panel md:flex md:w-96 md:shrink-0 md:border-r md:border-line",
+              active ? "hidden md:flex" : "flex",
+            )}
+          >
+            <ListPane
+              me={me}
+              mode={mode}
+              folder={folder}
+              query={query}
+              rows={visible}
+              archivedCount={archived.length}
+              compact={compact}
+              showPreview={showPreview}
+              active={active}
+              synced={synced}
+              error={listError}
+              onQuery={setQuery}
+              onFolder={setFolder}
+              onMode={setMode}
+              onOpen={openRow}
+              onMenu={setMenuKey}
+              onSettings={() => {
+                setConfirmOut(false);
+                setSettings(true);
+              }}
+              onRetry={() => {
+                setListError("");
+                void reload().catch((err) => setListError(humanize(err)));
+              }}
+            />
+          </section>
+          <section aria-label="訊息" className={cn("h-full min-h-0 min-w-0 flex-1 flex-col bg-bg", active ? "flex" : "hidden md:flex")}>
+            {active && activeRow ? (
+              <Conversation
+                row={activeRow}
+                messages={cache[active] ?? []}
+                olderDone={Boolean(olderDone[active])}
+                loading={pendingKey === active}
+                error={threadError}
+                onBack={() => setActive(null)}
+                onMenu={() => setMenuKey(active)}
+                onOlder={async () => {
+                  const list = cache[active] ?? [];
+                  const oldest = list[0]?.id;
+                  if (!oldest || olderDone[active]) return 0;
+                  const older = await loadMessages(active, oldest);
+                  let freshCount = 0;
+                  setCache((current) => {
+                    const prev = current[active] ?? [];
+                    const ids = new Set(prev.map((item) => item.id));
+                    const fresh = older.filter((item) => !ids.has(item.id));
+                    freshCount = fresh.length;
+                    return { ...current, [active]: [...fresh, ...prev].sort((a, b) => a.id - b.id) };
+                  });
+                  if (freshCount === 0) setOlderDone((current) => ({ ...current, [active]: true }));
+                  return freshCount;
+                }}
+                onSent={(msg) => {
+                  setCache((current) => {
+                    const prev = current[active] ?? [];
+                    if (prev.some((item) => item.id === msg.id)) return current;
+                    return { ...current, [active]: [...prev, msg] };
+                  });
+                  patchRow(active, (item) => ({
+                    ...item,
+                    preview: `你：${bodyOf(msg)}`,
+                    date: msg.date || Date.now(),
+                  }));
+                }}
+                onDeleted={(id) => {
+                  setCache((current) => ({
+                    ...current,
+                    [active]: (current[active] ?? []).filter((item) => item.id !== id),
+                  }));
+                }}
+                onToast={setToast}
+                targets={rows}
+              />
+            ) : (
+              <div className="grid h-full place-items-center px-8 text-center">
+                <div>
+                  <span className="mx-auto grid size-14 place-items-center rounded-3xl bg-mint text-on-mint">
+                    <ChimeraMark className="size-10" />
+                  </span>
+                  <p className="mt-4 text-lg font-semibold">選一個對話</p>
+                  <p className="mt-1 text-sm text-muted">訊息直接跟 Telegram 往來，留在這部裝置。</p>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {settings ? (
+        <Scrim
+          onClose={() => {
+            setSettings(false);
+            setConfirmOut(false);
+          }}
+        >
+          <aside className="mist-drawer absolute inset-y-0 right-0 flex w-full max-w-sm flex-col bg-panel">
+            <SheetHead
+              title="設定"
+              onClose={() => {
+                setSettings(false);
+                setConfirmOut(false);
+              }}
+            />
+            <div className="scroll min-h-0 flex-1 overflow-y-auto px-4 pb-8">
+              <p className="pt-2 text-xs font-medium text-faint">帳號</p>
+              <p className="mt-1 text-base font-semibold">{me || "已登入"}</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">工作階段、api_id、api_hash 和電話都記在這部裝置，下次不用重填。不會送到奇美拉的伺服器。</p>
+              <p className="pt-6 pb-2 text-xs font-medium text-faint">外觀</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Choice
+                  on={theme === "light"}
+                  label="淺色"
+                  icon={<Sun className="size-4" />}
+                  onClick={() => {
+                    setTheme("light");
+                    useShelf.getState().setTheme("light");
+                  }}
+                />
+                <Choice
+                  on={theme === "dark"}
+                  label="深色"
+                  icon={<Moon className="size-4" />}
+                  onClick={() => {
+                    setTheme("dark");
+                    useShelf.getState().setTheme("dark");
+                  }}
+                />
+              </div>
+              <div className="mt-4 flex flex-col">
+                <Toggle label="緊湊列表" detail="對話列收短一點" on={compact} onToggle={() => setCompact(!compact)} />
+                <Toggle label="訊息預覽" detail="列表顯示最後一句" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
+              </div>
+              {confirmOut ? (
+                <div className="mt-6 grid gap-2">
+                  <button type="button" className="h-12 rounded-lg bg-brass text-sm font-semibold text-on-mint" onClick={() => void signOut(false)}>
+                    登出，下次不用重填
+                  </button>
+                  <button type="button" className="h-12 rounded-full bg-mist text-sm font-medium" onClick={() => void signOut(true)}>
+                    登出並清除金鑰
+                  </button>
+                  <button type="button" className="h-11 text-sm text-muted" onClick={() => setConfirmOut(false)}>
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmOut(true)} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-mist text-sm font-medium">
+                  <LogOut className="size-4" />
+                  登出
+                </button>
+              )}
+            </div>
+          </aside>
+        </Scrim>
+      ) : null}
+
+      {menuRow ? (
+        <BottomSheet title={menuRow.title} onClose={() => setMenuKey(null)}>
+          <MenuButton icon={<Pin className="size-4" />} label={menuRow.pinned ? "取消置頂" : "置頂"} onClick={() => void onPin(menuRow)} />
+          <MenuButton
+            icon={menuRow.muted ? <Bell className="size-4" /> : <BellOff className="size-4" />}
+            label={menuRow.muted ? "取消靜音" : "靜音"}
+            onClick={() => void onMute(menuRow)}
+          />
+          <MenuButton icon={<Archive className="size-4" />} label={menuRow.archived ? "移出封存" : "封存"} onClick={() => void onArchive(menuRow)} />
+        </BottomSheet>
+      ) : null}
+
+      {toast ? (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-toast grid place-items-center">
+          <div className="mist-fade mt-6 rounded-full bg-ink px-4 py-2 text-sm text-panel">{toast}</div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function LoginScreen(props: {
+  gate: Gate;
+  step: AuthStep;
+  apiId: string;
+  apiHash: string;
+  phone: string;
+  code: string;
+  password: string;
+  codeHelp: string;
+  hint: string;
+  error: string;
+  busy: boolean;
+  onApiId: (value: string) => void;
+  onApiHash: (value: string) => void;
+  onPhone: (value: string) => void;
+  onCode: (value: string) => void;
+  onPassword: (value: string) => void;
+  onSubmit: () => void;
+  onCodeSubmit: () => void;
+  onPasswordSubmit: () => void;
+  onBack: () => void;
+}) {
+  if (props.gate === "checking") {
+    return (
+      <main className="grid h-full place-items-center px-6 text-center">
+        <div>
+          <Loader2 className="mx-auto size-6 animate-spin text-mint" />
+          <p className="mt-3 text-sm text-muted">正在核對這個瀏覽器的登入</p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex h-full min-h-0 w-full max-w-md flex-col px-5 pt-safe">
+      <div className="flex items-center gap-3 py-4">
+        <RealmSwitch />
+      </div>
+      <div className="scroll min-h-0 flex-1 overflow-y-auto pb-8">
+        {props.step === "form" ? (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              props.onSubmit();
+            }}
+          >
+            <p className="text-sm leading-relaxed text-muted">
+              到{" "}
+              <a className="font-medium text-mint underline" href="https://my.telegram.org" target="_blank" rel="noreferrer">
+                my.telegram.org
+              </a>{" "}
+              用電話登入，打開 API development tools，建立應用後複製 api_id 和 api_hash。填過一次就記在這部裝置，之後不用再輸入。
+            </p>
+            <Field label="api_id" inputMode="numeric" autoComplete="off" value={props.apiId} onChange={props.onApiId} placeholder="12345678" />
+            <Field label="api_hash" autoComplete="off" spellCheck={false} value={props.apiHash} onChange={props.onApiHash} placeholder="32 位字元" />
+            <Field label="電話（連國碼）" inputMode="tel" autoComplete="tel" value={props.phone} onChange={props.onPhone} placeholder="+85291234567" />
+            {props.error ? (
+              <p className="rounded-2xl bg-soft px-4 py-3 text-sm leading-relaxed" role="alert">
+                {props.error}
+              </p>
+            ) : null}
+            <button type="submit" disabled={props.busy} className="h-12 rounded-full bg-mint text-base font-semibold text-on-mint disabled:opacity-60">
+              {props.busy ? "正在連線…" : "取得驗證碼"}
+            </button>
+          </form>
+        ) : null}
+        {props.step === "code" ? (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (props.code.trim()) props.onCodeSubmit();
+            }}
+          >
+            <p className="text-sm leading-relaxed text-muted">{props.codeHelp}</p>
+            <Field label="驗證碼" inputMode="numeric" autoComplete="one-time-code" value={props.code} onChange={props.onCode} placeholder="12345" />
+            {props.error ? (
+              <p className="rounded-2xl bg-soft px-4 py-3 text-sm" role="alert">
+                {props.error}
+              </p>
+            ) : null}
+            <button type="submit" disabled={props.busy || !props.code.trim()} className="h-12 rounded-full bg-mint text-base font-semibold text-on-mint disabled:opacity-60">
+              {props.busy ? "正在核對…" : "登入"}
+            </button>
+            <button type="button" className="h-11 text-sm text-muted" onClick={props.onBack}>
+              返回
+            </button>
+          </form>
+        ) : null}
+        {props.step === "password" ? (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (props.password) props.onPasswordSubmit();
+            }}
+          >
+            <p className="text-sm leading-relaxed text-muted">這個帳號開了兩步驗證{props.hint ? `。提示：${props.hint}` : "。"}</p>
+            <Field label="密碼" type="password" autoComplete="current-password" value={props.password} onChange={props.onPassword} />
+            {props.error ? (
+              <p className="rounded-2xl bg-soft px-4 py-3 text-sm" role="alert">
+                {props.error}
+              </p>
+            ) : null}
+            <button type="submit" disabled={props.busy || !props.password} className="h-12 rounded-full bg-mint text-base font-semibold text-on-mint disabled:opacity-60">
+              {props.busy ? "正在核對…" : "確認"}
+            </button>
+            <button type="button" className="h-11 text-sm text-muted" onClick={props.onBack}>
+              返回
+            </button>
+          </form>
+        ) : null}
+      </div>
+    </main>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  ...props
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-medium text-muted">{label}</span>
+      <input
+        {...props}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-12 w-full rounded-2xl bg-mist px-4 text-base text-ink outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
+      />
+    </label>
+  );
+}
+
+function ListPane(props: {
+  me: string;
+  mode: "inbox" | "archived";
+  folder: Folder;
+  query: string;
+  rows: LiveRow[];
+  archivedCount: number;
+  compact: boolean;
+  showPreview: boolean;
+  active: string | null;
+  synced: boolean;
+  error: string;
+  onQuery: (value: string) => void;
+  onFolder: (folder: Folder) => void;
+  onMode: (mode: "inbox" | "archived") => void;
+  onOpen: (key: string) => void;
+  onMenu: (key: string) => void;
+  onSettings: () => void;
+  onRetry: () => void;
+}) {
+  const showSections = props.mode === "inbox" && !props.query.trim() && props.rows.some((row) => row.pinned);
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="shrink-0 border-b border-line bg-bg/95 px-3 pt-safe backdrop-blur sm:px-4">
+        <div className="flex h-14 items-center gap-2">
+          {props.mode === "archived" ? (
+            <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg" aria-label="返回對話" onClick={() => props.onMode("inbox")}>
+              <ArrowLeft className="size-5" />
+            </button>
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <RealmSwitch />
+          </div>
+          {props.mode === "inbox" ? (
+            <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg" aria-label="設定" onClick={props.onSettings}>
+              <Settings className="size-5" />
+            </button>
+          ) : null}
+        </div>
+        <label className="relative mb-3 block">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
+          <input
+            value={props.query}
+            onChange={(event) => props.onQuery(event.target.value)}
+            placeholder={props.mode === "archived" ? "搜尋封存" : "搜尋對話"}
+            aria-label="搜尋"
+            className="h-11 w-full rounded-full bg-mist pr-4 pl-10 text-base text-ink outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
+          />
+        </label>
+        {props.mode === "inbox" ? (
+          <div className="scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-3">
+            {FOLDERS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => props.onFolder(tab.id)}
+                className={cn("h-10 shrink-0 rounded-full px-4 text-sm font-medium", props.folder === tab.id ? "bg-brass text-on-mint" : "bg-mist text-muted")}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </header>
+      <div className="scroll min-h-0 flex-1 overflow-y-auto">
+        {props.error ? (
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm text-muted">{props.error}</p>
+            <button type="button" className="mt-3 h-10 rounded-full bg-mist px-4 text-sm font-medium" onClick={props.onRetry}>
+              重試
+            </button>
+          </div>
+        ) : null}
+        {props.mode === "inbox" && props.archivedCount > 0 && !props.query.trim() ? (
+          <button type="button" onClick={() => props.onMode("archived")} className="flex h-14 w-full items-center gap-3 px-4 text-left">
+            <span className="grid size-12 place-items-center rounded-full bg-mist text-mint">
+              <Archive className="size-5" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center justify-between border-b border-line py-3">
+              <span className="font-medium">已封存</span>
+              <span className="text-sm tabular-nums text-muted">{props.archivedCount}</span>
+            </span>
+          </button>
+        ) : null}
+        {!props.synced && !props.error ? <p className="px-6 py-16 text-center text-sm text-muted">正在同步對話…</p> : null}
+        {props.synced && props.rows.length === 0 ? (
+          <p className="px-6 py-16 text-center text-sm text-muted">{props.query.trim() ? "沒有符合的對話" : "這裡還沒有對話"}</p>
+        ) : (
+          props.rows.map((row, index) => {
+            const prev = props.rows[index - 1];
+            const label = showSections && row.pinned && !prev?.pinned ? "置頂" : showSections && prev?.pinned && !row.pinned ? "對話" : null;
+            return (
+              <div key={row.key}>
+                {label ? <p className="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-faint">{label}</p> : null}
+                <DialogRow
+                  row={row}
+                  active={props.active === row.key}
+                  compact={props.compact}
+                  preview={props.showPreview ? row.preview : "訊息"}
+                  onOpen={() => props.onOpen(row.key)}
+                  onMenu={() => props.onMenu(row.key)}
+                />
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DialogRow({
+  row,
+  active,
+  compact,
+  preview,
+  onOpen,
+  onMenu,
+}: {
+  row: LiveRow;
+  active: boolean;
+  compact: boolean;
+  preview: string;
+  onOpen: () => void;
+  onMenu: () => void;
+}) {
+  const timer = useRef<number | null>(null);
+  const held = useRef(false);
+  const clear = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (held.current) {
+          held.current = false;
+          return;
+        }
+        onOpen();
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu();
+      }}
+      onPointerDown={() => {
+        held.current = false;
+        clear();
+        timer.current = window.setTimeout(() => {
+          held.current = true;
+          onMenu();
+        }, 460);
+      }}
+      onPointerUp={clear}
+      onPointerLeave={clear}
+      onPointerCancel={clear}
+      className={cn("flex w-full items-center gap-3 px-4 text-left select-none", compact ? "py-1.5" : "py-0.5", active && "bg-mist")}
+    >
+      <Avatar name={row.title} size={compact ? "sm" : "md"} online={row.online && row.kind === "dm"} />
+      <span className={cn("min-w-0 flex-1 border-b border-line", compact ? "py-2" : "py-3")}>
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="truncate font-medium">{row.title}</span>
+            {row.pinned ? <Pin className="size-3 shrink-0 text-faint" aria-hidden="true" /> : null}
+            {row.muted ? <BellOff className="size-3 shrink-0 text-faint" aria-hidden="true" /> : null}
+          </span>
+          <span className={cn("shrink-0 text-xs tabular-nums", row.unread > 0 && !row.muted ? "text-mint" : "text-muted")}>
+            {row.date ? listTime(row.date) : ""}
+          </span>
+        </span>
+        <span className="mt-0.5 flex items-center justify-between gap-3">
+          <span className="truncate text-sm text-muted">{preview}</span>
+          {row.unread > 0 ? (
+            <span
+              className={cn(
+                "grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-xs font-semibold tabular-nums",
+                row.muted ? "bg-mist text-muted" : "bg-mint text-on-mint",
+              )}
+            >
+              {row.unread > 99 ? "99+" : row.unread}
+            </span>
+          ) : null}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function Conversation({
+  row,
+  messages,
+  olderDone,
+  loading,
+  error,
+  onBack,
+  onMenu,
+  onOlder,
+  onSent,
+  onDeleted,
+  onToast,
+  targets,
+}: {
+  row: LiveRow;
+  messages: LiveMsg[];
+  olderDone: boolean;
+  loading: boolean;
+  error: string;
+  onBack: () => void;
+  onMenu: () => void;
+  onOlder: () => Promise<number>;
+  onSent: (msg: LiveMsg) => void;
+  onDeleted: (id: number) => void;
+  onToast: (text: string) => void;
+  targets: LiveRow[];
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const adjust = useRef<number | null>(null);
+  const seenKey = useRef(row.key);
+  const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [reply, setReply] = useState<LiveMsg | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [forwardId, setForwardId] = useState<number | null>(null);
+  const [savingPik, setSavingPik] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadingRef = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    stick.current = true;
+    setSelected(null);
+    setReply(null);
+    setConfirmDelete(false);
+  }, [row.key]);
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const switched = seenKey.current !== row.key;
+    seenKey.current = row.key;
+    if (adjust.current != null && !switched) {
+      const previous = adjust.current;
+      adjust.current = null;
+      el.scrollTop = el.scrollHeight - previous;
+      return;
+    }
+    adjust.current = null;
+    if (switched || stick.current) el.scrollTop = el.scrollHeight;
+  }, [messages, row.key]);
+
+  const loadOlder = async () => {
+    if (loadingRef.current || olderDone) return;
+    loadingRef.current = true;
+    const el = scroller.current;
+    if (el) adjust.current = el.scrollHeight;
+    setLoadingOlder(true);
+    try {
+      const added = await onOlder();
+      if (added === 0) adjust.current = null;
+    } catch (err) {
+      adjust.current = null;
+      onToast(humanize(err));
+    } finally {
+      loadingRef.current = false;
+      setLoadingOlder(false);
+    }
+  };
+
+  const submit = async () => {
+    const value = text.trim();
+    if (sending || (!value && !file)) return;
+    setSending(true);
+    const draft = text;
+    const attachment = file;
+    const replyId = reply?.id;
+    setText("");
+    setFile(null);
+    setReply(null);
+    try {
+      const sent = attachment ? await sendFile(row.key, attachment, value) : await sendText(row.key, value, replyId);
+      onSent(sent);
+      stick.current = true;
+    } catch (err) {
+      setText(draft);
+      setFile(attachment);
+      onToast(humanize(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const chosen = messages.find((item) => item.id === selected) ?? null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="shrink-0 border-b border-line bg-panel pt-safe md:pt-0">
+        <div className="flex h-14 items-center gap-1 px-2">
+          <button type="button" className="grid size-11 place-items-center rounded-full md:hidden" aria-label="返回" onClick={onBack}>
+            <ChevronLeft className="size-5" />
+          </button>
+          <Avatar name={row.title} size="sm" online={row.online && row.kind === "dm"} />
+          <div className="min-w-0 flex-1 px-2">
+            <p className="truncate font-semibold">{row.title}</p>
+            <p className="truncate text-xs text-muted">{row.kind === "group" ? "群組" : row.kind === "channel" ? "頻道" : row.online ? "在線" : "個人對話"}</p>
+          </div>
+          <button type="button" className="grid size-11 place-items-center rounded-full" aria-label="對話選項" onClick={onMenu}>
+            <MoreHorizontal className="size-5" />
+          </button>
+        </div>
+      </header>
+      <div
+        ref={scroller}
+        className="scroll min-h-0 flex-1 overflow-y-auto px-3 py-3"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          if (el.scrollTop < 40) void loadOlder();
+        }}
+      >
+        {!olderDone && messages.length > 0 ? (
+          <div className="mb-3 text-center">
+            <button type="button" className="h-8 rounded-full bg-mist px-3 text-xs text-muted" onClick={() => void loadOlder()}>
+              {loadingOlder ? "載入中…" : "更早的訊息"}
+            </button>
+          </div>
+        ) : null}
+        {error ? <p className="py-8 text-center text-sm text-muted">{error}</p> : null}
+        {!error && messages.length === 0 ? <p className="py-16 text-center text-sm text-muted">{loading ? "正在載入訊息…" : "還沒有訊息"}</p> : null}
+        {messages.map((msg, index) => {
+          const prev = messages[index - 1];
+          const day = !prev || dayKey(prev.date) !== dayKey(msg.date);
+          const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
+          return (
+            <div key={msg.id}>
+              {day && msg.date ? <p className="my-3 text-center text-xs text-faint">{dayLabel(msg.date)}</p> : null}
+              <div className={cn("mb-1.5 flex", msg.out ? "justify-end" : "justify-start")}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  data-mid={msg.id}
+                  onClick={() => {
+                    setSelected((current) => (current === msg.id ? null : msg.id));
+                    setConfirmDelete(false);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    setSelected((current) => (current === msg.id ? null : msg.id));
+                    setConfirmDelete(false);
+                  }}
+                  className={cn(
+                    "max-w-[85%] rounded-3xl text-left",
+                    msg.visual ? "w-full p-1" : "px-3.5 py-2",
+                    msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them",
+                    selected === msg.id && "ring-2 ring-mint",
+                  )}
+                >
+                  {!msg.out && row.kind === "group" && msg.from ? (
+                    <span className={cn("mb-0.5 block text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>{msg.from}</span>
+                  ) : null}
+                  {replyMsg ? (
+                    <span className={cn("mb-1 block truncate rounded-xl bg-soft px-2 py-1 text-xs text-muted", msg.visual && "mx-1.5")}>
+                      {bodyOf(replyMsg)}
+                    </span>
+                  ) : null}
+                  {msg.visual ? <MediaFrame chatKey={row.key} msg={msg} /> : null}
+                  {msg.text ? (
+                    <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", msg.visual && "block px-2.5 pt-1.5")}>
+                      {msg.text}
+                    </span>
+                  ) : null}
+                  {!msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
+                  <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", msg.visual && "px-2.5 pb-1")}>
+                    {msg.date ? clock(msg.date) : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {chosen ? (
+        <div className="flex items-center gap-1 overflow-x-auto border-t border-line bg-panel px-2 py-1">
+          <Tiny
+            icon={<Reply className="size-4" />}
+            label="回覆"
+            onClick={() => {
+              setReply(chosen);
+              setSelected(null);
+              inputRef.current?.focus();
+            }}
+          />
+          <Tiny
+            icon={<Copy className="size-4" />}
+            label="複製"
+            onClick={() => {
+              const value = chosen.text || chosen.media;
+              if (!value) return;
+              void navigator.clipboard.writeText(value).then(
+                () => onToast("已複製"),
+                () => onToast("複製失敗"),
+              );
+              setSelected(null);
+            }}
+          />
+          <Tiny
+            icon={<Forward className="size-4" />}
+            label="轉發"
+            onClick={() => {
+              setForwardId(chosen.id);
+              setSelected(null);
+            }}
+          />
+          <Tiny
+            icon={<CloudUpload className="size-4" />}
+            label={savingPik ? "正在發送" : "發送到PikPak"}
+            onClick={() => {
+              if (savingPik) return;
+              const id = chosen.id;
+              const text = chosen.text || chosen.media;
+              setSavingPik(true);
+              void sendToPikPak(row.key, id, text)
+                .then(() => {
+                  onToast("已發送到 PikPak");
+                  setSelected(null);
+                })
+                .catch((err) => onToast(humanize(err)))
+                .finally(() => setSavingPik(false));
+            }}
+          />
+          {confirmDelete ? (
+            <button
+              type="button"
+              className="h-10 shrink-0 rounded-full bg-ink px-3 text-xs font-medium text-panel"
+              onClick={() => {
+                const id = chosen.id;
+                setSelected(null);
+                setConfirmDelete(false);
+                void removeMessage(row.key, id)
+                  .then(() => onDeleted(id))
+                  .catch((err) => onToast(humanize(err)));
+              }}
+            >
+              刪除
+            </button>
+          ) : (
+            <Tiny icon={<Trash2 className="size-4" />} label="刪除" onClick={() => setConfirmDelete(true)} />
+          )}
+          <button type="button" className="ml-auto grid size-10 shrink-0 place-items-center rounded-full" aria-label="取消選取" onClick={() => setSelected(null)}>
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      <footer className="pb-safe border-t border-line bg-panel px-3 pt-2">
+        {reply ? (
+          <div className="mb-2 flex items-center gap-2 rounded-2xl bg-soft px-3 py-2 text-sm">
+            <Reply className="size-4 shrink-0 text-mint" />
+            <span className="min-w-0 flex-1 truncate text-muted">{bodyOf(reply)}</span>
+            <button type="button" aria-label="取消回覆" onClick={() => setReply(null)}>
+              <X className="size-4" />
+            </button>
+          </div>
+        ) : null}
+        {file ? (
+          <div className="mb-2 flex items-center gap-2 rounded-2xl bg-mist px-3 py-2 text-sm">
+            <Paperclip className="size-4 shrink-0 text-mint" />
+            <span className="min-w-0 flex-1 truncate">{file.name}</span>
+            <button type="button" aria-label="移除檔案" onClick={() => setFile(null)}>
+              <X className="size-4" />
+            </button>
+          </div>
+        ) : null}
+        <div className="flex items-end gap-2">
+          <button type="button" className="grid size-11 shrink-0 place-items-center rounded-full" aria-label="附加檔案" onClick={() => fileRef.current?.click()}>
+            <Paperclip className="size-5" />
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            className="hidden"
+            onChange={(event) => {
+              const next = event.target.files?.[0] ?? null;
+              setFile(next);
+              event.target.value = "";
+            }}
+          />
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={text}
+            placeholder="訊息"
+            aria-label="訊息"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              if (window.matchMedia("(pointer: coarse)").matches) return;
+              event.preventDefault();
+              void submit();
+            }}
+            className="max-h-32 min-h-12 flex-1 resize-none rounded-3xl bg-mist px-4 py-3 text-base outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
+          />
+          <button
+            type="button"
+            aria-label="傳送"
+            disabled={sending || (!text.trim() && !file)}
+            onClick={() => void submit()}
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-mint text-on-mint disabled:opacity-40"
+          >
+            <Send className="size-5" />
+          </button>
+        </div>
+      </footer>
+      {forwardId != null ? (
+        <BottomSheet title="轉發到" onClose={() => setForwardId(null)}>
+          <div className="max-h-80 overflow-y-auto">
+            {targets.length === 0 ? <p className="py-6 text-center text-sm text-muted">沒有可轉發的對話</p> : null}
+            {targets.map((target) => (
+              <button
+                key={target.key}
+                type="button"
+                className="flex h-14 w-full items-center gap-3 text-left"
+                onClick={() => {
+                  const id = forwardId;
+                  setForwardId(null);
+                  void forwardMessage(row.key, id, target.key)
+                    .then(() => onToast(`已轉發到${target.title}`))
+                    .catch((err) => onToast(humanize(err)));
+                }}
+              >
+                <Avatar name={target.title} size="sm" />
+                <span className="truncate font-medium">{target.title}</span>
+              </button>
+            ))}
+          </div>
+        </BottomSheet>
+      ) : null}
+    </div>
+  );
+}
+
+function Tiny({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex h-10 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted">
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function Scrim({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return (
+    <div className="mist-fade fixed inset-0 z-sheet">
+      <button type="button" aria-label="關閉" className="absolute inset-0 bg-scrim" onClick={onClose} />
+      {children}
+    </div>
+  );
+}
+
+function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="pt-safe flex items-center gap-2 px-2">
+      <button type="button" className="grid size-11 place-items-center rounded-full" aria-label="關閉" onClick={onClose}>
+        <X className="size-5" />
+      </button>
+      <h2 className="text-lg font-semibold">{title}</h2>
+    </div>
+  );
+}
+
+function BottomSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <Scrim onClose={onClose}>
+      <div className="mist-sheet absolute inset-x-0 bottom-0 max-h-[80dvh] rounded-t-3xl bg-panel px-4 pt-2 pb-safe">
+        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" />
+        <h2 className="mb-2 truncate text-base font-semibold">{title}</h2>
+        {children}
+      </div>
+    </Scrim>
+  );
+}
+
+function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex h-12 w-full items-center gap-3 text-left text-base">
+      <span className="text-mint">{icon}</span>
+      {label}
+    </button>
+  );
+}
+
+function Choice({ on, label, icon, onClick }: { on: boolean; label: string; icon: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className={cn("flex h-11 items-center justify-center gap-2 rounded-full text-sm font-medium", on ? "bg-brass text-on-mint" : "bg-mist text-muted")}>
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function Toggle({ label, detail, on, onToggle }: { label: string; detail: string; on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" onClick={onToggle} className="flex items-center gap-3 border-b border-line py-3 text-left">
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{label}</span>
+        <span className="block text-xs text-muted">{detail}</span>
+      </span>
+      <span className={cn("grid h-7 w-12 place-items-center rounded-full px-1", on ? "bg-mint" : "bg-mist")}>
+        <span className={cn("size-5 rounded-full bg-panel", on ? "translate-x-2.5" : "-translate-x-2.5")} />
+      </span>
+    </button>
+  );
+}
+
+function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
+  const [visible, setVisible] = useState(false);
+  const [image, setImage] = useState("");
+  const [clip, setClip] = useState("");
+  const [poster, setPoster] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [ratio, setRatio] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) setVisible(true);
+      },
+      { rootMargin: "280px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible || msg.visual === "video") return;
+    let dead = false;
+    setFailed(false);
+    void mediaObjectUrl(chatKey, msg.id, msg.visual === "photo" ? "image" : "video")
+      .then((url) => {
+        if (dead) return;
+        if (!url) {
+          setFailed(true);
+          return;
+        }
+        if (msg.visual === "photo") setImage(url);
+        else setClip(url);
+      })
+      .catch(() => {
+        if (!dead) setFailed(true);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [visible, attempt, chatKey, msg.id, msg.visual]);
+
+  useEffect(() => {
+    if (!visible || msg.visual !== "video") return;
+    let dead = false;
+    void mediaObjectUrl(chatKey, msg.id, "poster")
+      .then((url) => {
+        if (!dead && url) setPoster(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      dead = true;
+    };
+  }, [visible, chatKey, msg.id, msg.visual]);
+
+  const play = () => {
+    if (clip || busy) return;
+    setBusy(true);
+    setFailed(false);
+    void mediaObjectUrl(chatKey, msg.id, "video", (next) => setRatio(next))
+      .then((url) => {
+        if (url) setClip(url);
+        else setFailed(true);
+      })
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div ref={box} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+      {image ? (
+        <button type="button" className="block w-full" aria-label="放大相片" onClick={() => setZoomed(true)}>
+          <img src={image} alt="相片" className="max-h-80 w-full rounded-2xl object-contain" />
+        </button>
+      ) : null}
+      {clip ? (
+        <video
+          src={clip}
+          poster={poster || undefined}
+          controls
+          playsInline
+          autoPlay={msg.visual === "animation"}
+          muted={msg.visual === "animation"}
+          loop={msg.visual === "animation"}
+          className="max-h-80 w-full rounded-2xl bg-mist"
+        />
+      ) : null}
+      {!image && !clip && !failed && msg.visual === "photo" ? (
+        <span className="grid h-36 place-items-center rounded-2xl bg-mist text-xs text-muted">載入相片…</span>
+      ) : null}
+      {!clip && msg.visual !== "photo" && !failed ? (
+        <button type="button" className="relative block w-full" aria-label={busy ? "下載中" : "播放影片"} onClick={play}>
+          {poster ? <img src={poster} alt="" className="max-h-80 w-full rounded-2xl object-contain" /> : <span className="grid h-36 place-items-center rounded-2xl bg-mist text-xs text-muted">{msg.media || "影片"}</span>}
+          <span className="absolute inset-0 grid place-items-center">
+            <span className="grid size-12 place-items-center rounded-full bg-brass text-on-mint">
+              {busy ? <Loader2 className="size-5 animate-spin" /> : <Play className="size-5 fill-current" />}
+            </span>
+          </span>
+          <span className="absolute bottom-2 left-2 rounded-full bg-ink px-2 py-0.5 text-[11px] text-panel">
+            {busy ? (ratio > 0 ? `${Math.round(ratio * 100)}%` : "下載中") : msg.seconds ? formatDuration(msg.seconds) : "播放"}
+          </span>
+        </button>
+      ) : null}
+      {failed ? (
+        <button type="button" className="grid h-24 w-full place-items-center rounded-2xl bg-mist px-3 text-xs text-muted" onClick={() => (msg.visual === "video" ? play() : setAttempt((n) => n + 1))}>
+          無法載入，再試一次
+        </button>
+      ) : null}
+      {zoomed && image ? (
+        <div className="mist-fade fixed inset-0 z-modal grid place-items-center bg-scrim p-4" role="dialog" aria-label="相片" onClick={() => setZoomed(false)}>
+          <img src={image} alt="相片" className="max-h-full max-w-full object-contain" />
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,42 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { MistRoot } from "@/components/mist/MistApp";
+import { ShelfApp } from "@/components/shelf-app";
+import { useMist } from "@/lib/mist/store";
+import { withAppPrefix } from "@/lib/prefix";
+import { useRealm } from "@/lib/realm";
+import { useShelf } from "@/lib/shelf";
+
+export const Route = createFileRoute("/")({ component: MythicalApp });
+
+function MythicalApp() {
+  const realm = useRealm((s) => s.realm);
+  const theme = useShelf((s) => s.theme);
+
+  useEffect(() => {
+    const next = theme ?? "dark";
+    document.documentElement.dataset.theme = next;
+    if (useMist.getState().theme !== next) useMist.getState().setTheme(next);
+  }, [theme]);
+
+  useEffect(() => {
+    const phoenix = realm === "phoenix";
+    document.title = phoenix ? "Phoenix" : "Chimera";
+    const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (icon) {
+      icon.type = phoenix ? "image/png" : "image/svg+xml";
+      icon.href = withAppPrefix(phoenix ? "/phoenix.png" : "/chimera.svg");
+    }
+  }, [realm]);
+
+  return (
+    <div className="relative h-dvh overflow-hidden">
+      <div className={`realm-pane absolute inset-0 ${realm === "phoenix" ? "is-on" : ""}`} inert={realm !== "phoenix"} aria-hidden={realm !== "phoenix"}>
+        <ShelfApp />
+      </div>
+      <div className={`realm-chimera realm-pane absolute inset-0 ${realm === "chimera" ? "is-on" : ""}`} inert={realm !== "chimera"} aria-hidden={realm !== "chimera"}>
+        <MistRoot />
+      </div>
+    </div>
+  );
+}

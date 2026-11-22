@@ -1,0 +1,602 @@
+import type { TelegramClient } from "teleproto";
+
+const CREDS_KEY = "mist-tg-creds";
+const SESSION_KEY = "mist-tg-session";
+
+export type Creds = { apiId: number; apiHash: string; phone?: string };
+
+export type LiveRow = {
+  key: string;
+  title: string;
+  preview: string;
+  unread: number;
+  pinned: boolean;
+  muted: boolean;
+  archived: boolean;
+  kind: "dm" | "group" | "channel";
+  date: number;
+  online: boolean;
+};
+
+export type LiveMsg = {
+  id: number;
+  out: boolean;
+  from: string;
+  text: string;
+  media: string;
+  visual: "" | "photo" | "video" | "animation";
+  seconds?: number;
+  date: number;
+  replyId?: number;
+};
+
+type Ask = {
+  onCode: (detail: string) => Promise<string>;
+  onPassword: (hint?: string) => Promise<string>;
+  onError: (err: unknown) => void;
+};
+
+let client: TelegramClient | null = null;
+let pikpakBot: unknown = null;
+let credSig = "";
+const dialogs = new Map<string, AnyDialog>();
+const rawMessages = new Map<string, AnyMsg>();
+const blobUrls = new Map<string, string>();
+const inflightMedia = new Map<string, Promise<string | null>>();
+let selfId = "";
+
+function clearMediaCache() {
+  rawMessages.clear();
+  inflightMedia.clear();
+  for (const url of blobUrls.values()) URL.revokeObjectURL(url);
+  blobUrls.clear();
+}
+
+type AnyDialog = {
+  id?: { toString(): string };
+  title?: string;
+  name?: string;
+  message?: AnyMsg;
+  date?: number;
+  unreadCount: number;
+  pinned: boolean;
+  archived: boolean;
+  isUser: boolean;
+  isGroup: boolean;
+  isChannel: boolean;
+  entity?: unknown;
+  inputEntity: unknown;
+  dialog?: { notifySettings?: { muteUntil?: number } };
+  markAsRead: () => Promise<boolean>;
+  pin: (pinned?: boolean) => Promise<boolean>;
+  archive: () => Promise<unknown>;
+  unarchive: () => Promise<unknown>;
+};
+
+type DocAttr = { className?: string; voice?: boolean; roundMessage?: boolean; duration?: number };
+type Thumb = { className?: string; size?: number; w?: number; h?: number; bytes?: { length?: number } };
+
+type AnyMsg = {
+  id: number;
+  out?: boolean;
+  date?: number;
+  message?: string;
+  text?: string;
+  peerId?: Peer;
+  replyTo?: { replyToMsgId?: number };
+  sender?: { firstName?: string; lastName?: string; title?: string };
+  media?: {
+    className?: string;
+    document?: { mimeType?: string; size?: { toString(): string } | number; attributes?: DocAttr[]; thumbs?: Thumb[] };
+  };
+  action?: unknown;
+};
+
+type Peer = { userId?: { toString(): string }; chatId?: { toString(): string }; channelId?: { toString(): string } };
+
+export function loadCreds(): Creds | null {
+  try {
+    const raw = localStorage.getItem(CREDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Creds;
+    if (!parsed.apiId || !parsed.apiHash) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCreds(creds: Creds) {
+  localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
+}
+
+export function humanize(err: unknown) {
+  const coded = err as { errorMessage?: string; message?: string };
+  const msg = `${coded.errorMessage ?? ""} ${coded.message ?? ""}`.trim() || String(err);
+  if (/API_ID_INVALID|API_ID_PUBLISHED_FLOOD/.test(msg)) return "api_id 或 api_hash 不對。到 my.telegram.org 核對。";
+  if (/PHONE_NUMBER_INVALID|PHONE_NUMBER_BANNED/.test(msg)) return "電話號碼格式不對，要連國碼，例如 +852。";
+  if (/PHONE_CODE_INVALID|PHONE_CODE_EMPTY/.test(msg)) return "驗證碼不對，請再輸入。";
+  if (/PHONE_CODE_EXPIRED/.test(msg)) return "驗證碼過期了，請重新取得。";
+  if (/PASSWORD_HASH_INVALID|Password is empty/.test(msg)) return "兩步驗證密碼不對。";
+  if (/No account is registered/.test(msg)) return "這個號碼還沒有 Telegram 帳號。";
+  if (/payment to send the login code|SentCodePaymentRequired/.test(msg)) return "這個號碼要官方 App 才能收驗證碼。";
+  if (/login email/.test(msg)) return "這個帳號要先在官方 App 設定登入電郵。";
+  if (/YOU_BLOCKED_USER|USER_IS_BLOCKED/.test(msg)) return "你封鎖了 @PikPak_Bot，請先解除封鎖。";
+  if (/CHAT_FORWARDS_RESTRICTED|CHAT_SEND_PLAIN_FORBIDDEN/.test(msg)) return "這個對話不允許轉發。";
+  if (/找不到 @PikPak_Bot/.test(msg)) return "找不到 @PikPak_Bot。請先在 Telegram 搜尋並開啟它。";
+  const flood = msg.match(/FLOOD_WAIT_(\d+)/) ?? msg.match(/A wait of (\d+) seconds/);
+  if (flood) return `操作太密，請等 ${flood[1]} 秒。`;
+  if (/TIMEOUT|timeout|WebSocket|CONNECTION|Not connected|network/i.test(msg)) {
+    return "連不上 Telegram。檢查網絡後再試。";
+  }
+  return msg || "連線失敗";
+}
+
+function ms(n?: number) {
+  if (!n) return 0;
+  return n > 1e12 ? n : n * 1000;
+}
+
+function peerKey(peer?: Peer) {
+  if (!peer) return "";
+  if (peer.channelId) return `-100${peer.channelId.toString()}`;
+  if (peer.chatId) return `-${peer.chatId.toString()}`;
+  if (peer.userId) return peer.userId.toString();
+  return "";
+}
+
+function rowKey(d: AnyDialog) {
+  return d.id?.toString() ?? "";
+}
+
+function classify(m: AnyMsg) {
+  const attrs = m.media?.document?.attributes ?? [];
+  const mime = m.media?.document?.mimeType ?? "";
+  const cls = m.media?.className ?? "";
+  if (attrs.some((a) => a.className === "DocumentAttributeSticker")) return { label: "貼圖", visual: "" as const };
+  if (attrs.some((a) => a.className === "DocumentAttributeAudio" && a.voice)) return { label: "語音訊息", visual: "" as const };
+  if (attrs.some((a) => a.className === "DocumentAttributeAnimated") || mime === "image/gif") {
+    return { label: "動畫", visual: "animation" as const };
+  }
+  const video = attrs.find((a) => a.className === "DocumentAttributeVideo");
+  if (video || mime.startsWith("video/")) {
+    return {
+      label: video?.roundMessage ? "視訊訊息" : "影片",
+      visual: "video" as const,
+      seconds: typeof video?.duration === "number" ? video.duration : undefined,
+    };
+  }
+  if (cls.includes("Photo") || mime.startsWith("image/")) return { label: "相片", visual: "photo" as const };
+  if (cls.includes("Document")) return { label: "檔案", visual: "" as const };
+  if (cls.includes("Geo") || cls.includes("Venue")) return { label: "位置", visual: "" as const };
+  if (m.action) return { label: "服務訊息", visual: "" as const };
+  if (m.media) return { label: "附件", visual: "" as const };
+  return { label: "", visual: "" as const };
+}
+
+function mediaLabel(m: AnyMsg) {
+  return classify(m).label;
+}
+
+function senderName(m: AnyMsg) {
+  if (m.out) return "me";
+  const s = m.sender;
+  if (s?.firstName) return [s.firstName, s.lastName].filter(Boolean).join(" ");
+  if (s?.title) return s.title;
+  return "";
+}
+
+export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
+  const text = (m.message || "").trim();
+  const info = classify(m);
+  return {
+    id: m.id,
+    out: Boolean(m.out),
+    from: senderName(m) || fallback,
+    text,
+    media: info.label,
+    visual: info.visual,
+    seconds: info.seconds,
+    date: ms(m.date),
+    replyId: m.replyTo?.replyToMsgId,
+  };
+}
+
+function stash(key: string, m: AnyMsg) {
+  if (key && m?.id) rawMessages.set(`${key}:${m.id}`, m);
+}
+
+function mapStored(key: string, m: AnyMsg, fallback = "") {
+  stash(key, m);
+  return mapMessage(m, fallback);
+}
+
+function mapDialog(d: AnyDialog): LiveRow {
+  const msg = d.message;
+  const text = msg ? (msg.message || "").trim() : "";
+  const media = msg && !text ? mediaLabel(msg) : "";
+  const who = msg && !msg.out && d.isGroup ? senderName(msg) : "";
+  const body = text || media;
+  const preview = body ? (msg?.out ? `你：${body}` : who ? `${who}：${body}` : body) : "尚未有訊息";
+  const muteUntil = d.dialog?.notifySettings?.muteUntil ?? 0;
+  const entity = d.entity as { status?: { className?: string } } | undefined;
+  return {
+    key: rowKey(d),
+    title: d.title || d.name || "未命名",
+    preview,
+    unread: d.unreadCount || 0,
+    pinned: Boolean(d.pinned),
+    muted: muteUntil > Math.floor(Date.now() / 1000),
+    archived: Boolean(d.archived),
+    kind: d.isGroup ? "group" : d.isChannel ? "channel" : "dm",
+    date: ms(d.date ?? msg?.date),
+    online: d.isUser && entity?.status?.className === "UserStatusOnline",
+  };
+}
+
+async function libs() {
+  const [{ TelegramClient }, { StringSession }, events] = await Promise.all([
+    import("teleproto"),
+    import("teleproto/sessions"),
+    import("teleproto/events"),
+  ]);
+  return { TelegramClient, StringSession, NewMessage: events.NewMessage };
+}
+
+let opening: Promise<TelegramClient> | null = null;
+
+async function ensure(creds: Creds) {
+  const sig = `${creds.apiId}:${creds.apiHash}`;
+  if (client && credSig === sig) return client;
+  if (opening) return opening;
+  opening = (async () => {
+    if (client) {
+      try {
+        await client.disconnect();
+      } catch {
+        /* already closed */
+      }
+      client = null;
+      pikpakBot = null;
+      dialogs.clear();
+      clearMediaCache();
+    }
+    const { TelegramClient, StringSession } = await libs();
+    const session = new StringSession(localStorage.getItem(SESSION_KEY) ?? "");
+    client = new TelegramClient(session, creds.apiId, creds.apiHash, {
+      connectionRetries: 4,
+      timeout: 12,
+      deviceModel: "奇美拉",
+      systemVersion: "web",
+      appVersion: "1.0",
+    });
+    credSig = sig;
+    return client;
+  })();
+  try {
+    return await opening;
+  } finally {
+    opening = null;
+  }
+}
+
+function persistSession() {
+  if (!client) return;
+  const saved = client.session.save();
+  if (typeof saved === "string" && saved) localStorage.setItem(SESSION_KEY, saved);
+}
+
+export async function restore(creds: Creds) {
+  const c = await ensure(creds);
+  await c.connect();
+  const ok = await c.checkAuthorization();
+  if (!ok) return false;
+  const me = await c.getMe();
+  selfId = String((me as { id?: { toString(): string } }).id ?? "");
+  persistSession();
+  return true;
+}
+
+function retryable(err: unknown) {
+  const coded = err as { errorMessage?: string; message?: string };
+  const msg = `${coded.errorMessage ?? ""} ${coded.message ?? ""}`;
+  return /PHONE_CODE_INVALID|PASSWORD_HASH_INVALID/.test(msg);
+}
+
+function codeDetail(viaApp: boolean, info: unknown) {
+  const kind = (info as { type?: string } | undefined)?.type;
+  if (kind === "sms") return "驗證碼已用短訊寄出";
+  if (kind === "call") return "Telegram 會打電話讀出驗證碼";
+  if (kind === "email") return "驗證碼已寄到登入電郵";
+  if (kind === "app" || viaApp) return "驗證碼已發到 Telegram 應用程式";
+  return "請輸入 Telegram 發來的驗證碼";
+}
+
+export async function login(creds: Creds, phone: string, ask: Ask) {
+  saveCreds({ ...creds, phone });
+  const c = await ensure(creds);
+  try {
+    await c.start({
+      phoneNumber: phone,
+      phoneCode: (viaApp, info) => ask.onCode(codeDetail(Boolean(viaApp), info)),
+      password: (hint) => ask.onPassword(hint),
+      onError: async (err) => {
+        ask.onError(err);
+        return !retryable(err);
+      },
+    });
+  } catch (err) {
+    try {
+      await c.disconnect();
+    } catch {
+      /* already closed */
+    }
+    if (client === c) {
+      client = null;
+      pikpakBot = null;
+      credSig = "";
+    }
+    throw err;
+  }
+  const me = await c.getMe();
+  selfId = String((me as { id?: { toString(): string } }).id ?? "");
+  persistSession();
+}
+
+export async function loadDialogs(archived = false): Promise<LiveRow[]> {
+  if (!client) return [];
+  const list = await client.getDialogs({ limit: archived ? 40 : 80, archived });
+  const rows: LiveRow[] = [];
+  for (const item of list) {
+    const d = item as unknown as AnyDialog;
+    d.archived = archived;
+    const row = mapDialog(d);
+    dialogs.set(row.key, d);
+    rows.push(row);
+  }
+  return rows;
+}
+
+export async function loadMessages(key: string, offsetId?: number): Promise<LiveMsg[]> {
+  const d = dialogs.get(key);
+  if (!client || !d) return [];
+  const list = await client.getMessages(d.inputEntity as never, {
+    limit: 40,
+    ...(offsetId ? { offsetId } : {}),
+  });
+  const title = d.title || d.name || "";
+  return [...list].reverse().map((m) => mapStored(key, m as unknown as AnyMsg, title));
+}
+
+export async function sendText(key: string, text: string, replyId?: number) {
+  const d = dialogs.get(key);
+  if (!client || !d) throw new Error("對話不在了");
+  const sent = await client.sendMessage(d.inputEntity as never, {
+    message: text,
+    ...(replyId ? { replyTo: replyId } : {}),
+  });
+  persistSession();
+  return mapStored(key, sent as unknown as AnyMsg, "me");
+}
+
+export async function sendFile(key: string, file: File, caption: string) {
+  const d = dialogs.get(key);
+  if (!client || !d) throw new Error("對話不在了");
+  const sent = await client.sendFile(d.inputEntity as never, {
+    file,
+    caption: caption || undefined,
+  });
+  persistSession();
+  return mapStored(key, sent as unknown as AnyMsg, "me");
+}
+
+export async function markRead(key: string) {
+  const d = dialogs.get(key);
+  if (!d) return;
+  try {
+    await d.markAsRead();
+  } catch {
+    /* read state is best-effort */
+  }
+}
+
+export async function togglePin(key: string) {
+  const d = dialogs.get(key);
+  if (!d) return;
+  await d.pin(!d.pinned);
+  d.pinned = !d.pinned;
+}
+
+export async function toggleArchive(key: string) {
+  const d = dialogs.get(key);
+  if (!d) return;
+  if (d.archived) await d.unarchive();
+  else await d.archive();
+  d.archived = !d.archived;
+}
+
+export async function toggleMute(key: string, muted: boolean) {
+  const d = dialogs.get(key);
+  if (!client || !d) return;
+  await client.updateNotifySettings(d.inputEntity as never, {
+    muteUntil: muted ? 0 : 2147483647,
+  });
+}
+
+export async function forwardMessage(fromKey: string, messageId: number, toKey: string) {
+  const from = dialogs.get(fromKey);
+  const to = dialogs.get(toKey);
+  if (!client || !from || !to) throw new Error("不能轉發");
+  await client.forwardMessages(to.inputEntity as never, {
+    messages: [messageId],
+    fromPeer: from.inputEntity as never,
+  });
+}
+
+export async function sendToPikPak(fromKey: string, messageId: number, text?: string) {
+  const from = dialogs.get(fromKey);
+  if (!client || !from) throw new Error("不能送到 PikPak");
+  if (!pikpakBot) {
+    try {
+      pikpakBot = await client.getEntity("PikPak_Bot");
+    } catch {
+      throw new Error("找不到 @PikPak_Bot。請先在 Telegram 搜尋並開啟它。");
+    }
+  }
+  try {
+    await client.forwardMessages(pikpakBot as never, {
+      messages: [messageId],
+      fromPeer: from.inputEntity as never,
+    });
+  } catch (err) {
+    const coded = err as { errorMessage?: string; message?: string };
+    const msg = `${coded.errorMessage ?? ""} ${coded.message ?? ""}`;
+    if (text && /FORWARD|PROTECTED|RESTRICTED/i.test(msg)) {
+      await client.sendMessage(pikpakBot as never, { message: text });
+    } else {
+      throw err;
+    }
+  }
+  persistSession();
+}
+
+export async function removeMessage(key: string, messageId: number) {
+  const d = dialogs.get(key);
+  if (!client || !d) return;
+  await client.deleteMessages(d.inputEntity as never, [messageId], { revoke: true });
+}
+
+export function messageKey(m: AnyMsg) {
+  return peerKey(m.peerId);
+}
+
+export type MediaMode = "image" | "poster" | "video";
+
+function fileBytes(m: AnyMsg) {
+  const size = m.media?.document?.size;
+  if (typeof size === "number") return size;
+  if (size && typeof size.toString === "function") {
+    const n = Number(size.toString());
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+function posterIndex(m: AnyMsg) {
+  const thumbs = m.media?.document?.thumbs ?? [];
+  const score = (t: Thumb) => t.size ?? ((t.w ?? 0) * (t.h ?? 0) || (t.bytes?.length ?? 0));
+  const ranked = thumbs
+    .map((t, index) => ({ t, index, score: score(t) }))
+    .sort((a, b) => a.score - b.score || a.index - b.index);
+  const indexed = ranked.filter((item) => item.t.className !== "PhotoPathSize");
+  const stills = indexed.filter((item) => item.t.className !== "VideoSize");
+  if (!stills.length) return undefined;
+  return indexed.indexOf(stills[stills.length - 1]);
+}
+
+function mimeFor(m: AnyMsg, mode: MediaMode) {
+  const mime = m.media?.document?.mimeType ?? "";
+  if (mode === "video") return mime.startsWith("video/") ? mime : "video/mp4";
+  if (mode === "image" && mime.startsWith("image/")) return mime;
+  return "image/jpeg";
+}
+
+function bytesToUrl(data: unknown, mime: string) {
+  if (!data || typeof data === "string") return null;
+  const view = data as Uint8Array;
+  if (!view.byteLength) return null;
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  return URL.createObjectURL(new Blob([copy], { type: mime }));
+}
+
+export function mediaObjectUrl(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void) {
+  const cacheKey = `${key}:${id}:${mode}`;
+  const hit = blobUrls.get(cacheKey);
+  if (hit) return Promise.resolve(hit);
+  const pending = inflightMedia.get(cacheKey);
+  if (pending) return pending;
+  const job = fetchMedia(key, id, mode, onProgress).then(
+    (url) => {
+      inflightMedia.delete(cacheKey);
+      if (url) blobUrls.set(cacheKey, url);
+      return url;
+    },
+    (err) => {
+      inflightMedia.delete(cacheKey);
+      throw err;
+    },
+  );
+  inflightMedia.set(cacheKey, job);
+  return job;
+}
+
+async function fetchMedia(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void) {
+  const raw = rawMessages.get(`${key}:${id}`);
+  if (!client || !raw?.media) return null;
+  let thumb: number | undefined;
+  let asPoster = mode === "poster";
+  if (mode === "poster" || (mode === "image" && fileBytes(raw) > 12_000_000)) {
+    thumb = posterIndex(raw);
+    if (mode === "poster" && thumb === undefined) return null;
+    asPoster = thumb !== undefined;
+  }
+  const bytes = await client.downloadMedia(raw as never, {
+    ...(thumb !== undefined ? { thumb } : {}),
+    progressCallback: onProgress
+      ? (downloaded, total) => {
+          const whole = Number(total);
+          const got = Number(downloaded);
+          if (whole > 0) onProgress(Math.min(1, got / whole));
+        }
+      : undefined,
+  });
+  return bytesToUrl(bytes, mimeFor(raw, asPoster ? "poster" : mode));
+}
+
+export async function listen(onMessage: (key: string, msg: LiveMsg) => void) {
+  if (!client) return () => {};
+  const { NewMessage } = await libs();
+  const builder = new NewMessage({});
+  const handler = (event: { message: AnyMsg }) => {
+    const key = messageKey(event.message);
+    if (!key) return;
+    const cached = dialogs.get(key);
+    const title = cached?.title || cached?.name || "";
+    onMessage(key, mapStored(key, event.message, title));
+  };
+  client.addEventHandler(handler as never, builder);
+  return () => {
+    client?.removeEventHandler(handler as never, builder);
+  };
+}
+
+export async function whoAmI() {
+  if (!client) return "";
+  const me = (await client.getMe()) as { firstName?: string; lastName?: string; username?: string };
+  return [me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || "已登入";
+}
+
+export async function logout(forgetCreds = false) {
+  try {
+    await client?.logOut();
+  } catch {
+    try {
+      await client?.disconnect();
+    } catch {
+      /* ignore */
+    }
+  }
+  client = null;
+  pikpakBot = null;
+  credSig = "";
+  dialogs.clear();
+  clearMediaCache();
+  selfId = "";
+  localStorage.removeItem(SESSION_KEY);
+  if (forgetCreds) localStorage.removeItem(CREDS_KEY);
+}
+
+export function signedInHint() {
+  return selfId;
+}

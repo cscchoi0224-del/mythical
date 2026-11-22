@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Phoenix",
+      "hasCanvas": false,
+      "bodyTextLen": 180,
+      "bodyTextHash": "57f43fa89a6132f9eb6c7c4f392dbc23c0cb713b190ff3c56074e443fcddf33e",
+      "bodyTextPrefix": "Phoenix 接入 PikPak 帳號 密碼 記住登入 進入片庫 下載 Windows 版 Phoenix 到 my.tele",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Phoenix",
+      "hasCanvas": false,
+      "bodyTextLen": 180,
+      "bodyTextHash": "57f43fa89a6132f9eb6c7c4f392dbc23c0cb713b190ff3c56074e443fcddf33e",
+      "bodyTextPrefix": "Phoenix 接入 PikPak 帳號 密碼 記住登入 進入片庫 下載 Windows 版 Phoenix 到 my.tele",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-preview.json"
+}

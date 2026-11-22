@@ -1,0 +1,1219 @@
+import { t as __exportAll } from "./rolldown-runtime-D7D4PA-g.mjs";
+import { createHash } from "node:crypto";
+//#region node_modules/.nitro/vite/services/ssr/assets/wire.server-C9iPVEr4.js
+var wire_server_exports = /* @__PURE__ */ __exportAll({
+	about: () => about,
+	beginUpload: () => beginUpload,
+	copyFiles: () => copyFiles,
+	createFolder: () => createFolder,
+	fileDetail: () => fileDetail,
+	fileThumb: () => fileThumb,
+	listCompleted: () => listCompleted,
+	listFiles: () => listFiles,
+	listOffline: () => listOffline,
+	listShare: () => listShare,
+	login: () => login,
+	moveFiles: () => moveFiles,
+	openShare: () => openShare,
+	originalLinks: () => originalLinks,
+	renameFile: () => renameFile,
+	saveOffline: () => saveOffline,
+	saveShare: () => saveShare,
+	setStar: () => setStar,
+	shareFile: () => shareFile,
+	trashFiles: () => trashFiles
+});
+var CLIENT_ID = "YNxT9w7GMdWvEOKa";
+var CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg";
+var CLIENT_VERSION = "1.53.2";
+var PACKAGE_NAME = "com.pikcloud.pikpak";
+var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.0.0 Safari/537.36";
+var USER_HOST = "https://user.mypikpak.com";
+var DRIVE_HOST = "https://api-drive.mypikpak.com";
+var SALTS = [
+	"SOP04dGzk0TNO7t7t9ekDbAmx+eq0OI1ovEx",
+	"nVBjhYiND4hZ2NCGyV5beamIr7k6ifAsAbl",
+	"Ddjpt5B/Cit6EDq2a6cXgxY9lkEIOw4yC1GDF28KrA",
+	"VVCogcmSNIVvgV6U+AochorydiSymi68YVNGiz",
+	"u5ujk5sM62gpJOsB/1Gu/zsfgfZO",
+	"dXYIiBOAHZgzSruaQ2Nhrqc2im",
+	"z5jUTBSIpBN9g4qSJGlidNAutX6",
+	"KJE2oveZ34du/g1tiimm"
+];
+function md5(text) {
+	return createHash("md5").update(text).digest("hex");
+}
+function captchaSign(deviceId) {
+	const timestamp = String(Date.now());
+	let str = `${CLIENT_ID}${CLIENT_VERSION}${PACKAGE_NAME}${deviceId}${timestamp}`;
+	for (const salt of SALTS) str = md5(str + salt);
+	return {
+		timestamp,
+		sign: `1.${str}`
+	};
+}
+function asRecord(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	return value;
+}
+function str(value) {
+	return typeof value === "string" ? value : "";
+}
+function num(value) {
+	if (typeof value === "number" && Number.isFinite(value)) return value;
+	if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+	return 0;
+}
+function humanize(reason, message) {
+	const blob = `${reason} ${message}`.toLowerCase();
+	if (blob.includes("invalid_account_or_password") || blob.includes("password") || blob.includes("invalid_grant")) return "帳號或密碼不正確，或登入已失效。";
+	if (blob.includes("captcha")) return "PikPak 要求先完成驗證。";
+	if (blob.includes("verification") || blob.includes("otp") || blob.includes("phone")) return "這個帳號需要額外驗證。請先到 PikPak 官網登入一次，再回到 Phoenix。";
+	return message || reason || "PikPak 沒有回應。";
+}
+function fail(code, message, extra) {
+	return {
+		ok: false,
+		code,
+		message,
+		...extra
+	};
+}
+function isAuthProblem(status, body) {
+	if (status === 401) return true;
+	const reason = `${body?.error ?? ""} ${body?.error_description ?? ""}`.toLowerCase();
+	if (body?.error_code === 16) return true;
+	return reason.includes("unauthenticated") || reason.includes("invalid_grant") || reason.includes("token");
+}
+function isCaptchaProblem(status, body) {
+	const code = num(body?.error_code);
+	const reason = `${body?.error ?? ""} ${body?.error_description ?? ""} ${body?.error_message ?? ""}`.toLowerCase();
+	if (code === 4002 || code === 9) return true;
+	return reason.includes("captcha") || status === 400 && reason.includes("verify");
+}
+async function readBody(res) {
+	const text = await res.text();
+	if (!text) return null;
+	try {
+		return asRecord(JSON.parse(text));
+	} catch {
+		return {
+			error: "bad_response",
+			error_description: text.slice(0, 180)
+		};
+	}
+}
+function baseHeaders(deviceId, captchaToken) {
+	const headers = {
+		"User-Agent": USER_AGENT,
+		Referer: "https://mypikpak.com/",
+		"x-client-id": CLIENT_ID,
+		"x-client-version": CLIENT_VERSION,
+		"x-device-id": deviceId,
+		Accept: "application/json"
+	};
+	if (captchaToken) headers["x-captcha-token"] = captchaToken;
+	return headers;
+}
+async function initCaptcha(input) {
+	const signed = captchaSign(input.deviceId);
+	const meta = {
+		captcha_sign: signed.sign,
+		timestamp: signed.timestamp,
+		client_version: CLIENT_VERSION,
+		package_name: PACKAGE_NAME,
+		user_id: input.userId ?? ""
+	};
+	const name = input.username ?? "";
+	if (name.includes("@")) meta.email = name;
+	else if (name) meta.username = name;
+	const action = input.action === "POST:/v1/auth/signin" ? `POST:${USER_HOST}/v1/auth/signin` : input.action;
+	let res;
+	try {
+		res = await fetch(`${USER_HOST}/v1/shield/captcha/init?client_id=${encodeURIComponent(CLIENT_ID)}`, {
+			method: "POST",
+			cache: "no-store",
+			headers: {
+				...baseHeaders(input.deviceId),
+				"Content-Type": "application/json; charset=utf-8"
+			},
+			body: JSON.stringify({
+				action,
+				captcha_token: input.oldToken ?? "",
+				client_id: CLIENT_ID,
+				device_id: input.deviceId,
+				redirect_uri: "xlaccsdk01://xbase.cloud/callback?state=harbor",
+				meta
+			}),
+			signal: AbortSignal.timeout(2e4)
+		});
+	} catch {
+		return fail("api", "連不到 PikPak，請稍後再試。");
+	}
+	const body = await readBody(res);
+	const token = str(body?.captcha_token);
+	if (!res.ok || !token) return fail("api", humanize(str(body?.error), str(body?.error_description) || "無法取得驗證憑證。"));
+	const expiresIn = num(body?.expires_in) || 300;
+	const url = str(body?.url) || void 0;
+	return {
+		token,
+		expiresAt: Date.now() + expiresIn * 1e3,
+		url
+	};
+}
+function captchaFresh(creds, action) {
+	if (!creds.captchaToken || creds.captchaExpiresAt <= Date.now() + 15e3) return false;
+	return !action || creds.captchaAction === action;
+}
+async function ensureCaptcha(creds, action) {
+	if (captchaFresh(creds, action)) return { creds };
+	const cap = await initCaptcha({
+		deviceId: creds.deviceId,
+		action,
+		userId: creds.userId,
+		oldToken: creds.captchaToken
+	});
+	if ("ok" in cap) return {
+		creds,
+		challenge: cap
+	};
+	const next = {
+		...creds,
+		captchaToken: cap.token,
+		captchaExpiresAt: cap.expiresAt,
+		captchaAction: action
+	};
+	if (cap.url) return {
+		creds: next,
+		challenge: fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+			captchaUrl: cap.url,
+			captchaToken: cap.token,
+			creds: next
+		})
+	};
+	return { creds: next };
+}
+function tokenToCreds(deviceId, body, previous) {
+	const accessToken = str(body.access_token);
+	const refreshToken = str(body.refresh_token) || previous?.refreshToken || "";
+	if (!accessToken || !refreshToken) return null;
+	const expiresIn = num(body.expires_in) || 3600;
+	return {
+		deviceId,
+		userId: str(body.sub) || previous?.userId || "",
+		accessToken,
+		refreshToken,
+		accessExpiresAt: Date.now() + expiresIn * 1e3,
+		captchaToken: previous?.captchaToken ?? "",
+		captchaExpiresAt: previous?.captchaExpiresAt ?? 0,
+		captchaAction: previous?.captchaAction ?? ""
+	};
+}
+async function refreshAccess(creds) {
+	const cap = await ensureCaptcha(creds, "POST:/v1/auth/token");
+	if (cap.challenge) return cap.challenge;
+	let res;
+	try {
+		res = await fetch(`${USER_HOST}/v1/auth/token`, {
+			method: "POST",
+			cache: "no-store",
+			headers: {
+				...baseHeaders(cap.creds.deviceId, cap.creds.captchaToken),
+				"Content-Type": "application/json; charset=utf-8"
+			},
+			body: JSON.stringify({
+				client_id: CLIENT_ID,
+				client_secret: CLIENT_SECRET,
+				grant_type: "refresh_token",
+				refresh_token: cap.creds.refreshToken
+			}),
+			signal: AbortSignal.timeout(2e4)
+		});
+	} catch {
+		return fail("api", "更新登入狀態失敗，請稍後再試。");
+	}
+	const body = await readBody(res);
+	if (!res.ok || !body?.access_token) {
+		const code = isAuthProblem(res.status, body) ? "auth" : "api";
+		return fail(code, code === "auth" ? "登入已過期，請重新登入。" : humanize(str(body?.error), str(body?.error_description)));
+	}
+	const next = tokenToCreds(cap.creds.deviceId, body, cap.creds);
+	if (!next) return fail("auth", "登入已過期，請重新登入。");
+	return { creds: next };
+}
+async function ensureAccess(creds) {
+	if (creds.accessToken && creds.accessExpiresAt > Date.now() + 6e4) return { creds };
+	return refreshAccess(creds);
+}
+async function driveGet(creds, path, action, params) {
+	let ready = await ensureAccess(creds);
+	if ("ok" in ready) return ready;
+	let current = ready.creds;
+	const cap = await ensureCaptcha(current, action);
+	if (cap.challenge) return cap.challenge;
+	current = cap.creds;
+	const run = async (c) => {
+		const query = new URLSearchParams(params);
+		const res = await fetch(`${DRIVE_HOST}${path}?${query.toString()}`, {
+			method: "GET",
+			cache: "no-store",
+			headers: {
+				...baseHeaders(c.deviceId, c.captchaToken),
+				Authorization: `Bearer ${c.accessToken}`
+			},
+			signal: AbortSignal.timeout(25e3)
+		});
+		return {
+			res,
+			body: await readBody(res)
+		};
+	};
+	let round;
+	try {
+		round = await run(current);
+	} catch {
+		return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds: current });
+	}
+	if (isCaptchaProblem(round.res.status, round.body)) {
+		const forced = await initCaptcha({
+			deviceId: current.deviceId,
+			action,
+			userId: current.userId,
+			oldToken: current.captchaToken
+		});
+		if ("ok" in forced) return forced;
+		current = {
+			...current,
+			captchaToken: forced.token,
+			captchaExpiresAt: forced.expiresAt,
+			captchaAction: action
+		};
+		if (forced.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+			captchaUrl: forced.url,
+			captchaToken: forced.token,
+			creds: current
+		});
+		try {
+			round = await run(current);
+		} catch {
+			return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds: current });
+		}
+	}
+	if (isAuthProblem(round.res.status, round.body)) {
+		const refreshed = await refreshAccess({
+			...current,
+			accessExpiresAt: 0
+		});
+		if ("ok" in refreshed) return refreshed;
+		current = refreshed.creds;
+		try {
+			round = await run(current);
+		} catch {
+			return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds: current });
+		}
+	}
+	if (isCaptchaProblem(round.res.status, round.body)) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+		captchaUrl: str(round.body?.url) || str(round.body?.captcha_url) || void 0,
+		creds: current
+	});
+	if (!round.res.ok || !round.body) return fail("api", humanize(str(round.body?.error), str(round.body?.error_description)), { creds: current });
+	if (round.body.error) return fail(isAuthProblem(round.res.status, round.body) ? "auth" : "api", humanize(str(round.body.error), str(round.body.error_description)), { creds: current });
+	return {
+		creds: current,
+		body: round.body
+	};
+}
+async function drivePost(creds, path, action, payload, failMessage = "收藏沒有更新。", method = "POST", host = DRIVE_HOST) {
+	const ready = await ensureAccess(creds);
+	if ("ok" in ready) return ready;
+	let current = ready.creds;
+	const cap = await ensureCaptcha(current, action);
+	if (cap.challenge) return cap.challenge;
+	current = cap.creds;
+	const run = async (c) => {
+		const res = await fetch(`${host}${path}`, {
+			method,
+			cache: "no-store",
+			headers: {
+				...baseHeaders(c.deviceId, c.captchaToken),
+				Authorization: `Bearer ${c.accessToken}`,
+				"Content-Type": "application/json; charset=utf-8"
+			},
+			body: JSON.stringify(payload),
+			signal: AbortSignal.timeout(2e4)
+		});
+		return {
+			res,
+			body: await readBody(res)
+		};
+	};
+	let round;
+	try {
+		round = await run(current);
+	} catch {
+		return fail("api", failMessage, { creds: current });
+	}
+	if (isAuthProblem(round.res.status, round.body)) {
+		const refreshed = await refreshAccess({
+			...current,
+			accessExpiresAt: 0
+		});
+		if ("ok" in refreshed) return refreshed;
+		current = refreshed.creds;
+		try {
+			round = await run(current);
+		} catch {
+			return fail("api", failMessage, { creds: current });
+		}
+	}
+	if (isCaptchaProblem(round.res.status, round.body)) {
+		const forced = await initCaptcha({
+			deviceId: current.deviceId,
+			action,
+			userId: current.userId,
+			oldToken: current.captchaToken
+		});
+		if (!("ok" in forced)) {
+			current = {
+				...current,
+				captchaToken: forced.token,
+				captchaExpiresAt: forced.expiresAt,
+				captchaAction: action
+			};
+			if (forced.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+				captchaUrl: forced.url,
+				captchaToken: forced.token,
+				creds: current
+			});
+			try {
+				round = await run(current);
+			} catch {
+				return fail("api", failMessage, { creds: current });
+			}
+		}
+	}
+	if (isCaptchaProblem(round.res.status, round.body)) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+		captchaUrl: str(round.body?.url) || str(round.body?.captcha_url) || void 0,
+		creds: current
+	});
+	if (!round.res.ok || round.body?.error) {
+		const code = isAuthProblem(round.res.status, round.body) ? "auth" : "api";
+		const reason = str(round.body?.error_description) || str(round.body?.error);
+		return fail(code, code === "auth" ? "登入已過期，請重新登入。" : reason ? `${failMessage}（${reason.slice(0, 140)}）` : failMessage, { creds: current });
+	}
+	return {
+		ok: true,
+		creds: current,
+		body: round.body
+	};
+}
+async function setStar(input) {
+	const ids = (Array.isArray(input.fileIds) && input.fileIds.length ? input.fileIds : [input.fileId]).filter(Boolean).slice(0, 100);
+	if (!ids.length) return fail("api", "沒有選到檔案。");
+	const path = input.starred ? "/drive/v1/files:star" : "/drive/v1/files:unstar";
+	const action = input.starred ? "POST:/drive/v1/files:star" : "POST:/drive/v1/files:unstar";
+	return drivePost(input.creds, path, action, { ids });
+}
+async function renameFile(input) {
+	const name = input.name.trim();
+	if (!name || name.length > 255 || /[\\/]/.test(name)) return fail("api", "這個名稱不能用。");
+	return drivePost(input.creds, `/drive/v1/files/${encodeURIComponent(input.fileId)}`, `PATCH:/drive/v1/files/${input.fileId}`, { name }, "沒有重新命名。", "PATCH");
+}
+async function copyFiles(input) {
+	const ids = input.fileIds.slice(0, 100);
+	if (!ids.length) return fail("api", "沒有選到檔案。");
+	return drivePost(input.creds, "/drive/v1/files:batchCopy", "POST:/drive/v1/files:batchCopy", {
+		ids,
+		to: { parent_id: input.parentId }
+	}, "沒有複製。");
+}
+async function trashFiles(input) {
+	const ids = input.fileIds.slice(0, 100);
+	if (!ids.length) return fail("api", "沒有選到檔案。");
+	return drivePost(input.creds, "/drive/v1/files:batchTrash", "POST:/drive/v1/files:batchTrash", { ids }, "沒有刪除。");
+}
+async function createFolder(input) {
+	const name = input.name.trim();
+	if (!name || name.length > 255 || /[\\/]/.test(name)) return fail("api", "這個名稱不能用。");
+	const result = await drivePost(input.creds, "/drive/v1/files", "POST:/drive/v1/files", {
+		kind: "drive#folder",
+		name,
+		parent_id: input.parentId
+	}, "沒有建立資料夾。");
+	if (!result.ok) return result;
+	const id = str(result.body?.id);
+	if (!id) return fail("api", "沒有建立資料夾。", { creds: result.creds });
+	return {
+		ok: true,
+		creds: result.creds,
+		id
+	};
+}
+async function moveFiles(input) {
+	const ids = input.fileIds.slice(0, 100);
+	if (!ids.length) return fail("api", "沒有選到檔案。");
+	return drivePost(input.creds, "/drive/v1/files:batchMove", "POST:/drive/v1/files:batchMove", {
+		ids,
+		to: { parent_id: input.parentId }
+	}, "沒有移動。");
+}
+function collectThumbs(row) {
+	const found = [];
+	const push = (value) => {
+		const url = str(value).trim();
+		if (!url || found.includes(url)) return;
+		found.push(url);
+	};
+	push(row.thumbnail_link);
+	push(row.icon_link);
+	const ref = asRecord(row.reference_resource);
+	if (ref) {
+		push(ref.thumbnail_link);
+		push(ref.icon_link);
+	}
+	const medias = Array.isArray(row.medias) ? row.medias : [];
+	for (const item of medias) {
+		const media = asRecord(item);
+		if (!media) continue;
+		push(media.icon_link);
+	}
+	return found;
+}
+function thumbOf(row) {
+	return collectThumbs(row)[0] || "";
+}
+function mapFile(value) {
+	const row = asRecord(value);
+	if (!row) return null;
+	const kind = str(row.kind);
+	if (kind !== "drive#file" && kind !== "drive#folder") return null;
+	const params = asRecord(row.params);
+	const id = str(row.id);
+	const name = str(row.name);
+	if (!id || !name) return null;
+	return {
+		id,
+		name,
+		kind,
+		size: num(row.size),
+		modifiedTime: str(row.modified_time) || str(row.created_time),
+		thumbnailLink: collectThumbs(row)[0] || "",
+		thumbAlt: collectThumbs(row)[1] || "",
+		category: str(row.file_category) || str(row.category) || str(params?.file_category),
+		mimeType: str(row.mime_type) || str(params?.mime_type),
+		extension: (str(row.file_extension) || str(params?.file_extension)).replace(/^\./, ""),
+		duration: num(params?.duration),
+		width: num(params?.width),
+		height: num(params?.height),
+		starred: isStarredRow(row)
+	};
+}
+function isStarredRow(row) {
+	if (row.starred === true || row.starred === 1 || row.starred === "true" || row.starred === "1") return true;
+	const tags = [];
+	const push = (value) => {
+		if (Array.isArray(value)) {
+			for (const item of value) push(item);
+			return;
+		}
+		if (value && typeof value === "object") {
+			for (const item of Object.values(value)) push(item);
+			return;
+		}
+		if (value != null && value !== false) tags.push(String(value).toUpperCase());
+	};
+	push(row.tags);
+	push(row.system_tag);
+	push(row.system_tags);
+	push(row.user_tags);
+	return tags.some((tag) => tag === "STAR" || tag === "STARRED");
+}
+function browserSafe(codec, origin) {
+	if (origin) return false;
+	const c = codec.toLowerCase();
+	if (c.includes("hevc") || c.includes("h265") || c.includes("av1")) return false;
+	if (c.includes("h264") || c.includes("avc")) return true;
+	return true;
+}
+function isDavLink(url) {
+	try {
+		const host = new URL(url).hostname.toLowerCase();
+		return host === "dav.mypikpak.com" || host.endsWith(".dav.mypikpak.com");
+	} catch {
+		return true;
+	}
+}
+function isFastDownload(url) {
+	try {
+		const parsed = new URL(url);
+		const host = parsed.hostname.toLowerCase();
+		const pikpak = host.endsWith(".mypikpak.com") || host.endsWith(".mypikpak.net");
+		return parsed.protocol === "https:" && pikpak && host.startsWith("dl-") && parsed.pathname.startsWith("/download") && parsed.searchParams.has("sign");
+	} catch {
+		return false;
+	}
+}
+function collectChoices(body, file) {
+	const row = asRecord(body);
+	const octet = asRecord(asRecord(row?.links)?.["application/octet-stream"]);
+	const seen = /* @__PURE__ */ new Set();
+	const choices = [];
+	const push = (choice) => {
+		if (!choice.url.startsWith("https://") || isDavLink(choice.url) || seen.has(choice.url)) return;
+		seen.add(choice.url);
+		choices.push(choice);
+	};
+	const loose = [str(row?.web_content_link), str(octet?.url)].find((url) => url.startsWith("https://") && !isDavLink(url));
+	if (loose) push({
+		id: "fetch",
+		label: "原檔",
+		url: loose,
+		height: file.height,
+		width: file.width,
+		duration: file.duration,
+		origin: false,
+		browserSafe: false
+	});
+	const medias = Array.isArray(row?.medias) ? row.medias : [];
+	for (const item of medias) {
+		const media = asRecord(item);
+		if (!media) continue;
+		const url = str(asRecord(media.link)?.url) || str(media.redirect_link);
+		const video = asRecord(media.video);
+		const height = num(video?.height);
+		const codec = str(video?.video_codec);
+		const label = str(media.resolution_name) || str(media.media_name) || (height ? `${height}p` : "轉碼");
+		push({
+			id: str(media.media_id) || label,
+			label,
+			url,
+			height,
+			width: num(video?.width),
+			duration: num(video?.duration) || file.duration,
+			origin: false,
+			browserSafe: !media.need_more_quota && browserSafe(codec, false)
+		});
+	}
+	const bestDuration = choices.reduce((max, choice) => Math.max(max, choice.duration), file.duration);
+	if (bestDuration && !file.duration) file.duration = bestDuration;
+	const bestHeight = choices.reduce((max, choice) => Math.max(max, choice.height), file.height);
+	if (bestHeight && !file.height) file.height = bestHeight;
+	return choices;
+}
+function preferPotPlayer(choices) {
+	for (const choice of choices) choice.origin = false;
+	const best = choices.reduce((picked, choice) => {
+		if (!picked) return choice;
+		const score = (item) => (isFastDownload(item.url) ? 1e6 : 0) + item.height;
+		return score(choice) > score(picked) ? choice : picked;
+	}, null);
+	if (!best) return;
+	best.origin = true;
+	if (isFastDownload(best.url)) best.label = `${best.label} 直鏈`;
+}
+function httpsFileUrl(url) {
+	return url.startsWith("https://") && !isDavLink(url) ? url : "";
+}
+function looseOriginal(row) {
+	if (!row) return "";
+	const octet = asRecord(asRecord(row.links)?.["application/octet-stream"]);
+	return httpsFileUrl(str(row.web_content_link)) || httpsFileUrl(str(octet?.url));
+}
+function isOriginMedia(media) {
+	if (media.is_origin === true || media.is_origin === 1) return true;
+	const name = `${str(media.media_name)} ${str(media.resolution_name)}`.toLowerCase();
+	return name.includes("origin") || name.includes("原始") || name.includes("原檔");
+}
+function pickOriginalUrl(body) {
+	const row = asRecord(body);
+	const loose = looseOriginal(row);
+	const medias = Array.isArray(row?.medias) ? row.medias : [];
+	let originFast = "";
+	let originAny = "";
+	let fast = "";
+	let fastHeight = -1;
+	let any = "";
+	for (const item of medias) {
+		const media = asRecord(item);
+		if (!media) continue;
+		const url = httpsFileUrl(str(asRecord(media.link)?.url) || str(media.redirect_link));
+		if (!url) continue;
+		if (!any) any = url;
+		const height = num(asRecord(media.video)?.height);
+		if (isFastDownload(url) && height >= fastHeight) {
+			fast = url;
+			fastHeight = height;
+		}
+		if (!isOriginMedia(media)) continue;
+		if (isFastDownload(url)) originFast = originFast || url;
+		else originAny = originAny || url;
+	}
+	if (originFast) return originFast;
+	if (loose && isFastDownload(loose)) return loose;
+	if (originAny) return originAny;
+	if (loose) return loose;
+	return fast || any;
+}
+function linkQuery(url, key) {
+	try {
+		return new URL(url).searchParams.get(key) ?? "";
+	} catch {
+		return "";
+	}
+}
+function isTranscoded(url) {
+	return linkQuery(url, "category").toLowerCase() === "transcoded";
+}
+function pickDownloadUrl(body) {
+	const row = asRecord(body);
+	const octet = asRecord(asRecord(row?.links)?.["application/octet-stream"]);
+	const size = str(row?.size);
+	return [httpsFileUrl(str(octet?.url)), httpsFileUrl(str(row?.web_content_link))].filter(Boolean).map((url) => {
+		const fast = isFastDownload(url) ? 8 : 0;
+		const raw = isTranscoded(url) ? 0 : 4;
+		const sized = size && linkQuery(url, "f") === size ? 2 : 0;
+		return {
+			url,
+			score: fast + raw + sized,
+			raw: raw > 0
+		};
+	}).sort((a, b) => b.score - a.score).find((item) => item.raw)?.url ?? "";
+}
+async function downloadFor(creds, fileId) {
+	const fetched = await fetchFile(creds, fileId, "FETCH");
+	if ("ok" in fetched) {
+		if (fetched.code === "auth" || fetched.code === "captcha") return fetched;
+		return {
+			creds: fetched.creds ?? creds,
+			url: ""
+		};
+	}
+	return {
+		creds: fetched.creds,
+		url: pickDownloadUrl(fetched.body)
+	};
+}
+async function originalFor(creds, fileId) {
+	const played = await fetchFile(creds, fileId, "PLAY");
+	if ("ok" in played) {
+		if (played.code === "auth" || played.code === "captcha") return played;
+	} else {
+		const url = pickOriginalUrl(played.body);
+		if (url) return {
+			creds: played.creds,
+			url
+		};
+		creds = played.creds;
+	}
+	const fetched = await fetchFile(creds, fileId, "FETCH");
+	if ("ok" in fetched) {
+		if (fetched.code === "auth" || fetched.code === "captcha") return fetched;
+		return {
+			creds: fetched.creds ?? creds,
+			url: ""
+		};
+	}
+	return {
+		creds: fetched.creds,
+		url: pickDownloadUrl(fetched.body) || pickOriginalUrl(fetched.body)
+	};
+}
+async function originalLinks(input) {
+	const ready = await ensureAccess(input.creds);
+	if ("ok" in ready) return ready;
+	let creds = ready.creds;
+	const ids = input.fileIds;
+	const found = /* @__PURE__ */ new Map();
+	const gate = { fail: null };
+	let cursor = 0;
+	const worker = async () => {
+		while (!gate.fail) {
+			const id = ids[cursor];
+			cursor += 1;
+			if (!id) return;
+			const got = await (input.file ? downloadFor(creds, id) : originalFor(creds, id));
+			if ("ok" in got) {
+				if (got.creds) creds = got.creds;
+				if (got.code === "auth" || got.code === "captcha") gate.fail = got;
+				continue;
+			}
+			creds = got.creds;
+			if (got.url) found.set(id, got.url);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(4, ids.length) }, () => worker()));
+	if (gate.fail) return {
+		...gate.fail,
+		creds: gate.fail.creds ?? creds
+	};
+	const links = ids.flatMap((id) => {
+		const url = found.get(id);
+		return url ? [{
+			id,
+			url
+		}] : [];
+	});
+	if (!links.length) return fail("api", "沒有拿到任何原檔直鏈。", { creds });
+	return {
+		ok: true,
+		links,
+		creds
+	};
+}
+async function login(input) {
+	const username = input.username.trim();
+	let token = str(input.captchaToken);
+	let expiresAt = Date.now() + 3e5;
+	if (!token) {
+		const cap = await initCaptcha({
+			deviceId: input.deviceId,
+			action: "POST:/v1/auth/signin",
+			username
+		});
+		if ("ok" in cap) return cap;
+		if (cap.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+			captchaUrl: cap.url,
+			captchaToken: cap.token
+		});
+		token = cap.token;
+		expiresAt = cap.expiresAt;
+	}
+	let res;
+	try {
+		res = await fetch(`${USER_HOST}/v1/auth/signin?client_id=${encodeURIComponent(CLIENT_ID)}`, {
+			method: "POST",
+			cache: "no-store",
+			headers: {
+				...baseHeaders(input.deviceId, token),
+				"Content-Type": "application/json; charset=utf-8"
+			},
+			body: JSON.stringify({
+				captcha_token: token,
+				client_id: CLIENT_ID,
+				client_secret: CLIENT_SECRET,
+				username,
+				password: input.password
+			}),
+			signal: AbortSignal.timeout(2e4)
+		});
+	} catch {
+		return fail("api", "連不到 PikPak，請稍後再試。");
+	}
+	const body = await readBody(res);
+	if (!res.ok || !body?.access_token) {
+		if (isCaptchaProblem(res.status, body)) {
+			const again = await initCaptcha({
+				deviceId: input.deviceId,
+				action: "POST:/v1/auth/signin",
+				username,
+				oldToken: token
+			});
+			if (!("ok" in again) && again.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
+				captchaUrl: again.url,
+				captchaToken: again.token
+			});
+		}
+		return fail("api", humanize(str(body?.error), str(body?.error_description) || "登入失敗。"));
+	}
+	const creds = tokenToCreds(input.deviceId, body);
+	if (!creds?.userId) return fail("api", "登入成功但沒有取得使用者編號。");
+	creds.captchaToken = token;
+	creds.captchaExpiresAt = expiresAt;
+	creds.captchaAction = "POST:/v1/auth/signin";
+	return {
+		ok: true,
+		username,
+		creds
+	};
+}
+async function listFiles(input) {
+	const wide = input.scope === "all" || input.scope === "star";
+	const filters = {
+		phase: { eq: "PHASE_TYPE_COMPLETE" },
+		trashed: { eq: false }
+	};
+	if (input.filesOnly) filters.kind = { eq: "drive#file" };
+	else if (wide || input.onlyFolders) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
+	if (input.scope === "star") filters.system_tag = { in: "STAR" };
+	if (input.namePrefix) filters.name = { prefix: input.namePrefix };
+	const bursts = Math.min(12, Math.max(1, input.pages ?? 1));
+	let pageToken = input.pageToken ?? "";
+	let creds = input.creds;
+	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
+	const files = [];
+	const seen = /* @__PURE__ */ new Set();
+	for (let page = 0; page < bursts; page += 1) {
+		const params = {
+			thumbnail_size: input.thumb === "medium" ? "SIZE_MEDIUM" : "SIZE_LARGE",
+			limit: String(Math.min(100, Math.max(1, Number(input.limit) || (input.sample ? 30 : wide ? 50 : 100)))),
+			with_audit: "true",
+			page_token: pageToken,
+			filters: JSON.stringify(filters)
+		};
+		if (wide || input.anywhere) params.parent_id = "*";
+		else if (input.parentId) params.parent_id = input.parentId;
+		const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);
+		if (!result || typeof result !== "object") return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
+		if ("ok" in result) return result;
+		if (!result.creds) return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
+		creds = result.creds;
+		if (Array.isArray(result.body.files)) for (const file of result.body.files.map(mapFile)) {
+			if (!file || seen.has(file.id)) continue;
+			if (input.scope === "star") file.starred = true;
+			seen.add(file.id);
+			files.push(file);
+		}
+		pageToken = str(result.body.next_page_token);
+		if (!pageToken) break;
+	}
+	return {
+		ok: true,
+		files,
+		nextPageToken: pageToken,
+		creds
+	};
+}
+async function fileThumb(input) {
+	const skip = str(input.skip);
+	let creds = input.creds;
+	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
+	for (const size of [
+		"SIZE_MEDIUM",
+		"SIZE_SMALL",
+		"SIZE_LARGE"
+	]) {
+		const result = await driveGet(creds, `/drive/v1/files/${encodeURIComponent(input.fileId)}`, `GET:/drive/v1/files/${input.fileId}`, { thumbnail_size: size });
+		if (!result || typeof result !== "object") return fail("api", "讀不到縮圖。", { creds });
+		if ("ok" in result) return result;
+		creds = result.creds || creds;
+		const link = thumbOf(result.body || {});
+		if (link && link !== skip) return {
+			ok: true,
+			thumbnailLink: link,
+			creds
+		};
+	}
+	return {
+		ok: true,
+		thumbnailLink: "",
+		creds
+	};
+}
+async function fetchFile(creds, fileId, usage) {
+	const params = { thumbnail_size: "SIZE_LARGE" };
+	if (usage) params.usage = usage;
+	return driveGet(creds, `/drive/v1/files/${encodeURIComponent(fileId)}`, `GET:/drive/v1/files/${fileId}`, params);
+}
+async function fileDetail(input) {
+	const played = await fetchFile(input.creds, input.fileId, "PLAY");
+	if ("ok" in played) return played;
+	const file = mapFile(played.body) ?? blankFile(input.fileId);
+	const choices = collectChoices(played.body, file);
+	let creds = played.creds;
+	if (!choices.some((choice) => isFastDownload(choice.url))) {
+		const fetched = await fetchFile(creds, input.fileId, "FETCH");
+		if (!("ok" in fetched)) {
+			creds = fetched.creds;
+			for (const extra of collectChoices(fetched.body, file)) if (!choices.some((item) => item.url === extra.url)) choices.push(extra);
+			const fetchedFile = mapFile(fetched.body);
+			if (fetchedFile) {
+				if (!file.name) file.name = fetchedFile.name;
+				if (!file.thumbnailLink) file.thumbnailLink = fetchedFile.thumbnailLink;
+			}
+		}
+	}
+	preferPotPlayer(choices);
+	if (!file.name && !choices.length) return fail("api", "找不到這部影片。", { creds });
+	if (choices.some((choice) => choice.duration)) file.duration = Math.max(file.duration, ...choices.map((choice) => choice.duration));
+	const thumb = str(asRecord(played.body)?.thumbnail_link);
+	if (thumb) file.thumbnailLink = thumb;
+	return {
+		ok: true,
+		file,
+		choices,
+		creds
+	};
+}
+function shareProblem(status) {
+	const value = status.toUpperCase();
+	if (!value || value === "OK" || value === "NORMAL") return "";
+	if (value.includes("PASS_CODE")) return "這條分享需要密碼。";
+	if (value.includes("EXPIRED") || value.includes("DELETED") || value.includes("NOT_FOUND")) return "分享已經失效。";
+	if (value.includes("SENSITIVE")) return "這條分享暫時不能打開。";
+	return "";
+}
+function takeShare(body, creds, shareId, tokenFallback) {
+	const row = asRecord(body);
+	const token = str(row?.pass_code_token) || tokenFallback;
+	const files = Array.isArray(body.files) ? body.files.map(mapFile).filter((file) => Boolean(file)) : [];
+	const problem = shareProblem(str(row?.share_status));
+	if (problem && !files.length) return fail("api", problem, { creds });
+	return {
+		ok: true,
+		shareId,
+		passCodeToken: token,
+		files,
+		nextPageToken: str(body.next_page_token),
+		creds
+	};
+}
+async function openShare(input) {
+	const result = await driveGet(input.creds, "/drive/v1/share", "GET:/drive/v1/share", {
+		share_id: input.shareId,
+		pass_code: input.passCode ?? "",
+		parent_id: input.parentId ?? "",
+		page_token: input.pageToken ?? "",
+		thumbnail_size: "SIZE_LARGE",
+		limit: "40"
+	});
+	if ("ok" in result) return result;
+	return takeShare(result.body, result.creds, input.shareId, input.passCodeToken ?? "");
+}
+async function listShare(input) {
+	const parentId = input.parentId ?? "";
+	const path = parentId ? "/drive/v1/share/detail" : "/drive/v1/share";
+	const result = await driveGet(input.creds, path, `GET:${path}`, {
+		share_id: input.shareId,
+		pass_code_token: input.passCodeToken ?? "",
+		pass_code: input.passCode ?? "",
+		parent_id: parentId,
+		page_token: input.pageToken ?? "",
+		thumbnail_size: "SIZE_LARGE",
+		limit: "40"
+	});
+	if ("ok" in result) return result;
+	return takeShare(result.body, result.creds, input.shareId, input.passCodeToken ?? "");
+}
+async function shareFile(input) {
+	const result = await driveGet(input.creds, "/drive/v1/share/file_info", "GET:/drive/v1/share/file_info", {
+		share_id: input.shareId,
+		file_id: input.fileId,
+		pass_code_token: input.passCodeToken,
+		thumbnail_size: "SIZE_LARGE"
+	});
+	if ("ok" in result) return result;
+	const nested = asRecord(asRecord(result.body)?.file);
+	const source = nested ?? result.body;
+	const file = mapFile(source) ?? mapFile(result.body) ?? blankFile(input.fileId);
+	const choices = collectChoices(source, file);
+	if (nested) {
+		for (const extra of collectChoices(result.body, file)) if (!choices.some((item) => item.url === extra.url)) choices.push(extra);
+	}
+	preferPotPlayer(choices);
+	if (!choices.length) return fail("api", "這部分享影片暫時不能播放。", { creds: result.creds });
+	return {
+		ok: true,
+		file,
+		choices,
+		creds: result.creds
+	};
+}
+async function saveShare(input) {
+	const fileIds = input.fileIds.slice(0, 100);
+	if (!fileIds.length) return fail("api", "沒有可以儲存的檔案。");
+	return drivePost(input.creds, "/drive/v1/share/restore", "POST:/drive/v1/share/restore", {
+		share_id: input.shareId,
+		pass_code_token: input.passCodeToken,
+		file_ids: fileIds,
+		ancestor_ids: [],
+		to: { parent_id: "" }
+	}, "沒有存進雲端。");
+}
+function blankFile(id) {
+	return {
+		id,
+		name: "",
+		kind: "drive#file",
+		size: 0,
+		modifiedTime: "",
+		thumbnailLink: "",
+		category: "",
+		mimeType: "",
+		extension: "",
+		duration: 0,
+		width: 0,
+		height: 0,
+		starred: false
+	};
+}
+async function about(creds) {
+	const result = await driveGet(creds, "/drive/v1/about", "GET:/drive/v1/about", {});
+	if ("ok" in result) return result;
+	const quotaRow = asRecord(result.body.quota);
+	return {
+		ok: true,
+		quota: {
+			used: num(quotaRow?.usage),
+			limit: num(quotaRow?.limit),
+			unlimited: Boolean(quotaRow?.is_unlimited)
+		},
+		name: str(result.body.name),
+		creds: result.creds
+	};
+}
+function mapTask(item) {
+	const row = asRecord(item);
+	if (!row) return null;
+	const id = str(row.id);
+	if (!id) return null;
+	const file = asRecord(row.reference_resource) || asRecord(row.file);
+	return {
+		id,
+		fileId: str(row.file_id) || str(file?.id),
+		name: str(row.file_name) || str(row.name) || str(file?.name) || "未命名",
+		size: num(row.file_size) || num(file?.size),
+		phase: str(row.phase),
+		progress: Math.max(0, Math.min(100, num(row.progress))),
+		message: str(row.message),
+		createdTime: str(row.created_time),
+		updatedTime: str(row.updated_time) || str(row.modified_time)
+	};
+}
+async function beginUpload(input) {
+	const name = String(input.name || "").trim();
+	const gcid = String(input.gcid || "").trim().toUpperCase();
+	const size = Number(input.size);
+	if (!name || name.length > 255 || /[\\/]/.test(name)) return fail("api", "這個名稱不能用。");
+	if (!/^[A-F0-9]{40}$/.test(gcid)) return fail("api", "GCID 不正確。");
+	if (!Number.isFinite(size) || size < 0) return fail("api", "檔案大小不正確。");
+	const payload = {
+		kind: "drive#file",
+		name,
+		parent_id: input.parentId || "",
+		folder_type: "NORMAL",
+		size,
+		hash: gcid,
+		upload_type: "UPLOAD_TYPE_RESUMABLE",
+		objProvider: { provider: "UPLOAD_TYPE_UNKNOWN" }
+	};
+	let result = await drivePost(input.creds, "/drive/v1/files", "POST:/drive/v1/files", payload, "PikPak 沒有接受這個上傳。", "POST", "https://api-drive.mypikpak.net");
+	if (!result.ok) {
+		const again = await drivePost(result.creds || input.creds, "/drive/v1/files", "POST:/drive/v1/files", payload, "PikPak 沒有接受這個上傳。");
+		if (again.ok || !/（.+）/.test(result.message || "")) result = again;
+	}
+	if (!result.ok) return result;
+	const file = asRecord(result.body?.file) || result.body;
+	const phase = str(file?.phase);
+	const fileId = str(file?.id);
+	const params = asRecord(asRecord(result.body?.resumable)?.params);
+	if (fileId && (phase === "PHASE_TYPE_COMPLETE" || !params)) return {
+		ok: true,
+		instant: true,
+		fileId,
+		name: str(file?.name) || name,
+		creds: result.creds
+	};
+	const oss = {
+		accessKeyId: str(params?.access_key_id),
+		accessKeySecret: str(params?.access_key_secret),
+		securityToken: str(params?.security_token),
+		bucket: str(params?.bucket),
+		endpoint: str(params?.endpoint),
+		key: str(params?.key)
+	};
+	if (!oss.accessKeyId || !oss.accessKeySecret || !oss.securityToken || !oss.bucket || !oss.endpoint || !oss.key) return fail("api", "PikPak 沒有給出分片上傳位址。", { creds: result.creds });
+	return {
+		ok: true,
+		instant: false,
+		fileId,
+		name: str(file?.name) || name,
+		oss,
+		creds: result.creds
+	};
+}
+async function listCompleted(creds, pageToken, limit) {
+	const params = {
+		type: "offline",
+		limit: String(Math.min(100, Math.max(1, Number(limit) || 50))),
+		thumbnail_size: "SIZE_SMALL",
+		page_token: pageToken || ""
+	};
+	let result = await driveGet(creds, "/drive/v1/tasks", "GET:/drive/v1/tasks", {
+		...params,
+		filters: JSON.stringify({ phase: { eq: "PHASE_TYPE_COMPLETE" } })
+	});
+	if ("ok" in result) result = await driveGet(creds, "/drive/v1/tasks", "GET:/drive/v1/tasks", params);
+	if ("ok" in result) return result;
+	const items = (Array.isArray(result.body.tasks) ? result.body.tasks : []).map(mapTask).filter((item) => item && item.phase === "PHASE_TYPE_COMPLETE");
+	return {
+		ok: true,
+		creds: result.creds,
+		items,
+		nextPageToken: str(result.body.next_page_token)
+	};
+}
+function offlineUrl(value) {
+	const url = String(value || "").trim();
+	if (url.length < 8 || url.length > 8e3) return "";
+	if (/^(magnet:|https?:\/\/|ftp:\/\/|ed2k:\/\/)/i.test(url)) return url;
+	return "";
+}
+async function saveOffline(input) {
+	const urls = [...new Set(String(input.url || "").split(/\s+/).map(offlineUrl).filter(Boolean))].slice(0, 20);
+	if (!urls.length) return fail("api", "請貼上磁力或下載連結。");
+	const parentId = String(input.parentId || "");
+	let creds = input.creds;
+	const tasks = [];
+	let message = "";
+	for (const url of urls) {
+		const payload = {
+			kind: "drive#file",
+			parent_id: parentId,
+			name: "",
+			upload_type: "UPLOAD_TYPE_URL",
+			url: { url },
+			folder_type: parentId ? "" : "DOWNLOAD"
+		};
+		let result = await drivePost(creds, "/drive/v1/files", "POST:/drive/v1/files", payload, "PikPak 沒有接受這個連結。", "POST", "https://api-drive.mypikpak.net");
+		if (!result.ok) {
+			const again = await drivePost(result.creds || creds, "/drive/v1/files", "POST:/drive/v1/files", payload, "PikPak 沒有接受這個連結。");
+			if (again.ok || !/（.+）/.test(result.message || "")) result = again;
+		}
+		if (result.creds) creds = result.creds;
+		if (!result.ok) {
+			message = result.message || "PikPak 沒有接受這個連結。";
+			if (result.code === "auth" || result.code === "captcha") return {
+				...result,
+				creds,
+				tasks
+			};
+			continue;
+		}
+		const task = mapTask(result.body?.task) || mapTask(result.body) || {
+			id: `pending:${url.slice(0, 96)}`,
+			fileId: "",
+			name: url,
+			size: 0,
+			phase: "PHASE_TYPE_PENDING",
+			progress: 0,
+			message: "已送出",
+			createdTime: "",
+			updatedTime: ""
+		};
+		tasks.push(task);
+	}
+	if (!tasks.length) return fail("api", message || "PikPak 沒有接受這個連結。", { creds });
+	return {
+		ok: true,
+		creds,
+		tasks,
+		message
+	};
+}
+async function listOffline(creds) {
+	const result = await driveGet(creds, "/drive/v1/tasks", "GET:/drive/v1/tasks", {
+		type: "offline",
+		limit: "100",
+		thumbnail_size: "SIZE_SMALL"
+	});
+	if ("ok" in result) return result;
+	const items = (Array.isArray(result.body.tasks) ? result.body.tasks : []).map(mapTask).filter(Boolean);
+	items.sort((a, b) => String(b.updatedTime || b.createdTime).localeCompare(String(a.updatedTime || a.createdTime)));
+	return {
+		ok: true,
+		creds: result.creds,
+		items
+	};
+}
+//#endregion
+export { moveFiles as a, wire_server_exports as c, listFiles as i, createFolder as n, renameFile as o, listCompleted as r, trashFiles as s, copyFiles as t };

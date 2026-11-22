@@ -1,0 +1,53 @@
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { formatBytes } from "@/lib/files";
+import { cancelDownload, clearFinished, listJobs, subscribeDownloads, type DownloadJob } from "@/lib/download-manager";
+
+function amount(size: number) {
+  return formatBytes(size) || "0 B";
+}
+
+function ratio(job: DownloadJob) {
+  if (!job.size) return 0;
+  return Math.max(0, Math.min(1, job.loaded / job.size));
+}
+
+export function DownloadsPage() {
+  const [jobs, setJobs] = useState<DownloadJob[]>(() => listJobs().map((job) => ({ ...job })));
+
+  useEffect(() => subscribeDownloads(() => setJobs(listJobs().map((job) => ({ ...job })))), []);
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="flex w-full flex-col gap-3 px-3 py-4 sm:px-4">
+        <div className="flex items-center gap-3">
+          <h2 className="font-display text-lg">下載</h2>
+          <p className="text-sm text-mist">官方直鏈，多線程分段</p>
+          <button type="button" className="ml-auto h-9 px-2 text-sm text-mist" onClick={clearFinished}>清除已完成</button>
+        </div>
+        {!jobs.length ? <p className="py-16 text-center text-sm text-mist">還沒有下載。在檔案上點選，或先選取再按下載。</p> : null}
+        {jobs.map((job) => (
+          <article key={job.id} className="rounded-xl border border-line bg-panel p-3">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm">{job.name}</p>
+                <p className="mt-1 text-xs text-mist">
+                  {amount(job.loaded)} / {amount(job.size)}
+                  {job.speed > 0 ? ` · ${amount(job.speed)}/s` : ""}
+                  {job.threads > 1 ? ` · ${job.threads} 線` : ""}
+                  {` · ${job.message}`}
+                </p>
+              </div>
+              {job.status === "queued" || job.status === "linking" || job.status === "downloading" ? (
+                <button type="button" className="grid size-8 place-items-center" aria-label="取消" onClick={() => cancelDownload(job.id)}><X className="size-4" /></button>
+              ) : null}
+            </div>
+            <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink">
+              <div className="h-full bg-brass" style={{ width: `${Math.round(ratio(job) * 100)}%` }} />
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

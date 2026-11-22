@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Mythical",
+      "hasCanvas": false,
+      "bodyTextLen": 60,
+      "bodyTextHash": "d86d9a562ba71a12a97346fa169428eb0bda3c47b8c0326a318cb35727b4fd02",
+      "bodyTextPrefix": "Mythical Phoenix · 片匣 接入 PikPak 帳號 密碼 記住登入 進入片庫 下載 Windows 版",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Mythical",
+      "hasCanvas": false,
+      "bodyTextLen": 60,
+      "bodyTextHash": "d86d9a562ba71a12a97346fa169428eb0bda3c47b8c0326a318cb35727b4fd02",
+      "bodyTextPrefix": "Mythical Phoenix · 片匣 接入 PikPak 帳號 密碼 記住登入 進入片庫 下載 Windows 版",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}

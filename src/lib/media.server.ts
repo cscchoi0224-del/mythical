@@ -1,0 +1,113 @@
+const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me"];
+
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0";
+
+const MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  jfif: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  avif: "image/avif",
+  heic: "image/heic",
+  heif: "image/heif",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+};
+
+function allowed(hostname: string) {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (!host || host.includes(":") || /^\d+$/.test(host.replace(/\./g, ""))) return false;
+  return ALLOWED.some((suffix) => host === suffix.slice(1) || host.endsWith(suffix));
+}
+
+function parseHttps(target: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(target);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  return parsed;
+}
+
+function privateHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (host === "0.0.0.0" || host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return true;
+  const parts = host.split(".").map((part) => Number(part));
+  return parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) && parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31;
+}
+
+async function follow(target: string, init: RequestInit, hops = 0): Promise<Response> {
+  if (hops > 3) return new Response("too many redirects", { status: 502 });
+  const parsed = parseHttps(target);
+  if (!parsed || privateHost(parsed.hostname)) return new Response("host not allowed", { status: 400 });
+  if (hops === 0 && !allowed(parsed.hostname)) return new Response("host not allowed", { status: 400 });
+  const upstream = await fetch(parsed, { ...init, redirect: "manual" });
+  if (upstream.status >= 300 && upstream.status < 400) {
+    const next = upstream.headers.get("location");
+    if (!next) return new Response("bad redirect", { status: 502 });
+    return follow(new URL(next, parsed).toString(), init, hops + 1);
+  }
+  return upstream;
+}
+
+const pikpakHeaders = {
+  Referer: "https://mypikpak.com/",
+  Origin: "https://mypikpak.com",
+  "User-Agent": UA,
+};
+
+export async function proxyMedia(target: string, range: string) {
+  const headers: Record<string, string> = { ...pikpakHeaders, Accept: "*/*" };
+  if (range) headers.Range = range;
+  const upstream = await follow(target, { headers });
+  if (!upstream.ok && upstream.status !== 206) return new Response("playback failed", { status: 502 });
+  const type = upstream.headers.get("content-type") || "video/mp4";
+  const out = new Headers();
+  out.set("Content-Type", type.startsWith("application/octet-stream") ? "video/mp4" : type);
+  out.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+  out.set("Cache-Control", "private, no-store");
+  for (const name of ["content-length", "content-range"]) {
+    const value = upstream.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+export async function proxyThumb(target: string) {
+  const upstream = await follow(target, {
+    headers: { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" },
+    signal: AbortSignal.timeout(15000),
+  });
+  const type = upstream.headers.get("content-type") ?? "";
+  if (!upstream.ok) return new Response("not an image", { status: upstream.status || 404 });
+  const image = type.startsWith("image/") || type.includes("octet-stream") || type === "" || type.startsWith("binary/");
+  if (!image) return new Response("not an image", { status: 404 });
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      "Content-Type": type.startsWith("image/") ? type : "image/jpeg",
+      "Cache-Control": "private, max-age=604800"
+    },
+  });
+}
+
+export async function proxyPhoto(target: string, ext: string) {
+  const upstream = await follow(target, {
+    headers: { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" },
+  });
+  if (!upstream.ok) return new Response("photo failed", { status: 502 });
+  const upstreamType = upstream.headers.get("content-type") ?? "";
+  const type = upstreamType.startsWith("image/") ? upstreamType : MIME[ext] || "image/jpeg";
+  const out = new Headers();
+  out.set("Content-Type", type);
+  out.set("Cache-Control", "private, max-age=604800");
+  const length = upstream.headers.get("content-length");
+  if (length) out.set("Content-Length", length);
+  return new Response(upstream.body, { status: 200, headers: out });
+}
