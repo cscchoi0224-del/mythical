@@ -8,7 +8,7 @@ import { MagnetsPage } from "@/components/magnets";
 import { enqueueDownloads, clearDownloadDir, clearDownloadPath, chooseDownloadPlace, grantDownloadDir, listLocalDirectory, readDownloadDir, readDownloadPath, resolveDownloadTarget, saveDownloadDir } from "@/lib/download-manager";
 import { formatBytes, formatDuration, isImage, isVideo, parseShare, quotaLabel } from "@/lib/files";
 import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
-import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOfflineSave, pikpakOriginals, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash } from "@/lib/pikpak/fns";
+import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay } from "@/lib/desktop";
 import { readCachedList, writeCachedList } from "@/lib/list-cache";
@@ -18,7 +18,7 @@ import { gcidOf } from "@/lib/gcid";
 import { putOss } from "@/lib/oss-upload";
 import { createTag, createType, filmHasTag, filmsAsFiles, labelFor, namesFor, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { RealmSwitch } from "@/components/realm-switch";
-import { useMagnetQueue } from "@/lib/magnet-queue";
+import { setMagnetFolder } from "@/lib/magnet-queue";
 
 var WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v1.0/Mythical-Windows-1.0.zip";
 var COVER_KEY = "pianxia-covers";
@@ -304,7 +304,6 @@ function Library() {
 	const [dragOver, setDragOver] = useState(false);
 	const [downloadsOpen, setDownloadsOpen] = useState(false);
 	const [magnetsOpen, setMagnetsOpen] = useState(false);
-	const [magnetSeed, setMagnetSeed] = useState("");
 	const [localCrumbs, setLocalCrumbs] = useState([{ id: "local-root", name: "本地" }]);
 	const [localNeedsGrant, setLocalNeedsGrant] = useState(false);
 	const localRootRef = useRef(null);
@@ -1019,26 +1018,9 @@ function Library() {
 	}
 	const selected = gridFiles.filter((file) => picked.has(file.id));
 	const here = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
-	const magnetNonce = useMagnetQueue((state) => state.nonce);
 	useEffect(() => {
-		if (!magnetNonce) return;
-		const url = useMagnetQueue.getState().url.trim();
-		useMagnetQueue.getState().clear();
-		if (!url) return;
-		setDownloadsOpen(false);
-		setMagnetsOpen(true);
-		setMagnetSeed(url);
-		const creds = useShelf.getState().creds;
-		if (!creds) {
-			setNote("請先登入 PikPak。");
-			return;
-		}
-		setNote("正在保存磁力…");
-		void pikpakOfflineSave({ data: { creds, url, parentId: here } }).then((result) => {
-			if (result?.creds) useShelf.getState().setCreds(result.creds);
-			setNote(result?.ok ? result.message || "已保存到 PikPak。" : result?.message || "沒有保存。");
-		}).catch(() => setNote("沒有保存。"));
-	}, [magnetNonce]);
+		setMagnetFolder(here);
+	}, [here]);
 	const canMakeFolder = view === "folder" || inPinsFolder || view === "local" && !localNeedsGrant;
 	const canPaste = Boolean(clip && (view === "folder" || inPinsFolder));
 	async function uploadFiles(list) {
@@ -2416,7 +2398,6 @@ function Library() {
 				},
 				children: downloadsOpen ? /* @__PURE__ */ jsx(DownloadsPage, {}) : magnetsOpen ? /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: here,
-					seed: magnetSeed,
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) : /* @__PURE__ */ jsxs("div", {

@@ -32,7 +32,6 @@ import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/mo
 import { createChatTag, readChatTags, removeChatTag, tagNames, toggleChatTag, type ChatTagBook } from "@/lib/mist/chat-tags";
 import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
-import { useRealm } from "@/lib/realm";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import {
   forwardMessage,
@@ -97,11 +96,6 @@ function bodyOf(msg: LiveMsg) {
 
 let sideGuardOn = false;
 let sideClickLock = false;
-let videoStep: ((dir: number) => void) | null = null;
-
-function chimeraActive() {
-  return Boolean(document.querySelector(".realm-chimera.is-on"));
-}
 
 function installSideClickGuard() {
   if (sideGuardOn || typeof window === "undefined") return;
@@ -115,8 +109,6 @@ function installSideClickGuard() {
     timer = window.setTimeout(() => {
       sideClickLock = false;
     }, 700);
-    event.preventDefault();
-    if (chimeraActive()) event.stopImmediatePropagation();
   };
   const eat = (event: MouseEvent) => {
     if (!sideClickLock && !side(event)) return;
@@ -126,14 +118,6 @@ function installSideClickGuard() {
   };
   window.addEventListener("pointerdown", arm, true);
   window.addEventListener("mousedown", arm, true);
-  window.addEventListener("pointerup", eat, true);
-  window.addEventListener("mouseup", (event) => {
-    if (!side(event)) return;
-    event.preventDefault();
-    if (!chimeraActive()) return;
-    event.stopImmediatePropagation();
-    videoStep?.(event.button === 4 || event.button > 4 ? 1 : -1);
-  }, true);
   window.addEventListener("click", eat, true);
   window.addEventListener("auxclick", eat, true);
 }
@@ -1331,34 +1315,6 @@ function Conversation({
   const chosen = messages.find((item) => item.id === selected) ?? null;
   const shown = tagQuery ? tagHits ?? [] : messages;
 
-  useEffect(() => {
-    const step = (dir: number) => {
-      const videos = shown.filter((item) => item.visual === "video");
-      if (!videos.length) return;
-      const visible = videos.findIndex((item) => {
-        const lead = item.group ? shown.find((row) => row.group === item.group)?.id : item.id;
-        const node = scroller.current?.querySelector(`[data-mid="${lead}"]`);
-        if (!node || !scroller.current) return false;
-        const box = node.getBoundingClientRect();
-        const view = scroller.current.getBoundingClientRect();
-        return box.bottom > view.top + 8 && box.top < view.bottom - 8;
-      });
-      const at = videos.findIndex((item) => item.id === selected);
-      const from = at >= 0 ? at : visible;
-      const nextAt = from < 0 ? (dir > 0 ? 0 : videos.length - 1) : Math.min(videos.length - 1, Math.max(0, from + dir));
-      const target = videos[nextAt];
-      if (!target) return;
-      setPictureId(null);
-      setSelected(target.id);
-      const lead = target.group ? shown.find((row) => row.group === target.group)?.id : target.id;
-      scroller.current?.querySelector(`[data-mid="${lead}"]`)?.scrollIntoView({ block: "center" });
-    };
-    videoStep = step;
-    return () => {
-      if (videoStep === step) videoStep = null;
-    };
-  }, [selected, shown]);
-
   const findTag = (name: string) => {
     setTagQuery(name);
     setTagBusy(true);
@@ -1485,9 +1441,11 @@ function Conversation({
                         text={caption}
                         onTag={findTag}
                         onMagnet={(url) => {
-                          useRealm.getState().setRealm("phoenix");
+                          if (!useShelf.getState().creds) {
+                            onToast("請先在 Phoenix 登入 PikPak");
+                            return;
+                          }
                           useMagnetQueue.getState().push(url);
-                          onToast(useShelf.getState().creds ? "正在保存到 PikPak" : "請先在 Phoenix 登入 PikPak");
                         }}
                       />
                     </span>

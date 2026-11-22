@@ -7,6 +7,16 @@ type MagnetQueue = {
   clear: () => void;
 };
 
+let folderId = "";
+
+export function setMagnetFolder(id: string) {
+  folderId = id;
+}
+
+export function magnetFolder() {
+  return folderId;
+}
+
 export const useMagnetQueue = create<MagnetQueue>((set) => ({
   url: "",
   nonce: 0,
