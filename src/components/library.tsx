@@ -19,7 +19,7 @@ import { putOss } from "@/lib/oss-upload";
 import { createTag, createType, filmHasTag, filmsAsFiles, labelFor, namesFor, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { RealmSwitch } from "@/components/realm-switch";
 
-var WINDOWS_PAGE = "https://github.com/cscchoi0224-del/Phoenix/releases/download/v1.2.11/Phoenix-Windows-1.2.11.zip";
+var WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v1.0/Mythical-Windows-1.0.zip";
 var COVER_KEY = "pianxia-covers";
 var STAR_KEY = "phoenix-stars";
 function samePath(a, b) {
@@ -4104,7 +4104,7 @@ function Settings({ quota }) {
 							/* @__PURE__ */ jsx("a", {
 								className: "inline-flex h-11 items-center rounded-lg border border-brass-deep bg-brass-deep px-4 font-semibold text-ivory",
 								href: WINDOWS_PAGE,
-								download: "Phoenix-Windows-1.2.11.zip",
+								download: "Mythical-Windows-1.0.zip",
 								children: "下載 Windows 版"
 							}),
 							/* @__PURE__ */ jsx("button", {

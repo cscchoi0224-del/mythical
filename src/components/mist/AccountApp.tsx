@@ -26,6 +26,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAt
 import { Avatar } from "@/components/mist/Avatar";
 import { ChimeraMark } from "@/components/mist/ChimeraMark";
 import { RealmSwitch } from "@/components/realm-switch";
+import { desktopPlayBlob } from "@/lib/desktop";
 import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
 import { useMist } from "@/lib/mist/store";
 import { useShelf } from "@/lib/shelf";
@@ -1444,6 +1445,7 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
   const [ratio, setRatio] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [zoomed, setZoomed] = useState(false);
+  const [playerNote, setPlayerNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1498,10 +1500,20 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
     if (clip || busy) return;
     setBusy(true);
     setFailed(false);
+    setPlayerNote("");
     void mediaObjectUrl(chatKey, msg.id, "video", (next) => setRatio(next))
-      .then((url) => {
-        if (url) setClip(url);
-        else setFailed(true);
+      .then(async (url) => {
+        if (!url) {
+          setFailed(true);
+          return;
+        }
+        const opened = await desktopPlayBlob(url, msg.media || "Telegram");
+        if (opened?.ok) {
+          setPlayerNote("已用 MPV 打開");
+          return;
+        }
+        if (opened && opened.ok === false) setPlayerNote(opened.message || "MPV 沒有打開");
+        setClip(url);
       })
       .catch(() => setFailed(true))
       .finally(() => setBusy(false));
@@ -1538,7 +1550,7 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
             </span>
           </span>
           <span className="absolute bottom-2 left-2 rounded-full bg-ink px-2 py-0.5 text-[11px] text-panel">
-            {busy ? (ratio > 0 ? `${Math.round(ratio * 100)}%` : "下載中") : msg.seconds ? formatDuration(msg.seconds) : "播放"}
+            {playerNote || (busy ? (ratio > 0 ? `${Math.round(ratio * 100)}%` : "下載中") : msg.seconds ? formatDuration(msg.seconds) : "播放")}
           </span>
         </button>
       ) : null}

@@ -37,6 +37,9 @@ type DesktopBridge = {
   desktop?: boolean;
   play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
   playFile?: (body: { url: string; title?: string }) => Promise<{ ok?: boolean; message?: string }>;
+  playLocalStart?: (body: { name?: string; title?: string }) => Promise<{ ok?: boolean; id?: string; message?: string }>;
+  playLocalChunk?: (body: { id: string; bytes: Uint8Array }) => Promise<{ ok?: boolean; message?: string }>;
+  playLocalFinish?: (body: { id: string }) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
   setHome?: (url: string) => Promise<{ ok?: boolean; message?: string }>;
   pickFolder?: () => Promise<{ ok?: boolean; path?: string; name?: string }>;
   download?: (body: { id: string; url: string; directory: string; name: string }) => Promise<{ ok?: boolean; message?: string }>;
@@ -57,4 +60,23 @@ export function desktopBridge(): DesktopBridge | null {
 export function desktopPlay(body: DesktopPlayBody) {
   const play = desktopBridge()?.play;
   return play ? play(body) : null;
+}
+
+export async function desktopPlayBlob(objectUrl: string, title: string) {
+  const bridge = desktopBridge();
+  if (!bridge?.playLocalStart || !bridge.playLocalChunk || !bridge.playLocalFinish) return null;
+  const blob = await fetch(objectUrl).then((response) => response.blob());
+  const ext = blob.type.includes("webm") ? ".webm" : blob.type.includes("matroska") || blob.type.includes("mkv") ? ".mkv" : ".mp4";
+  const started = await bridge.playLocalStart({ name: `telegram${ext}`, title });
+  if (!started?.ok || !started.id) return started ?? { ok: false, message: "沒有開始寫入。" };
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const size = 1024 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    const slice = bytes.subarray(offset, Math.min(bytes.length, offset + size));
+    const copy = new Uint8Array(slice.byteLength);
+    copy.set(slice);
+    const step = await bridge.playLocalChunk({ id: started.id, bytes: copy });
+    if (!step?.ok) return step ?? { ok: false, message: "寫入中斷。" };
+  }
+  return bridge.playLocalFinish({ id: started.id });
 }

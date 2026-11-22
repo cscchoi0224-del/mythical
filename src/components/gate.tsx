@@ -4,7 +4,7 @@ import { pikpakLogin } from "@/lib/pikpak/fns";
 import { clearLogin, readLogin, useShelf, writeLogin } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/Phoenix/releases/download/v1.2.11/Phoenix-Windows-1.2.11.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v1.0/Mythical-Windows-1.0.zip";
 
 function makeDeviceId() {
   const bytes = new Uint8Array(16);
@@ -123,7 +123,7 @@ export function Gate() {
               </button>
             ) : null}
           </form>
-          <a href={WINDOWS_PAGE} download="Phoenix-Windows-1.2.11.zip" className="mt-8 inline-flex text-sm text-mist underline underline-offset-4">
+          <a href={WINDOWS_PAGE} download="Mythical-Windows-1.0.zip" className="mt-8 inline-flex text-sm text-mist underline underline-offset-4">
             下載 Windows 版
           </a>
         </div>
