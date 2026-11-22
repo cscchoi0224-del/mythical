@@ -95,30 +95,43 @@ function bodyOf(msg: LiveMsg) {
 
 let sideGuardOn = false;
 let sideClickLock = false;
+let videoStep: ((dir: number) => void) | null = null;
+
+function chimeraActive() {
+  return Boolean(document.querySelector(".realm-chimera.is-on"));
+}
 
 function installSideClickGuard() {
   if (sideGuardOn || typeof window === "undefined") return;
   sideGuardOn = true;
   let timer = 0;
-  const side = (event: MouseEvent) => event.button === 3 || event.button === 4;
-  window.addEventListener(
-    "mousedown",
-    (event) => {
-      if (!side(event)) return;
-      sideClickLock = true;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        sideClickLock = false;
-      }, 600);
-    },
-    true,
-  );
+  const side = (event: MouseEvent) => event.button === 3 || event.button === 4 || event.button > 4;
+  const arm = (event: MouseEvent) => {
+    if (!side(event)) return;
+    sideClickLock = true;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      sideClickLock = false;
+    }, 700);
+    event.preventDefault();
+    if (chimeraActive()) event.stopImmediatePropagation();
+  };
   const eat = (event: MouseEvent) => {
     if (!sideClickLock && !side(event)) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
   };
+  window.addEventListener("pointerdown", arm, true);
+  window.addEventListener("mousedown", arm, true);
+  window.addEventListener("pointerup", eat, true);
+  window.addEventListener("mouseup", (event) => {
+    if (!side(event)) return;
+    event.preventDefault();
+    if (!chimeraActive()) return;
+    event.stopImmediatePropagation();
+    videoStep?.(event.button === 4 || event.button > 4 ? 1 : -1);
+  }, true);
   window.addEventListener("click", eat, true);
   window.addEventListener("auxclick", eat, true);
 }
@@ -1316,6 +1329,34 @@ function Conversation({
   const chosen = messages.find((item) => item.id === selected) ?? null;
   const shown = tagQuery ? tagHits ?? [] : messages;
 
+  useEffect(() => {
+    const step = (dir: number) => {
+      const videos = shown.filter((item) => item.visual === "video");
+      if (!videos.length) return;
+      const visible = videos.findIndex((item) => {
+        const lead = item.group ? shown.find((row) => row.group === item.group)?.id : item.id;
+        const node = scroller.current?.querySelector(`[data-mid="${lead}"]`);
+        if (!node || !scroller.current) return false;
+        const box = node.getBoundingClientRect();
+        const view = scroller.current.getBoundingClientRect();
+        return box.bottom > view.top + 8 && box.top < view.bottom - 8;
+      });
+      const at = videos.findIndex((item) => item.id === selected);
+      const from = at >= 0 ? at : visible;
+      const nextAt = from < 0 ? (dir > 0 ? 0 : videos.length - 1) : Math.min(videos.length - 1, Math.max(0, from + dir));
+      const target = videos[nextAt];
+      if (!target) return;
+      setPictureId(null);
+      setSelected(target.id);
+      const lead = target.group ? shown.find((row) => row.group === target.group)?.id : target.id;
+      scroller.current?.querySelector(`[data-mid="${lead}"]`)?.scrollIntoView({ block: "center" });
+    };
+    videoStep = step;
+    return () => {
+      if (videoStep === step) videoStep = null;
+    };
+  }, [selected, shown]);
+
   const findTag = (name: string) => {
     setTagQuery(name);
     setTagBusy(true);
@@ -1812,12 +1853,27 @@ function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; 
   return (
     <div ref={box} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       {image ? (
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           className="block w-full"
           aria-label="放大相片"
           onPointerDown={(event) => {
-            if (event.button === 0) return;
+            event.currentTarget.dataset.left = event.button === 0 && !sideClickLock ? "1" : "";
+            if (event.button !== 0) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onPointerUp={(event) => {
+            const left = event.currentTarget.dataset.left === "1" && event.button === 0 && !sideClickLock;
+            event.currentTarget.dataset.left = "";
+            if (!left) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onOpen?.();
+          }}
+          onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
           }}
@@ -1825,13 +1881,14 @@ function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; 
             event.preventDefault();
             event.stopPropagation();
           }}
-          onClick={(event) => {
-            if (event.button !== 0 || sideClickLock) return;
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
             onOpen?.();
           }}
         >
-          <img src={image} alt="相片" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} />
-        </button>
+          <img src={image} alt="相片" draggable={false} className={album ? "pointer-events-none aspect-square w-full object-cover" : "pointer-events-none max-h-80 w-full rounded-2xl object-contain"} />
+        </div>
       ) : null}
       {clip ? (
         <video
@@ -1912,20 +1969,6 @@ function PicturePage({
       event.preventDefault();
       event.stopPropagation();
     };
-    const go = (step: number) => {
-      if (index < 0) return;
-      const next = items[index + step];
-      if (next) onCurrent(next.id);
-    };
-    const up = (event: MouseEvent) => {
-      if (event.button === 3) {
-        block(event);
-        go(-1);
-      } else if (event.button === 4) {
-        block(event);
-        go(1);
-      }
-    };
     const zoom = (event: WheelEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1941,22 +1984,18 @@ function PicturePage({
         return next;
       });
     };
-    window.addEventListener("mouseup", up, true);
-    window.addEventListener("auxclick", block, true);
     window.addEventListener("wheel", zoom, { capture: true, passive: false });
     window.addEventListener("keydown", block, true);
     window.addEventListener("contextmenu", block, true);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("mouseup", up, true);
-      window.removeEventListener("auxclick", block, true);
       window.removeEventListener("wheel", zoom, true);
       window.removeEventListener("keydown", block, true);
       window.removeEventListener("contextmenu", block, true);
       document.body.style.overflow = previous;
     };
-  }, [index, items, onCurrent]);
+  }, []);
 
   if (!msg) return null;
   return (
