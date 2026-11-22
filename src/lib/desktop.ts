@@ -39,7 +39,7 @@ type DesktopBridge = {
   playFile?: (body: { url: string; title?: string }) => Promise<{ ok?: boolean; message?: string }>;
   playLocalStart?: (body: { name?: string; title?: string }) => Promise<{ ok?: boolean; id?: string; message?: string }>;
   playLocalChunk?: (body: { id: string; bytes: Uint8Array }) => Promise<{ ok?: boolean; message?: string }>;
-  playLocalFinish?: (body: { id: string }) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
+  playLocalFinish?: (body: { id: string } & Partial<DesktopPlayBody>) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
   setHome?: (url: string) => Promise<{ ok?: boolean; message?: string }>;
   pickFolder?: () => Promise<{ ok?: boolean; path?: string; name?: string }>;
   download?: (body: { id: string; url: string; directory: string; name: string }) => Promise<{ ok?: boolean; message?: string }>;
@@ -62,7 +62,11 @@ export function desktopPlay(body: DesktopPlayBody) {
   return play ? play(body) : null;
 }
 
-export async function desktopPlayBlob(objectUrl: string, title: string) {
+export async function desktopPlayBlob(
+  objectUrl: string,
+  title: string,
+  options: Partial<DesktopPlayBody> = {},
+): Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string } | null> {
   const bridge = desktopBridge();
   if (!bridge?.playLocalStart || !bridge.playLocalChunk || !bridge.playLocalFinish) return null;
   const blob = await fetch(objectUrl).then((response) => response.blob());
@@ -78,5 +82,5 @@ export async function desktopPlayBlob(objectUrl: string, title: string) {
     const step = await bridge.playLocalChunk({ id: started.id, bytes: copy });
     if (!step?.ok) return step ?? { ok: false, message: "寫入中斷。" };
   }
-  return bridge.playLocalFinish({ id: started.id });
+  return bridge.playLocalFinish({ ...options, id: started.id, urls: [], titles: [title] });
 }

@@ -29,7 +29,7 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { desktopPlayBlob } from "@/lib/desktop";
 import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
 import { useMist } from "@/lib/mist/store";
-import { useShelf } from "@/lib/shelf";
+import { useShelf, picturePayload } from "@/lib/shelf";
 import {
   forwardMessage,
   humanize,
@@ -1507,9 +1507,12 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
           setFailed(true);
           return;
         }
-        const opened = await desktopPlayBlob(url, msg.media || "Telegram");
+        const opened = await desktopPlayBlob(url, msg.media || "Telegram", {
+          theme: useShelf.getState().theme,
+          ...picturePayload(),
+        });
         if (opened?.ok) {
-          setPlayerNote("已用 MPV 打開");
+          setPlayerNote([opened.dlss, opened.hdr].filter(Boolean).join(" ") || "已用 MPV 打開");
           return;
         }
         if (opened && opened.ok === false) setPlayerNote(opened.message || "MPV 沒有打開");
