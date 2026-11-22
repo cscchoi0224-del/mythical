@@ -364,10 +364,8 @@ async function openWriter(job: DownloadJob, target: SaveTarget): Promise<Writer>
   };
 }
 
-function threadsFor(size: number) {
-  if (size < 8 * 1024 * 1024) return 1;
-  if (size < 512 * 1024 * 1024) return 8;
-  return 16;
+function threadsFor() {
+  return 6;
 }
 
 async function runDesktop(job: DownloadJob, directory: string, controller: AbortController) {
@@ -396,7 +394,7 @@ async function runDesktop(job: DownloadJob, directory: string, controller: Abort
     });
   });
   try {
-    const result = await bridge.download({ id: job.id, url, directory, name: job.name });
+    const result = await bridge.download({ id: job.id, url, directory, name: job.name, threads: 6 });
     if (controller.signal.aborted) throw new DOMException("canceled", "AbortError");
     if (!result?.ok) throw new Error(result?.message || "官方 CDN 直連沒有完成。");
     patch(job.id, { status: "done", message: "已完成", speed: 0, loaded: job.size }, true);
@@ -429,7 +427,7 @@ async function runJob(job: DownloadJob) {
     writer = await openWriter(job, target);
     job.size = total || job.size;
     job.loaded = 0;
-    const threads = ranged ? threadsFor(job.size) : 1;
+    const threads = ranged ? threadsFor() : 1;
     patch(job.id, { status: "downloading", threads, size: job.size, message: lane === "direct" ? `${threads} 線 · 官方 CDN` : ranged ? `${threads} 線下載` : "單線下載" }, true);
     if (!ranged) await streamWhole(job, link, writer, controller.signal);
     else await streamParts(job, link, writer, threads, controller.signal);
