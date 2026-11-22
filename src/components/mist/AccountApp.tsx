@@ -93,7 +93,38 @@ function bodyOf(msg: LiveMsg) {
   return msg.text || msg.media || "訊息";
 }
 
+let sideGuardOn = false;
+let sideClickLock = false;
+
+function installSideClickGuard() {
+  if (sideGuardOn || typeof window === "undefined") return;
+  sideGuardOn = true;
+  let timer = 0;
+  const side = (event: MouseEvent) => event.button === 3 || event.button === 4;
+  window.addEventListener(
+    "mousedown",
+    (event) => {
+      if (!side(event)) return;
+      sideClickLock = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        sideClickLock = false;
+      }, 600);
+    },
+    true,
+  );
+  const eat = (event: MouseEvent) => {
+    if (!sideClickLock && !side(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  };
+  window.addEventListener("click", eat, true);
+  window.addEventListener("auxclick", eat, true);
+}
+
 export function AccountApp() {
+  installSideClickGuard();
   const theme = useMist((s) => s.theme);
   const setTheme = useMist((s) => s.setTheme);
   const compact = useMist((s) => s.compact);
@@ -1217,24 +1248,6 @@ function Conversation({
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const eat = (event: MouseEvent) => {
-      if (event.button !== 3 && event.button !== 4) return;
-      event.preventDefault();
-      if (pictureId == null) event.stopPropagation();
-    };
-    window.addEventListener("mousedown", eat, true);
-    window.addEventListener("mouseup", eat, true);
-    window.addEventListener("click", eat, true);
-    window.addEventListener("auxclick", eat, true);
-    return () => {
-      window.removeEventListener("mousedown", eat, true);
-      window.removeEventListener("mouseup", eat, true);
-      window.removeEventListener("click", eat, true);
-      window.removeEventListener("auxclick", eat, true);
-    };
-  }, [pictureId]);
-
-  useEffect(() => {
     stick.current = true;
     setSelected(null);
     setReply(null);
@@ -1813,7 +1826,7 @@ function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; 
             event.stopPropagation();
           }}
           onClick={(event) => {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || sideClickLock) return;
             onOpen?.();
           }}
         >
@@ -1904,7 +1917,7 @@ function PicturePage({
       const next = items[index + step];
       if (next) onCurrent(next.id);
     };
-    const down = (event: MouseEvent) => {
+    const up = (event: MouseEvent) => {
       if (event.button === 3) {
         block(event);
         go(-1);
@@ -1912,9 +1925,6 @@ function PicturePage({
         block(event);
         go(1);
       }
-    };
-    const swallow = (event: MouseEvent) => {
-      if (event.button === 3 || event.button === 4) block(event);
     };
     const zoom = (event: WheelEvent) => {
       event.preventDefault();
@@ -1931,18 +1941,16 @@ function PicturePage({
         return next;
       });
     };
-    window.addEventListener("mousedown", down, true);
-    window.addEventListener("mouseup", swallow, true);
-    window.addEventListener("auxclick", swallow, true);
+    window.addEventListener("mouseup", up, true);
+    window.addEventListener("auxclick", block, true);
     window.addEventListener("wheel", zoom, { capture: true, passive: false });
     window.addEventListener("keydown", block, true);
     window.addEventListener("contextmenu", block, true);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("mousedown", down, true);
-      window.removeEventListener("mouseup", swallow, true);
-      window.removeEventListener("auxclick", swallow, true);
+      window.removeEventListener("mouseup", up, true);
+      window.removeEventListener("auxclick", block, true);
       window.removeEventListener("wheel", zoom, true);
       window.removeEventListener("keydown", block, true);
       window.removeEventListener("contextmenu", block, true);
