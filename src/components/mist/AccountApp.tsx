@@ -1839,9 +1839,12 @@ function PicturePage({
   const msg = index >= 0 ? items[index] : undefined;
   const [url, setUrl] = useState("");
   const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     setScale(1);
+    setOffset({ x: 0, y: 0 });
     setUrl("");
   }, [msg?.id]);
 
@@ -1881,7 +1884,17 @@ function PicturePage({
     const zoom = (event: WheelEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      setScale((value) => Math.min(4, Math.max(1, value + (event.deltaY < 0 ? 0.25 : -0.25))));
+      const cx = event.clientX - window.innerWidth / 2;
+      const cy = event.clientY - window.innerHeight / 2;
+      setScale((value) => {
+        const next = Math.min(4, Math.max(1, value + (event.deltaY < 0 ? 0.25 : -0.25)));
+        const ratio = next / value;
+        setOffset((point) => ({
+          x: cx - (cx - point.x) * ratio,
+          y: cy - (cy - point.y) * ratio,
+        }));
+        return next;
+      });
     };
     window.addEventListener("mousedown", down, true);
     window.addEventListener("mouseup", swallow, true);
@@ -1904,7 +1917,32 @@ function PicturePage({
 
   if (!msg) return null;
   return (
-    <div className="fixed inset-0 z-[100] cursor-default" role="dialog" aria-modal="true" aria-label="圖片" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-[100] cursor-grab active:cursor-grabbing"
+      role="dialog"
+      aria-modal="true"
+      aria-label="圖片"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if ((event.target as HTMLElement).closest("button")) return;
+        drag.current = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y, moved: false };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (Math.hypot(dx, dy) > 4) start.moved = true;
+        setOffset({ x: start.ox + dx, y: start.oy + dy });
+      }}
+      onPointerUp={(event) => {
+        const start = drag.current;
+        drag.current = null;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        if (!start?.moved && !(event.target as HTMLElement).closest("button, img")) onClose();
+      }}
+    >
       <button type="button" className="absolute top-4 right-4 z-10 grid size-11 place-items-center rounded-full bg-ink/80 text-panel" aria-label="關閉" onClick={onClose}>
         <X className="size-5" />
       </button>
@@ -1912,12 +1950,12 @@ function PicturePage({
         <img
           src={url}
           alt=""
-          onClick={(event) => event.stopPropagation()}
-          className="absolute top-1/2 left-1/2 max-h-[92dvh] max-w-[92vw] object-contain"
-          style={{ transform: `translate(-50%, -50%) scale(${scale})` }}
+          draggable={false}
+          className="pointer-events-none absolute top-1/2 left-1/2 max-h-[92dvh] max-w-[92vw] object-contain select-none"
+          style={{ transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${scale})` }}
         />
       ) : (
-        <p className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-ivory">載入圖片…</p>
+        <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-ivory">載入圖片…</p>
       )}
     </div>
   );
