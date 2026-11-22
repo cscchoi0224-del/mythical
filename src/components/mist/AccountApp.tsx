@@ -25,7 +25,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Avatar } from "@/components/mist/Avatar";
 import { RealmSwitch } from "@/components/realm-switch";
-import { desktopPlayBlob } from "@/lib/desktop";
+import { desktopBridge, desktopPlayBlob } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
 import { useMist } from "@/lib/mist/store";
@@ -1505,15 +1505,18 @@ function MediaFrame({ chatKey, msg }: { chatKey: string; msg: LiveMsg }) {
           setFailed(true);
           return;
         }
-        const opened = await desktopPlayBlob(url, msg.media || "Telegram", {
-          theme: useShelf.getState().theme,
-          ...picturePayload(),
-        });
-        if (opened?.ok) {
-          setPlayerNote([opened.dlss, opened.hdr].filter(Boolean).join(" ") || "已用 MPV 打開");
+        const onDesktop = Boolean(desktopBridge()?.playLocalFinish);
+        const opened = onDesktop
+          ? await desktopPlayBlob(url, msg.media || "Telegram", {
+              theme: useShelf.getState().theme,
+              ...picturePayload(),
+            })
+          : null;
+        if (onDesktop) {
+          if (opened?.ok) setPlayerNote([opened.dlss, opened.hdr].filter(Boolean).join(" ") || opened.message || "已用 MPV 打開");
+          else setPlayerNote(opened?.message || "MPV 沒有打開");
           return;
         }
-        if (opened && opened.ok === false) setPlayerNote(opened.message || "MPV 沒有打開");
         setClip(url);
       })
       .catch(() => setFailed(true))
