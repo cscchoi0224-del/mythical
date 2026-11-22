@@ -14,6 +14,8 @@ export type LiveRow = {
   muted: boolean;
   archived: boolean;
   kind: "dm" | "group" | "channel";
+  contact: boolean;
+  bot: boolean;
   date: number;
   online: boolean;
 };
@@ -219,7 +221,7 @@ function mapDialog(d: AnyDialog): LiveRow {
   const body = text || media;
   const preview = body ? (msg?.out ? `你：${body}` : who ? `${who}：${body}` : body) : "尚未有訊息";
   const muteUntil = d.dialog?.notifySettings?.muteUntil ?? 0;
-  const entity = d.entity as { status?: { className?: string } } | undefined;
+  const entity = d.entity as { status?: { className?: string }; bot?: boolean; contact?: boolean; mutualContact?: boolean } | undefined;
   return {
     key: rowKey(d),
     title: d.title || d.name || "未命名",
@@ -229,6 +231,8 @@ function mapDialog(d: AnyDialog): LiveRow {
     muted: muteUntil > Math.floor(Date.now() / 1000),
     archived: Boolean(d.archived),
     kind: d.isGroup ? "group" : d.isChannel ? "channel" : "dm",
+    contact: Boolean(d.isUser && (entity?.contact || entity?.mutualContact)),
+    bot: Boolean(entity?.bot),
     date: ms(d.date ?? msg?.date),
     online: d.isUser && entity?.status?.className === "UserStatusOnline",
   };
@@ -341,6 +345,102 @@ export async function login(creds: Creds, phone: string, ask: Ask) {
   const me = await c.getMe();
   selfId = String((me as { id?: { toString(): string } }).id ?? "");
   persistSession();
+}
+
+export type TgFolder = {
+  id: number;
+  title: string;
+  emoticon: string;
+  pinned: string[];
+  include: string[];
+  exclude: string[];
+  contacts: boolean;
+  nonContacts: boolean;
+  groups: boolean;
+  broadcasts: boolean;
+  bots: boolean;
+  excludeMuted: boolean;
+  excludeRead: boolean;
+  excludeArchived: boolean;
+};
+
+function idText(value: unknown) {
+  if (value == null) return "";
+  return String(value);
+}
+
+function inputPeerKey(peer?: { userId?: unknown; chatId?: unknown; channelId?: unknown }) {
+  if (!peer) return "";
+  if (peer.channelId != null) return `-100${idText(peer.channelId)}`;
+  if (peer.chatId != null) return `-${idText(peer.chatId)}`;
+  if (peer.userId != null) return idText(peer.userId);
+  return "";
+}
+
+function textOf(title: unknown) {
+  if (typeof title === "string") return title;
+  if (title && typeof title === "object" && "text" in title) return String((title as { text?: unknown }).text ?? "");
+  return "";
+}
+
+type AnyFilter = {
+  className?: string;
+  id?: unknown;
+  title?: unknown;
+  emoticon?: string;
+  contacts?: boolean;
+  nonContacts?: boolean;
+  groups?: boolean;
+  broadcasts?: boolean;
+  bots?: boolean;
+  excludeMuted?: boolean;
+  excludeRead?: boolean;
+  excludeArchived?: boolean;
+  pinnedPeers?: unknown[];
+  includePeers?: unknown[];
+  excludePeers?: unknown[];
+};
+
+export async function loadFolders(): Promise<TgFolder[]> {
+  if (!client) return [];
+  const { Api } = await import("teleproto");
+  const result = await client.invoke(new Api.messages.GetDialogFilters());
+  const filters = ((result as { filters?: AnyFilter[] }).filters ?? []).filter((item) => item.className !== "DialogFilterDefault");
+  return filters.flatMap((filter) => {
+    const title = textOf(filter.title).trim();
+    if (!title || filter.id == null) return [];
+    const peers = (list?: unknown[]) => (list ?? []).map((peer) => inputPeerKey(peer as { userId?: unknown; chatId?: unknown; channelId?: unknown })).filter(Boolean);
+    return [{
+      id: Number(filter.id),
+      title,
+      emoticon: filter.emoticon || "",
+      pinned: peers(filter.pinnedPeers),
+      include: peers(filter.includePeers),
+      exclude: peers(filter.excludePeers),
+      contacts: Boolean(filter.contacts),
+      nonContacts: Boolean(filter.nonContacts),
+      groups: Boolean(filter.groups),
+      broadcasts: Boolean(filter.broadcasts),
+      bots: Boolean(filter.bots),
+      excludeMuted: Boolean(filter.excludeMuted),
+      excludeRead: Boolean(filter.excludeRead),
+      excludeArchived: Boolean(filter.excludeArchived),
+    }];
+  });
+}
+
+export function inFolder(row: LiveRow, folder: TgFolder) {
+  if (folder.exclude.includes(row.key)) return false;
+  if (folder.excludeArchived && row.archived) return false;
+  if (folder.include.includes(row.key) || folder.pinned.includes(row.key)) return true;
+  if (folder.excludeMuted && row.muted) return false;
+  if (folder.excludeRead && row.unread <= 0) return false;
+  if (folder.contacts && row.kind === "dm" && row.contact && !row.bot) return true;
+  if (folder.nonContacts && row.kind === "dm" && !row.contact && !row.bot) return true;
+  if (folder.groups && row.kind === "group") return true;
+  if (folder.broadcasts && row.kind === "channel") return true;
+  if (folder.bots && row.bot) return true;
+  return false;
 }
 
 export async function loadDialogs(archived = false): Promise<LiveRow[]> {

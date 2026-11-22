@@ -35,6 +35,7 @@ import {
   humanize,
   loadCreds,
   loadDialogs,
+  loadFolders,
   loadMessages,
   listen,
   login,
@@ -50,15 +51,17 @@ import {
   toggleArchive,
   toggleMute,
   togglePin,
+  inFolder,
   whoAmI,
   type LiveMsg,
   type LiveRow,
+  type TgFolder,
 } from "@/lib/mist/tg";
 import { cn } from "@/lib/utils";
 
 type Gate = "checking" | "auth" | "ready";
 type AuthStep = "form" | "code" | "password";
-type Folder = "all" | "dm" | "group" | "channel";
+type Folder = "all" | "dm" | "group" | "channel" | `tg:${string}`;
 type Wait = { resolve: (value: string) => void; reject: (err: Error) => void };
 
 const FOLDERS: { id: Folder; label: string }[] = [
@@ -115,6 +118,7 @@ export function AccountApp() {
   const [listError, setListError] = useState("");
   const [mode, setMode] = useState<"inbox" | "archived">("inbox");
   const [folder, setFolder] = useState<Folder>("all");
+  const [tgFolders, setTgFolders] = useState<TgFolder[]>([]);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<string | null>(null);
   const [cache, setCache] = useState<Record<string, LiveMsg[]>>({});
@@ -160,12 +164,14 @@ export function AccountApp() {
   }, [apiId, apiHash, phone]);
 
   const reload = async () => {
-    const [inbox, arch] = await Promise.all([
+    const [inbox, arch, groups] = await Promise.all([
       loadDialogs(false),
       loadDialogs(true).catch(() => [] as LiveRow[]),
+      loadFolders().catch(() => [] as TgFolder[]),
     ]);
     setRows(inbox);
     setArchived(arch);
+    setTgFolders(groups);
     setSynced(true);
     setListError("");
   };
@@ -382,12 +388,25 @@ export function AccountApp() {
   const allRows = mode === "archived" ? archived : rows;
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return allRows.filter((row) => {
-      if (mode === "inbox" && folder !== "all" && row.kind !== folder) return false;
-      if (!q) return true;
-      return `${row.title}\n${row.preview}`.toLowerCase().includes(q);
-    });
-  }, [allRows, folder, mode, query]);
+    const chosen = tgFolders.find((item) => `tg:${item.id}` === folder);
+    return allRows
+      .filter((row) => {
+        if (chosen && !inFolder(row, chosen)) return false;
+        if (!chosen && mode === "inbox" && folder !== "all" && row.kind !== folder) return false;
+        if (!q) return true;
+        return `${row.title}\n${row.preview}`.toLowerCase().includes(q);
+      })
+      .map((row) => {
+        if (!chosen) return row;
+        return { ...row, pinned: chosen.pinned.includes(row.key) };
+      })
+      .sort((a, b) => {
+        if (!chosen) return 0;
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        if (a.pinned && b.pinned) return chosen.pinned.indexOf(a.key) - chosen.pinned.indexOf(b.key);
+        return b.date - a.date;
+      });
+  }, [allRows, folder, mode, query, tgFolders]);
 
   const activeRow = rows.find((row) => row.key === active) ?? archived.find((row) => row.key === active) ?? null;
 
@@ -452,6 +471,7 @@ export function AccountApp() {
     setStep("form");
     setRows([]);
     setArchived([]);
+    setTgFolders([]);
     setCache({});
     setPendingKey(null);
     setActive(null);
@@ -502,6 +522,7 @@ export function AccountApp() {
               me={me}
               mode={mode}
               folder={folder}
+              tgFolders={tgFolders}
               query={query}
               rows={visible}
               archivedCount={archived.length}
@@ -818,6 +839,7 @@ function ListPane(props: {
   me: string;
   mode: "inbox" | "archived";
   folder: Folder;
+  tgFolders: TgFolder[];
   query: string;
   rows: LiveRow[];
   archivedCount: number;
@@ -865,12 +887,19 @@ function ListPane(props: {
         </label>
         {props.mode === "inbox" ? (
           <div className="scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-3">
-            {FOLDERS.map((tab) => (
+            {[
+              FOLDERS[0],
+              ...props.tgFolders.map((item) => ({
+                id: `tg:${item.id}` as Folder,
+                label: item.emoticon ? `${item.emoticon} ${item.title}` : item.title,
+              })),
+              ...FOLDERS.slice(1),
+            ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => props.onFolder(tab.id)}
-                className={cn("h-10 shrink-0 rounded-full px-4 text-sm font-medium", props.folder === tab.id ? "bg-brass text-on-mint" : "bg-mist text-muted")}
+                className={cn("h-10 max-w-44 shrink-0 truncate rounded-full px-4 text-sm font-medium", props.folder === tab.id ? "bg-brass text-on-mint" : "bg-mist text-muted")}
               >
                 {tab.label}
               </button>
