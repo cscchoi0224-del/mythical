@@ -19,6 +19,7 @@ import {
   Send,
   Settings,
   Sun,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { desktopBridge, desktopPlayBlob } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
+import { createChatTag, readChatTags, removeChatTag, tagNames, toggleChatTag, type ChatTagBook } from "@/lib/mist/chat-tags";
 import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
 import {
@@ -119,6 +121,10 @@ export function AccountApp() {
   const [mode, setMode] = useState<"inbox" | "archived">("inbox");
   const [folder, setFolder] = useState<Folder>("all");
   const [tgFolders, setTgFolders] = useState<TgFolder[]>([]);
+  const [chatTags, setChatTags] = useState<ChatTagBook>(() => readChatTags());
+  const [pickedTag, setPickedTag] = useState("");
+  const [tagFor, setTagFor] = useState<LiveRow | null>(null);
+  const [tagDraft, setTagDraft] = useState("");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<string | null>(null);
   const [cache, setCache] = useState<Record<string, LiveMsg[]>>({});
@@ -393,8 +399,10 @@ export function AccountApp() {
       .filter((row) => {
         if (chosen && !inFolder(row, chosen)) return false;
         if (!chosen && mode === "inbox" && folder !== "all" && row.kind !== folder) return false;
+        if (pickedTag && !(chatTags.chats[row.key] ?? []).includes(pickedTag)) return false;
         if (!q) return true;
-        return `${row.title}\n${row.preview}`.toLowerCase().includes(q);
+        const names = tagNames(chatTags, row.key).join(" ");
+        return `${row.title}\n${row.preview}\n${names}`.toLowerCase().includes(q);
       })
       .map((row) => {
         if (!chosen) return row;
@@ -406,7 +414,7 @@ export function AccountApp() {
         if (a.pinned && b.pinned) return chosen.pinned.indexOf(a.key) - chosen.pinned.indexOf(b.key);
         return b.date - a.date;
       });
-  }, [allRows, folder, mode, query, tgFolders]);
+  }, [allRows, chatTags, folder, mode, pickedTag, query, tgFolders]);
 
   const activeRow = rows.find((row) => row.key === active) ?? archived.find((row) => row.key === active) ?? null;
 
@@ -523,6 +531,9 @@ export function AccountApp() {
               mode={mode}
               folder={folder}
               tgFolders={tgFolders}
+              chatTags={chatTags}
+              pickedTag={pickedTag}
+              onPickTag={setPickedTag}
               query={query}
               rows={visible}
               archivedCount={archived.length}
@@ -676,12 +687,56 @@ export function AccountApp() {
       {menuRow ? (
         <BottomSheet title={menuRow.title} onClose={() => setMenuKey(null)}>
           <MenuButton icon={<Pin className="size-4" />} label={menuRow.pinned ? "取消置頂" : "置頂"} onClick={() => void onPin(menuRow)} />
+          <MenuButton icon={<Tag className="size-4" />} label="標籤" onClick={() => { setTagDraft(""); setTagFor(menuRow); setMenuKey(null); }} />
           <MenuButton
             icon={menuRow.muted ? <Bell className="size-4" /> : <BellOff className="size-4" />}
             label={menuRow.muted ? "取消靜音" : "靜音"}
             onClick={() => void onMute(menuRow)}
           />
           <MenuButton icon={<Archive className="size-4" />} label={menuRow.archived ? "移出封存" : "封存"} onClick={() => void onArchive(menuRow)} />
+        </BottomSheet>
+      ) : null}
+
+      {tagFor ? (
+        <BottomSheet title={`${tagFor.title} 的標籤`} onClose={() => setTagFor(null)}>
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = createChatTag(chatTags, tagDraft);
+              const created = next.tags.find((tag) => tag.name.toLowerCase() === tagDraft.trim().replace(/^#/, "").toLowerCase());
+              setChatTags(created ? toggleChatTag(next, tagFor.key, created.id) : next);
+              setTagDraft("");
+            }}
+          >
+            <input
+              value={tagDraft}
+              onChange={(event) => setTagDraft(event.target.value)}
+              placeholder="新標籤"
+              aria-label="新標籤"
+              className="h-11 min-w-0 flex-1 rounded-full bg-mist px-4 text-base outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
+            />
+            <button type="submit" className="h-11 shrink-0 rounded-full bg-brass px-4 text-sm font-semibold text-on-mint">
+              新增
+            </button>
+          </form>
+          <div className="mt-3 flex max-h-64 flex-col overflow-y-auto">
+            {chatTags.tags.length === 0 ? <p className="py-6 text-center text-sm text-muted">還沒有標籤。上面新增一個，就會加到這個對話。</p> : null}
+            {chatTags.tags.map((tag) => {
+              const on = (chatTags.chats[tagFor.key] ?? []).includes(tag.id);
+              return (
+                <div key={tag.id} className="flex h-12 items-center gap-2">
+                  <button type="button" onClick={() => setChatTags(toggleChatTag(chatTags, tagFor.key, tag.id))} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                    <span className={cn("grid size-5 place-items-center rounded-full border", on ? "border-brass bg-brass text-on-mint" : "border-line")}>{on ? "✓" : ""}</span>
+                    <span className="truncate">#{tag.name}</span>
+                  </button>
+                  <button type="button" aria-label={`刪除 ${tag.name}`} className="grid size-9 place-items-center text-muted" onClick={() => { setChatTags(removeChatTag(chatTags, tag.id)); if (pickedTag === tag.id) setPickedTag(""); }}>
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </BottomSheet>
       ) : null}
 
@@ -840,6 +895,9 @@ function ListPane(props: {
   mode: "inbox" | "archived";
   folder: Folder;
   tgFolders: TgFolder[];
+  chatTags: ChatTagBook;
+  pickedTag: string;
+  onPickTag: (id: string) => void;
   query: string;
   rows: LiveRow[];
   archivedCount: number;
@@ -880,7 +938,7 @@ function ListPane(props: {
           <input
             value={props.query}
             onChange={(event) => props.onQuery(event.target.value)}
-            placeholder={props.mode === "archived" ? "搜尋封存" : "搜尋對話"}
+            placeholder={props.mode === "archived" ? "搜尋封存" : "搜尋對話或標籤"}
             aria-label="搜尋"
             className="h-11 w-full rounded-full bg-mist pr-4 pl-10 text-base text-ink outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
           />
@@ -902,6 +960,20 @@ function ListPane(props: {
                 className={cn("h-10 max-w-44 shrink-0 truncate rounded-full px-4 text-sm font-medium", props.folder === tab.id ? "bg-brass text-on-mint" : "bg-mist text-muted")}
               >
                 {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {props.mode === "inbox" && props.chatTags.tags.length ? (
+          <div className="scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-3">
+            {props.chatTags.tags.map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={() => props.onPickTag(props.pickedTag === tag.id ? "" : tag.id)}
+                className={cn("h-8 max-w-40 shrink-0 truncate rounded-full px-3 text-xs font-medium", props.pickedTag === tag.id ? "bg-brass text-on-mint" : "bg-mist text-muted")}
+              >
+                #{tag.name}
               </button>
             ))}
           </div>
@@ -929,7 +1001,7 @@ function ListPane(props: {
         ) : null}
         {!props.synced && !props.error ? <p className="px-6 py-16 text-center text-sm text-muted">正在同步對話…</p> : null}
         {props.synced && props.rows.length === 0 ? (
-          <p className="px-6 py-16 text-center text-sm text-muted">{props.query.trim() ? "沒有符合的對話" : "這裡還沒有對話"}</p>
+          <p className="px-6 py-16 text-center text-sm text-muted">{props.query.trim() || props.pickedTag ? "沒有符合的對話" : "這裡還沒有對話"}</p>
         ) : (
           props.rows.map((row, index) => {
             const prev = props.rows[index - 1];
@@ -939,6 +1011,7 @@ function ListPane(props: {
                 {label ? <p className="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-faint">{label}</p> : null}
                 <DialogRow
                   row={row}
+                  tags={tagNames(props.chatTags, row.key)}
                   active={props.active === row.key}
                   compact={props.compact}
                   preview={props.showPreview ? row.preview : "訊息"}
@@ -956,6 +1029,7 @@ function ListPane(props: {
 
 function DialogRow({
   row,
+  tags,
   active,
   compact,
   preview,
@@ -963,6 +1037,7 @@ function DialogRow({
   onMenu,
 }: {
   row: LiveRow;
+  tags: string[];
   active: boolean;
   compact: boolean;
   preview: string;
@@ -1014,6 +1089,7 @@ function DialogRow({
             {row.date ? listTime(row.date) : ""}
           </span>
         </span>
+        {tags.length ? <span className="mt-0.5 block truncate text-xs text-brass">{tags.map((name) => `#${name}`).join(" ")}</span> : null}
         <span className="mt-0.5 flex items-center justify-between gap-3">
           <span className="truncate text-sm text-muted">{preview}</span>
           {row.unread > 0 ? (
