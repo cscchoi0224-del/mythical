@@ -25,6 +25,7 @@ type MistState = {
   theme: "light" | "dark";
   compact: boolean;
   frame: "sm" | "md" | "lg";
+  listWidth: number;
   readReceipts: boolean;
   showPreview: boolean;
   reply: ReplyTarget | null;
@@ -61,6 +62,7 @@ type MistState = {
   setTheme: (theme: "light" | "dark") => void;
   setCompact: (compact: boolean) => void;
   setFrame: (frame: "sm" | "md" | "lg") => void;
+  setListWidth: (listWidth: number) => void;
   setReadReceipts: (on: boolean) => void;
   setShowPreview: (on: boolean) => void;
   setChatMenu: (id: string | null) => void;
@@ -224,6 +226,7 @@ export const useMist = create<MistState>()(
         theme: "dark",
         compact: false,
         frame: "md",
+        listWidth: 384,
         readReceipts: true,
         showPreview: true,
         reply: null,
@@ -423,6 +426,7 @@ export const useMist = create<MistState>()(
         setTheme: (theme) => set({ theme }),
         setCompact: (compact) => set({ compact }),
         setFrame: (frame) => set({ frame }),
+        setListWidth: (listWidth) => set({ listWidth }),
         setReadReceipts: (readReceipts) => set({ readReceipts }),
         setShowPreview: (showPreview) => set({ showPreview }),
         setChatMenu: (chatMenuId) => set({ chatMenuId }),
@@ -479,6 +483,7 @@ export const useMist = create<MistState>()(
         theme: s.theme,
         compact: s.compact,
         frame: s.frame,
+        listWidth: s.listWidth,
         readReceipts: s.readReceipts,
         showPreview: s.showPreview,
       }),
@@ -493,6 +498,7 @@ export const useMist = create<MistState>()(
           theme: p.theme === "dark" ? "dark" : p.theme === "light" ? "light" : current.theme,
           compact: typeof p.compact === "boolean" ? p.compact : current.compact,
           frame: p.frame === "sm" || p.frame === "lg" ? p.frame : "md",
+          listWidth: typeof p.listWidth === "number" && p.listWidth >= 220 && p.listWidth <= 760 ? p.listWidth : 384,
           readReceipts: typeof p.readReceipts === "boolean" ? p.readReceipts : current.readReceipts,
           showPreview: typeof p.showPreview === "boolean" ? p.showPreview : current.showPreview,
           chats,

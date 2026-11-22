@@ -100,6 +100,8 @@ export function AccountApp() {
   const setCompact = useMist((s) => s.setCompact);
   const frame = useMist((s) => s.frame);
   const setFrame = useMist((s) => s.setFrame);
+  const listWidth = useMist((s) => s.listWidth);
+  const setListWidth = useMist((s) => s.setListWidth);
   const showPreview = useMist((s) => s.showPreview);
   const setShowPreview = useMist((s) => s.setShowPreview);
 
@@ -526,8 +528,9 @@ export function AccountApp() {
         <div className="flex h-full min-h-0">
           <section
             aria-label="對話列表"
+            style={{ ["--list-w" as string]: `${listWidth}px` }}
             className={cn(
-              "h-full min-h-0 w-full min-w-0 flex-col bg-panel md:flex md:w-96 md:shrink-0 md:border-r md:border-line",
+              "h-full min-h-0 w-full min-w-0 flex-col bg-panel md:flex md:w-[var(--list-w)] md:shrink-0",
               active ? "hidden md:flex" : "flex",
             )}
           >
@@ -562,6 +565,39 @@ export function AccountApp() {
               }}
             />
           </section>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="調整列表寬度"
+            className="group relative hidden w-1.5 shrink-0 cursor-col-resize touch-none bg-line hover:bg-brass md:block"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.currentTarget.dataset.x = String(event.clientX);
+              event.currentTarget.dataset.w = String(listWidth);
+              document.body.style.cursor = "col-resize";
+              document.body.style.userSelect = "none";
+            }}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+              const startX = Number(event.currentTarget.dataset.x);
+              const startW = Number(event.currentTarget.dataset.w);
+              const next = startW + (event.clientX - startX);
+              const max = Math.max(280, Math.min(760, window.innerWidth - 320));
+              setListWidth(Math.round(Math.min(max, Math.max(220, next))));
+            }}
+            onPointerUp={(event) => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+              document.body.style.cursor = "";
+              document.body.style.userSelect = "";
+            }}
+            onPointerCancel={() => {
+              document.body.style.cursor = "";
+              document.body.style.userSelect = "";
+            }}
+          >
+            <span className="absolute inset-y-0 -left-1 -right-1" />
+          </div>
           <section aria-label="訊息" className={cn("h-full min-h-0 min-w-0 flex-1 flex-col bg-bg", active ? "flex" : "hidden md:flex")}>
             {active && activeRow ? (
               <Conversation
