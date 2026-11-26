@@ -78,8 +78,15 @@ html[data-theme="light"] {
   [role="button"]:hover:not(:disabled),
   select:hover,
   .file-hit:hover {
-    filter: brightness(1.14);
-    box-shadow: 0 0 18px color-mix(in srgb, var(--color-brass) 40%, transparent);
+    filter: brightness(1.06);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--color-brass) 62%, transparent),
+      0 0 8px color-mix(in srgb, var(--color-brass) 28%, transparent);
+  }
+  button:not([class*="border"]):hover:not(:disabled),
+  [role="button"]:not([class*="border"]):hover:not(:disabled) {
+    filter: brightness(1.12) drop-shadow(0 0 6px color-mix(in srgb, var(--color-brass) 78%, transparent));
+    box-shadow: none;
   }
   .film-card > button:hover,
   .folder-card > button:hover {
