@@ -185,7 +185,7 @@ function buildArgs(body, playlistPath, safe) {
   if (nvidia) vfs.push(`@phoenix-nv:${nvidia}`);
   if (vfs.length) args.push(`--vf=${vfs.join(",")}`);
   if (svpOn()) args.push("--hr-seek-framedrop=no", "--no-resume-playback");
-  if (hdr) args.push("--target-colorspace-hint=yes", "--inverse-tone-mapping=no", "--target-prim=bt.2020", "--target-trc=pq");
+  if (hdr) args.push("--target-colorspace-hint=no", "--d3d11-output-format=rgb10_a2", "--inverse-tone-mapping=no", "--target-prim=bt.2020", "--target-trc=pq");
   if (!safe && (svpOn() || body.hdr || body.superResolution || body.dlss5)) args.push("--gpu-context=d3d11");
   const amount = safe ? "" : shaderAmount(body.shader);
   if (amount) args.push(`--sharpen=${amount}`);
@@ -199,6 +199,7 @@ function buildArgs(body, playlistPath, safe) {
     args.push(`--script=${sr}`);
     if (body.superResolution) opts.push("phoenix-sr-on=yes");
     if (hdr) opts.push("phoenix-sr-hdr=yes");
+    if (hdr || body.openHdr) opts.push("phoenix-sr-hold=yes");
     if (svpOn()) opts.push("phoenix-sr-svp=yes");
   }
   if (!safe) args.push(`--script-opts=${opts.join(",")}`);
@@ -341,7 +342,7 @@ function idleArgs(body, pipeName) {
     "--dscale=mitchell",
     "--interpolation=no",
   ];
-  if (hdr) args.push("--target-colorspace-hint=yes", "--inverse-tone-mapping=no", "--target-prim=bt.2020", "--target-trc=pq");
+  if (hdr) args.push("--target-colorspace-hint=no", "--d3d11-output-format=rgb10_a2", "--inverse-tone-mapping=no", "--target-prim=bt.2020", "--target-trc=pq");
   if (nvidia) args.push(`--vf=@phoenix-nv:${nvidia}`);
   if (svp) args.push("--hr-seek-framedrop=no", "--no-resume-playback");
   if (!svp && gpuApi === "d3d11") args.push("--d3d11-sync-interval=1");
@@ -351,6 +352,7 @@ function idleArgs(body, pipeName) {
     args.push(`--script=${sr}`);
     if (body && body.superResolution) opts.push("phoenix-sr-on=yes");
     if (hdr) opts.push("phoenix-sr-hdr=yes");
+    if (hdr || (body && body.openHdr)) opts.push("phoenix-sr-hold=yes");
     if (svp) opts.push("phoenix-sr-svp=yes");
   }
   if (svp && fs.existsSync(cmd)) {
@@ -392,8 +394,9 @@ function runtimeList(body) {
   for (const file of shaderFiles(body)) list.push(["change-list", "glsl-shaders", "append", file]);
   list.push(["set", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   list.push(["set", "keep-open", body.closeOnEnd ? "no" : "yes"]);
-  list.push(["set", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
+  list.push(["set", "target-colorspace-hint", "no"]);
   if (body.hdr) {
+    list.push(["set", "d3d11-output-format", "rgb10_a2"]);
     list.push(["set", "inverse-tone-mapping", "no"]);
     list.push(["set", "target-prim", "bt.2020"]);
     list.push(["set", "target-trc", "pq"]);
@@ -588,13 +591,12 @@ async function applyRuntime(body) {
   for (const file of shaderFiles(body)) await tryIpc(["change-list", "glsl-shaders", "append", file]);
   await tryIpc(["set_property", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   await tryIpc(["set_property", "keep-open", body.closeOnEnd ? "no" : "yes"]);
+  await tryIpc(["set_property", "target-colorspace-hint", "no"]);
   if (body.hdr) {
-    await tryIpc(["set_property", "target-colorspace-hint", "yes"]);
+    await tryIpc(["set_property", "d3d11-output-format", "rgb10_a2"]);
     await tryIpc(["set_property", "inverse-tone-mapping", "no"]);
     await tryIpc(["set_property", "target-prim", "bt.2020"]);
     await tryIpc(["set_property", "target-trc", "pq"]);
-  } else {
-    await tryIpc(["set_property", "target-colorspace-hint", "no"]);
   }
   await tryIpc(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
   await tryIpc(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);

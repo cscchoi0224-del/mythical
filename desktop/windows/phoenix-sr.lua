@@ -1,10 +1,27 @@
 local mp = require("mp")
 local options = require("mp.options")
 
-local o = { on = "no", hdr = "no", svp = "no" }
+local o = { on = "no", hdr = "no", svp = "no", hold = "no" }
 options.read_options(o, "phoenix-sr")
 
 local token = 0
+
+local function script_dir()
+  local src = debug.getinfo(1, "S").source or ""
+  if src:sub(1, 1) == "@" then src = src:sub(2) end
+  return src:match("^(.*)[/\\]") or ""
+end
+
+local function keep_hdr()
+  if o.hold ~= "yes" then return end
+  local ps1 = script_dir() .. "\\enable-hdr.ps1"
+  mp.command_native_async({
+    name = "subprocess",
+    playback_only = false,
+    detach = true,
+    args = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "on" },
+  }, function() end)
+end
 
 local function has_filter()
   local vf = mp.get_property_native("vf")
@@ -17,7 +34,7 @@ end
 
 local function apply()
   if o.hdr == "yes" then
-    mp.set_property("target-colorspace-hint", "yes")
+    mp.set_property("target-colorspace-hint", "no")
     mp.set_property("inverse-tone-mapping", "no")
     pcall(function() mp.set_property("target-prim", "bt.2020") end)
     pcall(function() mp.set_property("target-trc", "pq") end)
@@ -50,10 +67,19 @@ end
 mp.register_script_message("phoenix-sr", function(on, hdr)
   o.on = on == "yes" and "yes" or "no"
   o.hdr = hdr == "yes" and "yes" or "no"
+  if o.hdr == "yes" then o.hold = "yes" end
   apply()
   if o.on == "yes" or o.hdr == "yes" then schedule() end
 end)
 
 mp.register_event("file-loaded", function()
   if o.hdr == "yes" or o.on == "yes" then schedule() end
+end)
+
+mp.register_event("end-file", function()
+  keep_hdr()
+end)
+
+mp.register_event("shutdown", function()
+  keep_hdr()
 end)
