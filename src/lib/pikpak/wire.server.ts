@@ -990,16 +990,40 @@ async function shareFile(input) {
 		creds: result.creds
 	};
 }
+function restoredFiles(body) {
+	const rows = [];
+	const push = (row) => {
+		const item = asRecord(row);
+		if (!item) return;
+		const id = str(item.id) || str(item.file_id);
+		if (!id) return;
+		rows.push({ id, parentId: str(item.parent_id) });
+	};
+	const root = asRecord(body) || {};
+	if (Array.isArray(root.files)) root.files.forEach(push);
+	if (Array.isArray(root.list)) root.list.forEach(push);
+	push(root.file);
+	return rows.filter((item) => item.id);
+}
 async function saveShare(input) {
 	const fileIds = input.fileIds.slice(0, 100);
 	if (!fileIds.length) return fail("api", "沒有可以儲存的檔案。");
-	return drivePost(input.creds, "/drive/v1/share/restore", "POST:/drive/v1/share/restore", {
+	const parentId = String(input.parentId || "");
+	const result = await drivePost(input.creds, "/drive/v1/share/restore", "POST:/drive/v1/share/restore", {
 		share_id: input.shareId,
 		pass_code_token: input.passCodeToken,
 		file_ids: fileIds,
 		ancestor_ids: [],
-		to: { parent_id: String(input.parentId || "") }
+		parent_id: parentId,
+		to: { parent_id: parentId }
 	}, "沒有存進雲端。");
+	if (!result.ok || !parentId) return result;
+	const rows = restoredFiles(result.body);
+	const misplaced = rows.filter((item) => item.parentId !== parentId).map((item) => item.id);
+	if (!misplaced.length) return result;
+	const moved = await moveFiles({ creds: result.creds, fileIds: [...new Set(misplaced)], parentId });
+	if (!moved.ok) return { ...result, message: moved.message || "已保存，但沒有放進預設資料夾。" };
+	return { ...result, creds: moved.creds || result.creds };
 }
 function blankFile(id) {
 	return {

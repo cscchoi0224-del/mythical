@@ -1699,7 +1699,8 @@ function Library() {
 			creds,
 			shareId: shareSession.shareId,
 			passCodeToken: shareSession.passCodeToken,
-			fileIds: ids
+			fileIds: ids,
+			parentId: preferredFolder("")
 		} }), "已儲存");
 	}
 	async function playFile(file) {
