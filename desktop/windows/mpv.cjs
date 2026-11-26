@@ -518,7 +518,6 @@ async function ensureNow(body) {
     resident = { proc: next, key, mpv };
     next.once("exit", () => {
       if (resident && resident.proc === next) resident = null;
-      releaseDisplayHdr();
     });
   };
   track(proc);
@@ -699,10 +698,6 @@ function raisePlayer() {
   setTimeout(() => { try { proc.kill(); } catch { /* already finished */ } }, 8000);
 }
 
-let hdrOwned = false;
-let hdrHold = 0;
-let hdrNote = "";
-
 function windowsHdr(mode) {
   const script = path.join(__dirname, "enable-hdr.ps1");
   if (!fs.existsSync(script)) return Promise.resolve("");
@@ -718,27 +713,16 @@ function windowsHdr(mode) {
   });
 }
 
-function releaseDisplayHdr() {
-  if (!hdrOwned || hdrHold) return;
-  hdrOwned = false;
-  windowsHdr("off");
-}
-
-function watchPlayer(proc) {
-  if (!proc) return;
-  proc.once("exit", () => releaseDisplayHdr());
-}
+let hdrNote = "";
 
 async function armDisplayHdr(body) {
   if (!body?.openHdr && !body?.hdr) {
     hdrNote = "";
-    releaseDisplayHdr();
     return "";
   }
   const state = await Promise.race([windowsHdr("on"), new Promise((resolve) => setTimeout(() => resolve(""), 2500))]);
-  if (/changed=True/i.test(state)) hdrOwned = true;
   const on = /enabled=True/i.test(state);
-  hdrNote = body.openHdr && !body.hdr ? (on ? "播放時已打開 Windows HDR。關掉播放器會還原。" : "這台螢幕沒有打開 HDR。") : "";
+  hdrNote = body.openHdr && !body.hdr ? (on ? "播放時已打開 Windows HDR。" : "這台螢幕沒有打開 HDR。") : "";
   return state;
 }
 
@@ -941,9 +925,7 @@ function playOnce(body) {
     const mpv = findMpv(body);
     const bundled = mpv.endsWith(`${path.sep}mpv${path.sep}mpv.exe`) || /\/mpv\/mpv\.exe$/i.test(mpv);
     if (child && !child.killed) {
-      hdrHold += 1;
       try { child.kill(); } catch { /* already gone */ }
-      setTimeout(() => { hdrHold -= 1; }, 700);
     }
     const full = buildArgs(body, playlist, false);
     const light = ["--scaler-resizes-only=yes", "--dscale=mitchell", "--interpolation=no"];
@@ -963,7 +945,6 @@ function playOnce(body) {
       return { ok: false, message: detail ? `播放器沒有打開。${detail}` : "播放器沒有打開。請確認 mpv.exe 或 SVP 4 已安裝。" };
     }
     child = attempt.proc;
-    watchPlayer(child);
     raisePlayer();
     setTimeout(raisePlayer, 700);
     const viaSvp = /SVP 4/i.test(mpv);
