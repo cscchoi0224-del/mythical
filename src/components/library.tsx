@@ -3740,7 +3740,7 @@ function SaveFolderSetting() {
 		setFolders((result.files || []).filter((file) => file.kind === "drive#folder"));
 	}
 	return /* @__PURE__ */ jsxs("div", {
-		className: "mb-3 space-y-2 border-b border-line pb-3",
+		className: "space-y-2",
 		children: [
 			/* @__PURE__ */ jsxs("div", {
 				className: "flex items-center gap-2",
@@ -3869,12 +3869,12 @@ function Settings({ quota }) {
 					})
 				]
 			}),
-			/* @__PURE__ */ jsx(SaveFolderSetting, {}),
 			/* @__PURE__ */ jsx(Fold, {
 				title: "片庫",
 				open: openGroups.has("shelf"),
 				onToggle: () => toggleGroup("shelf"),
 				children: [
+					/* @__PURE__ */ jsx(SaveFolderSetting, {}),
 					/* @__PURE__ */ jsxs("label", {
 						className: "block text-mist",
 						children: ["外觀", /* @__PURE__ */ jsxs("select", {
