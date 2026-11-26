@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { RealmSwitch } from "@/components/realm-switch";
+import { desktopShellUpdate } from "@/lib/desktop";
 import { pikpakLogin } from "@/lib/pikpak/fns";
 import { clearLogin, readLogin, useShelf, writeLogin } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
@@ -21,6 +22,7 @@ export function Gate() {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [updateNote, setUpdateNote] = useState("");
   const [captchaUrl, setCaptchaUrl] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
 
@@ -123,9 +125,22 @@ export function Gate() {
               </button>
             ) : null}
           </form>
-          <a href={WINDOWS_PAGE} download="Mythical-Windows-1.0.zip" className="mt-8 inline-flex text-sm text-mist underline underline-offset-4">
-            下載 Windows 版
-          </a>
+          <div className="mt-8 flex flex-wrap items-center gap-4">
+            <a href={WINDOWS_PAGE} download="Mythical-Windows-1.0.zip" className="inline-flex text-sm text-mist underline underline-offset-4">
+              下載 Windows 版
+            </a>
+            <button
+              type="button"
+              className="text-sm text-ivory underline underline-offset-4"
+              onClick={() => {
+                setUpdateNote("正在下載更新…");
+                void desktopShellUpdate().then((result) => setUpdateNote(result.message));
+              }}
+            >
+              自動更新
+            </button>
+          </div>
+          {updateNote ? <p className="mt-2 text-sm text-mist">{updateNote}</p> : null}
         </div>
       </section>
     </main>

@@ -7,6 +7,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { play, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
+const { startUpdate } = require("./update.cjs");
 const { thumbs } = require("./thumb.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
@@ -84,6 +85,17 @@ ipcMain.handle("pianxia:home", (event, url) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (win) void win.loadURL(next);
   return { ok: true };
+});
+
+ipcMain.handle("pianxia:update", async (event, body) => {
+  const result = await startUpdate({
+    url: body?.url,
+    pageUrl: event.sender.getURL(),
+    appDir: __dirname,
+    exe: app.getPath("exe"),
+  });
+  if (result.ok) setTimeout(() => app.quit(), 500);
+  return result;
 });
 
 ipcMain.handle("pianxia:play", (_event, body) => play(body || {}));

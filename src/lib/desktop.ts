@@ -1,3 +1,5 @@
+import { withAppPrefix } from "@/lib/prefix";
+
 export type DesktopPlayBody = {
   urls: string[];
   titles: string[];
@@ -42,6 +44,7 @@ type DesktopBridge = {
   playLocalChunk?: (body: { id: string; bytes: Uint8Array | string }) => Promise<{ ok?: boolean; message?: string }>;
   playLocalFinish?: (body: { id: string } & Partial<DesktopPlayBody>) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
   setHome?: (url: string) => Promise<{ ok?: boolean; message?: string }>;
+  update?: (body: { url: string }) => Promise<{ ok?: boolean; message?: string }>;
   pickFolder?: () => Promise<{ ok?: boolean; path?: string; name?: string }>;
   download?: (body: { id: string; url: string; directory: string; name: string; threads?: number }) => Promise<{ ok?: boolean; message?: string }>;
   cancelDownload?: (id: string) => Promise<{ ok?: boolean }>;
@@ -56,6 +59,18 @@ export function desktopBridge(): DesktopBridge | null {
   if (typeof window === "undefined") return null;
   const bridge = (window as Window & { pianxia?: DesktopBridge }).pianxia;
   return bridge?.desktop ? bridge : null;
+}
+
+export async function desktopShellUpdate(): Promise<{ ok: boolean; message: string }> {
+  const update = desktopBridge()?.update;
+  if (!update) return { ok: false, message: "請先下載並安裝這一次新的 Windows 版。之後這個按鈕就會自動更新。" };
+  const url = new URL(withAppPrefix("/windows-shell.zip"), window.location.href).href;
+  try {
+    const result = await update({ url });
+    return { ok: Boolean(result?.ok), message: result?.message || (result?.ok ? "正在更新，完成後會自己打開。" : "沒有更新。") };
+  } catch {
+    return { ok: false, message: "沒有更新。" };
+  }
 }
 
 export function desktopPlay(body: DesktopPlayBody) {

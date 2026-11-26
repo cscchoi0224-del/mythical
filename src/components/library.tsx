@@ -10,7 +10,7 @@ import { formatBytes, formatDuration, isImage, isVideo, parseShare, quotaLabel }
 import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
-import { desktopBridge, desktopPlay } from "@/lib/desktop";
+import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { readCachedList, writeCachedList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf } from "@/lib/shelf";
@@ -4097,6 +4097,15 @@ function Settings({ quota }) {
 								href: WINDOWS_PAGE,
 								download: "Mythical-Windows-1.0.zip",
 								children: "下載 Windows 版"
+							}),
+							/* @__PURE__ */ jsx("button", {
+								type: "button",
+								className: "h-11 rounded-lg border border-line px-4 text-ivory",
+								onClick: () => {
+									setHomeNote("正在下載更新…");
+									void desktopShellUpdate().then((result) => setHomeNote(result.message));
+								},
+								children: "自動更新"
 							}),
 							/* @__PURE__ */ jsx("button", {
 								type: "button",

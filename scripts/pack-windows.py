@@ -3,6 +3,7 @@
 
 The Electron binary stays in the last GitHub release. Shell scripts in
 desktop/windows replace resources/app, then the zip can be uploaded again.
+Also writes public/windows-shell.zip for the in-app update button.
 """
 
 import argparse
@@ -18,11 +19,23 @@ ASSET = "Mythical-Windows-1.0.zip"
 REPO = "cscchoi0224-del/mythical"
 
 
+def shell_paths():
+    return [path for path in SHELL.rglob("*") if path.is_file() and not path.name.startswith(".")]
+
+
+def write_shell_zip():
+    dest = ROOT / "public" / "windows-shell.zip"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for path in shell_paths():
+            zout.write(path, path.relative_to(SHELL).as_posix())
+    print(f"shell {dest} ({dest.stat().st_size} bytes)")
+    return dest
+
+
 def shell_files():
     files = {}
-    for path in SHELL.rglob("*"):
-        if not path.is_file() or path.name.startswith("."):
-            continue
+    for path in shell_paths():
         files[PREFIX + path.relative_to(SHELL).as_posix()] = path.read_bytes()
     icon = ROOT / "public" / "mythical.png"
     if icon.is_file():
@@ -54,7 +67,11 @@ def main():
     parser.add_argument("--base", type=Path, help="existing Mythical Windows zip")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts" / ASSET)
     parser.add_argument("--upload", action="store_true")
+    parser.add_argument("--shell-only", action="store_true")
     args = parser.parse_args()
+    write_shell_zip()
+    if args.shell_only:
+        return
     base = args.base
     if base is None:
         base = Path("/tmp") / ASSET

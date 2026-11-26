@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   playLocalChunk: (body) => ipcRenderer.invoke("pianxia:play-local-chunk", body),
   playLocalFinish: (body) => ipcRenderer.invoke("pianxia:play-local-finish", body),
   setHome: (url) => ipcRenderer.invoke("pianxia:home", url),
+  update: (body) => ipcRenderer.invoke("pianxia:update", body),
   pickFolder: () => ipcRenderer.invoke("pianxia:pick-folder"),
   download: (body) => ipcRenderer.invoke("pianxia:download", body),
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),
