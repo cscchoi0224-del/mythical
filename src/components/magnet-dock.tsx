@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { pikpakOfflineList, pikpakOfflineSave } from "@/lib/pikpak/fns";
+import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
 import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
 import { useShelf } from "@/lib/shelf";
-import { formatBytes } from "@/lib/files";
+import { formatBytes, parseShare } from "@/lib/files";
+
+type Task = {
+  id: string;
+  name: string;
+  size: number;
+  phase: string;
+  progress: number;
+  message: string;
+  url?: string;
+  updatedTime?: string;
+};
 
 type Card = {
   id: number;
+  kind: "magnet" | "share";
   url: string;
   name: string;
   size: number;
@@ -14,14 +26,28 @@ type Card = {
   progress: number;
   message: string;
   taskId: string;
+  captchaUrl: string;
+  known: string[];
 };
 
 function phaseLabel(phase: string) {
+  if (phase === "ask") return "要保存嗎？";
   if (phase === "PHASE_TYPE_COMPLETE") return "完成";
   if (phase === "PHASE_TYPE_ERROR") return "失敗";
   if (phase === "PHASE_TYPE_PENDING") return "等待";
   if (phase === "PHASE_TYPE_RUNNING") return "保存中";
   return "處理中";
+}
+
+function hashOf(url: string) {
+  return url.match(/btih:([a-z0-9]+)/i)?.[1]?.toLowerCase() ?? "";
+}
+
+function matches(card: Card, task: Task) {
+  if (card.taskId && !card.taskId.startsWith("pending:") && task.id === card.taskId) return true;
+  const hash = hashOf(card.url);
+  if (!hash) return false;
+  return `${task.url ?? ""} ${task.name} ${task.message}`.toLowerCase().includes(hash);
 }
 
 export function MagnetDock() {
@@ -31,64 +57,154 @@ export function MagnetDock() {
   const seen = useRef(0);
   cardsRef.current = cards;
 
+  function patch(id: number, next: Partial<Card>) {
+    setCards((list) => list.map((card) => (card.id === id ? { ...card, ...next } : card)));
+  }
+
+  async function saveMagnet(id: number, url: string) {
+    const creds = useShelf.getState().creds;
+    if (!creds) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "請先在 Phoenix 登入 PikPak" });
+      return;
+    }
+    patch(id, { phase: "PHASE_TYPE_PENDING", progress: 8, message: "正在保存…", captchaUrl: "" });
+    const listed = (await pikpakOfflineList({ data: { creds } })) as { ok?: boolean; items?: Task[]; creds?: typeof creds };
+    if (listed.creds) useShelf.getState().setCreds(listed.creds);
+    const known = (listed.items ?? []).map((item) => item.id);
+    const result = (await pikpakOfflineSave({ data: { creds: useShelf.getState().creds ?? creds, url, parentId: magnetFolder() } })) as {
+      ok?: boolean;
+      code?: string;
+      message?: string;
+      captchaUrl?: string;
+      creds?: typeof creds;
+      tasks?: Task[];
+    };
+    if (result.creds) useShelf.getState().setCreds(result.creds);
+    if (result.code === "captcha") {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "請先完成驗證，再按重試。", captchaUrl: result.captchaUrl || "", known });
+      return;
+    }
+    const task = result.tasks?.[0];
+    patch(id, {
+      known,
+      taskId: task?.id || "",
+      name: task?.name && !task.name.startsWith("magnet:") ? task.name : url,
+      size: task?.size || 0,
+      phase: result.ok ? task?.phase || "PHASE_TYPE_PENDING" : "PHASE_TYPE_ERROR",
+      progress: result.ok ? Math.max(task?.progress || 0, 12) : 0,
+      message: result.ok ? "正在保存…" : result.message || "沒有保存。",
+      captchaUrl: "",
+    });
+    if (!result.ok) return;
+    const again = (await pikpakOfflineList({ data: { creds: useShelf.getState().creds ?? creds } })) as { ok?: boolean; items?: Task[]; creds?: typeof creds };
+    if (again.creds) useShelf.getState().setCreds(again.creds);
+    const fresh = (again.items ?? []).filter((item) => !known.includes(item.id));
+    const hash = hashOf(url);
+    const hit = fresh.find((item) => hash && `${item.url ?? ""} ${item.name}`.toLowerCase().includes(hash)) || (fresh.length === 1 ? fresh[0] : undefined);
+    if (!hit) return;
+    patch(id, {
+      taskId: hit.id,
+      name: hit.name || url,
+      size: hit.size,
+      phase: hit.phase || "PHASE_TYPE_PENDING",
+      progress: Math.max(12, hit.progress),
+      message: hit.message || "正在保存…",
+    });
+  }
+
+  async function saveShare(id: number, url: string) {
+    const parsed = parseShare(url);
+    const creds = useShelf.getState().creds;
+    if (!parsed) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "這不是 PikPak 分享連結。" });
+      return;
+    }
+    if (!creds) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "請先在 Phoenix 登入 PikPak" });
+      return;
+    }
+    patch(id, { phase: "PHASE_TYPE_RUNNING", progress: 25, message: "正在打開分享…", captchaUrl: "" });
+    const opened = (await pikpakShareOpen({ data: { creds, shareId: parsed.shareId, passCode: parsed.passCode } })) as {
+      ok?: boolean;
+      code?: string;
+      message?: string;
+      captchaUrl?: string;
+      creds?: typeof creds;
+      passCodeToken?: string;
+      files?: Array<{ id: string; name: string }>;
+    };
+    if (opened.creds) useShelf.getState().setCreds(opened.creds);
+    if (!opened.ok) {
+      patch(id, {
+        phase: "PHASE_TYPE_ERROR",
+        message: opened.code === "captcha" ? "請先完成驗證，再按重試。" : opened.message || "沒有打開分享。",
+        captchaUrl: opened.captchaUrl || "",
+      });
+      return;
+    }
+    const ids = (opened.files ?? []).map((file) => file.id).filter(Boolean).slice(0, 100);
+    const title = opened.files?.[0]?.name || "PikPak 分享";
+    if (!ids.length) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", name: title, message: "分享裡沒有可保存的檔案。" });
+      return;
+    }
+    patch(id, { name: ids.length > 1 ? `${title} 等 ${ids.length} 項` : title, progress: 60, message: "正在保存到雲端…" });
+    const saved = (await pikpakShareSave({
+      data: { creds: useShelf.getState().creds ?? creds, shareId: parsed.shareId, passCodeToken: opened.passCodeToken || "", fileIds: ids },
+    })) as { ok?: boolean; code?: string; message?: string; captchaUrl?: string; creds?: typeof creds };
+    if (saved.creds) useShelf.getState().setCreds(saved.creds);
+    patch(id, saved.ok
+      ? { phase: "PHASE_TYPE_COMPLETE", progress: 100, message: saved.message || "已保存到 PikPak", captchaUrl: "" }
+      : { phase: "PHASE_TYPE_ERROR", progress: 60, message: saved.code === "captcha" ? "請先完成驗證，再按重試。" : saved.message || "沒有保存。", captchaUrl: saved.captchaUrl || "" });
+  }
+
   useEffect(() => {
     if (!nonce || nonce === seen.current) return;
     seen.current = nonce;
-    const url = useMagnetQueue.getState().url.trim();
+    const item = useMagnetQueue.getState().item;
     useMagnetQueue.getState().clear();
-    if (!url) return;
+    if (!item?.url) return;
     const id = nonce;
-    setCards((list) => [{ id, url, name: url, size: 0, phase: "PHASE_TYPE_PENDING", progress: 0, message: "正在保存…", taskId: "" }, ...list].slice(0, 4));
-    const creds = useShelf.getState().creds;
-    if (!creds) {
-      setCards((list) => list.map((card) => (card.id === id ? { ...card, phase: "PHASE_TYPE_ERROR", message: "請先在 Phoenix 登入 PikPak" } : card)));
-      return;
-    }
-    void pikpakOfflineSave({ data: { creds, url, parentId: magnetFolder() } })
-      .then((result) => {
-        const saved = result as {
-          ok?: boolean;
-          message?: string;
-          creds?: typeof creds;
-          tasks?: Array<{ id?: string; name?: string; size?: number; phase?: string; progress?: number; message?: string }>;
-        };
-        if (saved.creds) useShelf.getState().setCreds(saved.creds);
-        const task = saved.tasks?.[0];
-        setCards((list) =>
-          list.map((card) =>
-            card.id === id
-              ? {
-                  ...card,
-                  taskId: task?.id || "",
-                  name: task?.name || card.name,
-                  size: task?.size || 0,
-                  phase: saved.ok ? task?.phase || "PHASE_TYPE_PENDING" : "PHASE_TYPE_ERROR",
-                  progress: task?.progress || 0,
-                  message: saved.ok ? task?.message || saved.message || "已送出" : saved.message || "沒有保存。",
-                }
-              : card,
-          ),
-        );
-      })
-      .catch(() => {
-        setCards((list) => list.map((card) => (card.id === id ? { ...card, phase: "PHASE_TYPE_ERROR", message: "沒有保存。" } : card)));
-      });
+    const card: Card = {
+      id,
+      kind: item.kind,
+      url: item.url,
+      name: item.url,
+      size: 0,
+      phase: item.kind === "share" ? "ask" : "PHASE_TYPE_PENDING",
+      progress: 0,
+      message: item.kind === "share" ? "要保存到 PikPak 嗎？" : "正在保存…",
+      taskId: "",
+      captchaUrl: "",
+      known: [],
+    };
+    setCards((list) => [card, ...list].slice(0, 4));
+    if (item.kind === "magnet") void saveMagnet(id, item.url).catch(() => patch(id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }));
   }, [nonce]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const pending = cardsRef.current.some((card) => card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR");
+      const pending = cardsRef.current.some((card) => card.kind === "magnet" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && card.phase !== "ask");
       const creds = useShelf.getState().creds;
       if (!pending || !creds) return;
       void pikpakOfflineList({ data: { creds } }).then((result) => {
-        const body = result as { ok?: boolean; creds?: typeof creds; items?: Array<{ id: string; name: string; size: number; phase: string; progress: number; message: string }> };
+        const body = result as { ok?: boolean; creds?: typeof creds; items?: Task[] };
         if (body.creds) useShelf.getState().setCreds(body.creds);
-        if (!body.ok || !body.items) return;
+        if (!body.ok || !body.items?.length) return;
         setCards((list) =>
           list.map((card) => {
-            const task = body.items?.find((item) => item.id === card.taskId) || body.items?.find((item) => card.taskId.startsWith("pending:") && item.name && card.url.includes(item.name.slice(0, 12)));
-            if (!task) return card;
-            return { ...card, taskId: task.id, name: task.name || card.name, size: task.size, phase: task.phase, progress: task.progress, message: task.message || phaseLabel(task.phase) };
+            if (card.kind !== "magnet" || card.phase === "PHASE_TYPE_COMPLETE" || card.phase === "PHASE_TYPE_ERROR") return card;
+            const found = body.items?.filter((item) => matches(card, item)).sort((a, b) => String(b.updatedTime).localeCompare(String(a.updatedTime)))[0];
+            if (!found) return card;
+            return {
+              ...card,
+              taskId: found.id,
+              name: found.name || card.name,
+              size: found.size,
+              phase: found.phase || card.phase,
+              progress: found.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(card.progress, found.progress),
+              message: found.message || phaseLabel(found.phase),
+            };
           }),
         );
       });
@@ -103,7 +219,7 @@ export function MagnetDock() {
         <section key={card.id} className="rounded-2xl border border-line bg-panel p-3 text-ink shadow-lg">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted">磁力</p>
+              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : "磁力"}</p>
               <p className="truncate text-sm font-medium">{card.name}</p>
             </div>
             <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-mist" aria-label="關閉" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
@@ -115,9 +231,40 @@ export function MagnetDock() {
             {card.size > 0 ? ` · ${formatBytes(card.size)}` : ""}
             {card.message && card.message !== phaseLabel(card.phase) ? ` · ${card.message}` : ""}
           </p>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-mist">
-            <div className="h-full rounded-full bg-brass" style={{ width: `${card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(4, card.progress)}%` }} />
-          </div>
+          {card.phase === "ask" ? (
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="h-9 flex-1 rounded-lg bg-brass text-sm font-semibold text-ink"
+                onClick={() => void saveShare(card.id, card.url).catch(() => patch(card.id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }))}
+              >
+                保存
+              </button>
+              <button type="button" className="h-9 flex-1 rounded-lg border border-line text-sm" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
+                先不要
+              </button>
+            </div>
+          ) : (
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-mist">
+              <div className="h-full rounded-full bg-brass" style={{ width: `${card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(4, card.progress)}%` }} />
+            </div>
+          )}
+          {card.phase === "PHASE_TYPE_ERROR" ? (
+            <div className="mt-2 flex gap-2">
+              {card.captchaUrl ? (
+                <a href={card.captchaUrl} target="_blank" rel="noreferrer" className="text-xs text-brass underline underline-offset-2">
+                  前往驗證
+                </a>
+              ) : null}
+              <button
+                type="button"
+                className="text-xs text-brass underline underline-offset-2"
+                onClick={() => void (card.kind === "share" ? saveShare(card.id, card.url) : saveMagnet(card.id, card.url)).catch(() => patch(card.id, { message: "沒有保存。" }))}
+              >
+                重試
+              </button>
+            </div>
+          ) : null}
         </section>
       ))}
     </div>

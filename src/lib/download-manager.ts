@@ -35,7 +35,6 @@ const targets = new Map<string, SaveTarget>();
 const controllers = new Map<string, AbortController>();
 const listeners = new Set<() => void>();
 let credsRef: Creds | null = null;
-let pumping = false;
 let emitAt = 0;
 
 export function listJobs() {
@@ -276,21 +275,24 @@ export function enqueueDownloads(files: { id: string; name: string; size: number
     else jobs.unshift(next);
   }
   emit(true);
-  void pump();
+  pump();
 }
 
-async function pump() {
-  if (pumping) return;
-  pumping = true;
-  try {
-    while (credsRef) {
-      const job = jobs.find((item) => item.status === "queued");
-      if (!job) break;
-      await runJob(job);
-    }
-  } finally {
-    pumping = false;
-    if (jobs.some((job) => job.status === "queued")) void pump();
+let active = 0;
+
+function pump() {
+  if (!credsRef) return;
+  while (active < 2) {
+    const job = jobs.find((item) => item.status === "queued");
+    if (!job) return;
+    job.status = "linking";
+    job.message = "準備下載";
+    active += 1;
+    emit(true);
+    void runJob(job).finally(() => {
+      active -= 1;
+      pump();
+    });
   }
 }
 

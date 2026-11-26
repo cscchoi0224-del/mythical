@@ -1,9 +1,12 @@
 import { create } from "zustand";
 
+type SaveItem = { kind: "magnet" | "share"; url: string };
+
 type MagnetQueue = {
-  url: string;
+  item: SaveItem | null;
   nonce: number;
   push: (url: string) => void;
+  pushShare: (url: string) => void;
   clear: () => void;
 };
 
@@ -18,8 +21,9 @@ export function magnetFolder() {
 }
 
 export const useMagnetQueue = create<MagnetQueue>((set) => ({
-  url: "",
+  item: null,
   nonce: 0,
-  push: (url) => set((state) => ({ url: url.trim(), nonce: state.nonce + 1 })),
-  clear: () => set({ url: "" }),
+  push: (url) => set((state) => ({ item: { kind: "magnet", url: url.trim() }, nonce: state.nonce + 1 })),
+  pushShare: (url) => set((state) => ({ item: { kind: "share", url: url.trim() }, nonce: state.nonce + 1 })),
+  clear: () => set({ item: null }),
 }));

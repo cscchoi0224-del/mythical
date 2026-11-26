@@ -1419,6 +1419,7 @@ function Conversation({
                           }
                           useMagnetQueue.getState().push(url);
                         }}
+                        onShare={(url) => useMagnetQueue.getState().pushShare(url)}
                       />
                     </span>
                   ) : null}
@@ -1983,15 +1984,15 @@ function PicturePage({
   );
 }
 
-function Hashtags({ text, onTag, onMagnet }: { text: string; onTag: (name: string) => void; onMagnet: (url: string) => void }) {
+function Hashtags({ text, onTag, onMagnet, onShare }: { text: string; onTag: (name: string) => void; onMagnet: (url: string) => void; onShare: (url: string) => void }) {
   const parts: ReactNode[] = [];
-  const re = /magnet:\?[^\s]+|#([\p{L}\p{N}_]{1,64})/gu;
+  const re = /magnet:\?[^\s]+|https?:\/\/(?:[\w.-]+\.)?mypikpak\.(?:com|net)\/s\/[^\s]+|#([\p{L}\p{N}_]{1,64})/gu;
   let last = 0;
   for (const match of text.matchAll(re)) {
     const index = match.index ?? 0;
     if (index > last) parts.push(text.slice(last, index));
-    if (match[0].startsWith("magnet:")) {
-      const url = match[0];
+    const raw = match[0].replace(/[),，。]+$/u, "");
+    if (raw.startsWith("magnet:")) {
       parts.push(
         <button
           key={`${index}-magnet`}
@@ -2000,10 +2001,25 @@ function Hashtags({ text, onTag, onMagnet }: { text: string; onTag: (name: strin
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            onMagnet(url);
+            onMagnet(raw);
           }}
         >
-          {url}
+          {raw}
+        </button>,
+      );
+    } else if (raw.includes("mypikpak.")) {
+      parts.push(
+        <button
+          key={`${index}-share`}
+          type="button"
+          className="magnet-link break-all text-left"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onShare(raw);
+          }}
+        >
+          {raw}
         </button>,
       );
     } else {

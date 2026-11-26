@@ -1039,6 +1039,7 @@ function mapTask(item) {
 	const id = str(row.id);
 	if (!id) return null;
 	const file = asRecord(row.reference_resource) || asRecord(row.file);
+	const params = asRecord(row.params);
 	return {
 		id,
 		fileId: str(row.file_id) || str(file?.id),
@@ -1047,6 +1048,7 @@ function mapTask(item) {
 		phase: str(row.phase),
 		progress: Math.max(0, Math.min(100, num(row.progress))),
 		message: str(row.message),
+		url: str(params?.url) || str(params?.file_url) || str(row.url),
 		createdTime: str(row.created_time),
 		updatedTime: str(row.updated_time) || str(row.modified_time)
 	};
