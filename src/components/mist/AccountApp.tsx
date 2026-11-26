@@ -33,6 +33,7 @@ import { createChatTag, readChatTags, removeChatTag, tagNames, toggleChatTag, ty
 import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
 import { useMagnetQueue } from "@/lib/magnet-queue";
+import { sideClickBlocked } from "@/lib/side-buttons";
 import {
   forwardMessage,
   humanize,
@@ -94,36 +95,7 @@ function bodyOf(msg: LiveMsg) {
   return msg.text || msg.media || "訊息";
 }
 
-let sideGuardOn = false;
-let sideClickLock = false;
-
-function installSideClickGuard() {
-  if (sideGuardOn || typeof window === "undefined") return;
-  sideGuardOn = true;
-  let timer = 0;
-  const side = (event: MouseEvent) => event.button === 3 || event.button === 4 || event.button > 4;
-  const arm = (event: MouseEvent) => {
-    if (!side(event)) return;
-    sideClickLock = true;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      sideClickLock = false;
-    }, 700);
-  };
-  const eat = (event: MouseEvent) => {
-    if (!sideClickLock && !side(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-  };
-  window.addEventListener("pointerdown", arm, true);
-  window.addEventListener("mousedown", arm, true);
-  window.addEventListener("click", eat, true);
-  window.addEventListener("auxclick", eat, true);
-}
-
 export function AccountApp() {
-  installSideClickGuard();
   const theme = useMist((s) => s.theme);
   const setTheme = useMist((s) => s.setTheme);
   const compact = useMist((s) => s.compact);
@@ -1827,14 +1799,14 @@ function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; 
           className="block w-full"
           aria-label="放大相片"
           onPointerDown={(event) => {
-            event.currentTarget.dataset.left = event.button === 0 && !sideClickLock ? "1" : "";
+            event.currentTarget.dataset.left = event.button === 0 && !sideClickBlocked() ? "1" : "";
             if (event.button !== 0) {
               event.preventDefault();
               event.stopPropagation();
             }
           }}
           onPointerUp={(event) => {
-            const left = event.currentTarget.dataset.left === "1" && event.button === 0 && !sideClickLock;
+            const left = event.currentTarget.dataset.left === "1" && event.button === 0 && !sideClickBlocked();
             event.currentTarget.dataset.left = "";
             if (!left) return;
             event.preventDefault();

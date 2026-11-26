@@ -1,0 +1,457 @@
+local mp = require("mp")
+local options = require("mp.options")
+
+local o = { theme = "dark", fullscreen = "" }
+options.read_options(o, "phoenix-osc")
+mp.register_script_message("phoenix-theme", function(theme)
+  o.theme = theme == "light" and "light" or "dark"
+  if visible then render() end
+end)
+
+local osd = mp.create_osd_overlay("ass-events")
+local zones = {}
+local bar = { x = 0, w = 1 }
+local visible = false
+local dragging = false
+local ui = { panel = nil, list = nil, close = nil, full = nil }
+local closing = false
+local open_fs = nil
+if o.fullscreen == "yes" then open_fs = true
+elseif o.fullscreen == "no" then open_fs = false
+end
+
+local function later(cmd, done)
+  if mp.command_native_async then
+    mp.command_native_async(cmd, done or function() end)
+    return
+  end
+  mp.commandv(unpack(cmd))
+  if done then done() end
+end
+
+local last_toggle = 0
+local function toggle_pause()
+  local now = mp.get_time()
+  if now - last_toggle < 0.18 then return end
+  last_toggle = now
+  local paused = mp.get_property_bool("pause")
+  later({ "set", "pause", paused and "no" or "yes" })
+end
+
+local function close_player()
+  if closing then return end
+  closing = true
+  visible = false
+  osd:remove()
+  later({ "set", "ontop", "no" })
+  later({ "set", "pause", "yes" })
+  later({ "set", "window-minimized", "yes" })
+  later({ "set", "fullscreen", "no" }, function()
+    later({ "vf", "clr", "" })
+    later({ "stop" }, function() closing = false end)
+  end)
+  mp.add_timeout(0.6, function() closing = false end)
+end
+
+local function present()
+  if closing then return end
+  later({ "set", "window-minimized", "no" })
+  later({ "set", "ontop", "yes" })
+  if open_fs ~= nil then later({ "set", "fullscreen", open_fs and "yes" or "no" }) end
+end
+
+mp.register_script_message("phoenix-open", function(fs)
+  open_fs = fs == "yes"
+  present()
+end)
+
+local function colors()
+  if o.theme == "light" then
+    return { panel = "EAF1F4", text = "1A1612", dim = "6E675C", brass = "8A5A28", track = "D5CFC4", ink = "1A1612" }
+  end
+  return { panel = "110E0B", text = "F3EEE6", dim = "A3988C", brass = "5AA1D4", track = "3A342C", ink = "110E0B" }
+end
+
+local function esc(text)
+  return tostring(text or ""):gsub("\\", ""):gsub("{", "｛"):gsub("}", "｝"):gsub("\n", " ")
+end
+
+local function fmt(seconds)
+  if not seconds or seconds < 0 then return "00:00:00" end
+  local whole = math.floor(seconds + 0.5)
+  return string.format("%02d:%02d:%02d", math.floor(whole / 3600), math.floor(whole / 60) % 60, whole % 60)
+end
+
+local function clip(text, max)
+  text = esc(text)
+  local count, index, last = 0, 1, 0
+  while index <= #text do
+    local byte = text:byte(index)
+    local size = byte >= 240 and 4 or byte >= 224 and 3 or byte >= 192 and 2 or 1
+    count = count + 1
+    if count > max then return text:sub(1, last) .. "…" end
+    last = index + size - 1
+    index = index + size
+  end
+  return text
+end
+
+local function arc(cx, cy, r, a0, a1, n, first)
+  local out = {}
+  for i = 0, n do
+    local a = a0 + (a1 - a0) * (i / n)
+    local cmd = (first and i == 0) and "m" or "l"
+    out[#out + 1] = string.format("%s %.1f %.1f", cmd, cx + math.cos(a) * r, cy + math.sin(a) * r)
+  end
+  return table.concat(out, " ")
+end
+
+local function round_rect(w, h, r)
+  r = math.min(r, w / 2, h / 2)
+  return table.concat({
+    arc(r, r, r, math.pi, math.pi * 1.5, 6, true),
+    arc(w - r, r, r, math.pi * 1.5, math.pi * 2, 6, false),
+    arc(w - r, h - r, r, 0, math.pi * 0.5, 6, false),
+    arc(r, h - r, r, math.pi * 0.5, math.pi, 6, false),
+  }, " ")
+end
+
+local function circle_box(size)
+  local r = size / 2
+  return arc(r, r, r - 0.6, 0, math.pi * 2, 28, true)
+end
+
+local function capsule(x0, y0, x1, y1, r)
+  local dx, dy = x1 - x0, y1 - y0
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < 0.01 then return "" end
+  dx, dy = dx / len, dy / len
+  local px, py = -dy * r, dx * r
+  local a = math.atan2(py, px)
+  return table.concat({
+    arc(x1, y1, r, a, a - math.pi, 10, true),
+    arc(x0, y0, r, a - math.pi, a - math.pi * 2, 10, false),
+  }, " ")
+end
+
+local function pointer()
+  return mp.get_mouse_pos()
+end
+
+local function draw(path, x, y, color, alpha)
+  return string.format("{\\an7\\pos(%.1f,%.1f)\\bord0\\shad0\\fnSans\\fs20\\1c&H%s&\\1a&H%s&\\p1}%s{\\p0}", x, y, color, alpha or "00", path)
+end
+
+local function label(text, x, y, size, color, align)
+  return string.format("{\\an%d\\pos(%.1f,%.1f)\\bord0\\shad0\\fnMicrosoft YaHei\\fs%d\\1c&H%s&\\1a&H00&}%s", align or 7, x, y, size, color, text)
+end
+
+local function title_of(item, index)
+  local title = item.title
+  if title and title ~= "" then return title end
+  local name = item.filename or ""
+  name = name:gsub("\\", "/"):match("([^/]+)$") or name
+  name = name:gsub("%%(%x%x)", function(hex)
+    local byte = tonumber(hex, 16)
+    return byte and string.char(byte) or ""
+  end)
+  if name == "" then return "影片 " .. tostring(index + 1) end
+  return name
+end
+
+local function hit(x, y)
+  if not x or not y then return nil end
+  for i = #zones, 1, -1 do
+    local zone = zones[i]
+    if x >= zone.x and x <= zone.x + zone.w and y >= zone.y and y <= zone.y + zone.h then
+      return zone
+    end
+  end
+end
+
+local function render()
+  if not visible then
+    osd:remove()
+    return
+  end
+  local w, h = mp.get_osd_size()
+  if not w or w < 80 or not h or h < 80 then return end
+  local c = colors()
+  local duration = mp.get_property_number("duration", 0) or 0
+  local position = mp.get_property_number("time-pos", 0) or 0
+  local paused = mp.get_property_bool("pause")
+  local full = mp.get_property_bool("fullscreen")
+  local list = mp.get_property_native("playlist") or {}
+  local current = mp.get_property_number("playlist-pos", 0) or 0
+  local row_h = 34
+  local max_rows = math.max(4, math.min(12, math.floor((h - 200) / row_h)))
+  local rows = {}
+  if #list > 0 then
+    local from = math.max(0, current - math.floor(max_rows / 2))
+    local to = math.min(#list - 1, from + max_rows - 1)
+    from = math.max(0, to - max_rows + 1)
+    for i = from, to do
+      rows[#rows + 1] = { index = i, text = title_of(list[i + 1] or {}, i), on = i == current }
+    end
+  end
+  if #rows == 0 then rows[1] = { index = -1, text = mp.get_property("media-title") or "影片", on = true } end
+
+  local margin = 28
+  local panel_h = 86
+  local panel_w = math.max(320, w - margin * 2)
+  local panel_x = (w - panel_w) / 2
+  local panel_y = h - panel_h - 22
+  local list_w = math.min(460, math.max(280, math.floor(w * 0.3)))
+  local list_h = 52 + #rows * row_h
+  local list_x = w - list_w - 22
+  local list_y = panel_y - 12 - list_h
+  if list_y < 16 then list_y = 16 end
+  ui.panel = { x = panel_x, y = panel_y, w = panel_w, h = panel_h }
+  ui.list = { x = list_x, y = list_y, w = list_w, h = list_h }
+  zones = {}
+
+  local parts = {
+    draw(round_rect(list_w, list_h, 22), list_x, list_y, c.panel, "28"),
+    draw(round_rect(panel_w, panel_h, 22), panel_x, panel_y, c.panel, "28"),
+    label("播放清單", list_x + 22, list_y + 16, 20, c.dim, 7),
+  }
+  local max_chars = math.max(12, math.floor((list_w - 56) / 16))
+  for i, row in ipairs(rows) do
+    local y = list_y + 44 + (i - 1) * row_h
+    parts[#parts + 1] = label((row.on and "▸ " or "    ") .. clip(row.text, max_chars), list_x + 18, y, 22, row.on and c.brass or c.text, 7)
+    if row.index >= 0 then
+      zones[#zones + 1] = {
+        x = list_x + 8, y = y - 2, w = list_w - 16, h = row_h,
+        fn = function() mp.set_property_number("playlist-pos", row.index) end,
+      }
+    end
+  end
+
+  local controls_y = panel_y + 25
+  local btn = 36
+  local function button(x, icon, fn)
+    parts[#parts + 1] = draw(circle_box(btn), x, controls_y, c.brass, "00")
+    parts[#parts + 1] = draw(icon, x, controls_y, c.ink, "00")
+    zones[#zones + 1] = { x = x - 14, y = controls_y - 14, w = btn + 28, h = btn + 28, fn = fn }
+  end
+  local x0 = panel_x + 18
+  button(x0, "m 23 10 l 11 18 l 23 26", function() later({ "playlist-prev" }) end)
+  if paused then
+    button(x0 + 46, "m 13 10 l 25 18 l 13 26", toggle_pause)
+  else
+    button(x0 + 46, "m 12 10 l 16 10 l 16 26 l 12 26 m 20 10 l 24 10 l 24 26 l 20 26", toggle_pause)
+  end
+  button(x0 + 92, "m 13 10 l 25 18 l 13 26", function() later({ "playlist-next" }) end)
+  local size = 72
+  local gap = 14
+  local edge = 28
+  local close_x = w - edge - size
+  local full_x = full and (close_x - gap - size) or close_x
+  local top_y = edge
+  local function corner_marks(outward)
+    local stroke = 3.6
+    local outer = outward and 30 or 18
+    local inner = outward and 16 or 34
+    local marks = {}
+    local function corner(cx, cy, hx, hy)
+      marks[#marks + 1] = capsule(cx, cy, hx, cy, stroke)
+      marks[#marks + 1] = capsule(cx, cy, cx, hy, stroke)
+    end
+    corner(inner, inner, outer, inner)
+    corner(size - inner, inner, size - outer, inner)
+    corner(inner, size - inner, outer, size - inner)
+    corner(size - inner, size - inner, size - outer, size - inner)
+    return marks
+  end
+  local function chrome_button(x, paths, fn)
+    parts[#parts + 1] = draw(circle_box(size), x, top_y, c.panel, "5C")
+    for _, path in ipairs(paths) do
+      parts[#parts + 1] = draw(path, x, top_y, c.text, "00")
+    end
+    zones[#zones + 1] = { x = x - 10, y = top_y - 10, w = size + 20, h = size + 20, fn = fn }
+  end
+  chrome_button(full_x, corner_marks(not full), function() mp.command("cycle fullscreen") end)
+  ui.full = { x = full_x, y = top_y, w = size, h = size }
+  if full then
+    local mid = size / 2
+    local arm = 15
+    local stroke = 3.6
+    chrome_button(close_x, {
+      capsule(mid - arm, mid - arm, mid + arm, mid + arm, stroke),
+      capsule(mid + arm, mid - arm, mid - arm, mid + arm, stroke),
+    }, close_player)
+    ui.close = { x = close_x, y = top_y, w = size, h = size }
+  else
+    ui.close = nil
+  end
+
+  local time_x = x0 + 146
+  parts[#parts + 1] = label(fmt(position), time_x, controls_y + 6, 22, c.text, 7)
+  local remain = duration > 0 and math.max(0, duration - position) or 0
+  parts[#parts + 1] = label(fmt(remain), panel_x + panel_w - 22, controls_y + 6, 22, c.dim, 9)
+
+  local bar_x = time_x + 128
+  local bar_w = math.max(40, panel_w - (bar_x - panel_x) - 132)
+  local bar_y = controls_y + (btn - 4) / 2
+  local ratio = duration > 0 and math.min(1, math.max(0, position / duration)) or 0
+  bar.x, bar.w = bar_x, bar_w
+  parts[#parts + 1] = draw(round_rect(bar_w, 4, 2), bar_x, bar_y, c.track, "00")
+  local played = math.max(4, bar_w * ratio)
+  parts[#parts + 1] = draw(round_rect(played, 4, 2), bar_x, bar_y, c.brass, "00")
+  local tip = bar_x + bar_w * ratio
+  parts[#parts + 1] = draw("m 4 0 l 8 0 l 8 3 l 12 3 l 6 9 l 0 3 l 4 3", tip - 6, bar_y - 8, c.brass, "00")
+  zones[#zones + 1] = { x = bar_x, y = bar_y - 12, w = bar_w, h = 28, kind = "seek" }
+
+  osd.res_x = w
+  osd.res_y = h
+  osd.data = table.concat(parts, "\n")
+  osd:update()
+end
+
+local function cursor_over_chrome()
+  local x, y = pointer()
+  local w, h = mp.get_osd_size()
+  if not x or not w or w < 80 or not h or h < 80 then return false end
+  if y >= h - 36 or x >= w - 28 then return true end
+  if y <= 130 and x >= w - 230 then return true end
+  local function over(box)
+    return box and x >= box.x - 6 and x <= box.x + box.w + 6 and y >= box.y - 6 and y <= box.y + box.h + 6
+  end
+  return over(ui.panel) or over(ui.list) or over(ui.close) or over(ui.full)
+end
+
+local drawn = 0
+local function render_soon()
+  local now = mp.get_time()
+  if now - drawn < 0.08 then return end
+  drawn = now
+  render()
+end
+
+local function sync()
+  if dragging then
+    visible = true
+    render_soon()
+    return
+  end
+  local show = cursor_over_chrome()
+  if not show then
+    if visible then
+      visible = false
+      osd:remove()
+    end
+    return
+  end
+  local was = visible
+  visible = true
+  if not was then render() else render_soon() end
+end
+
+local function seek_at(x)
+  local duration = mp.get_property_number("duration", 0) or 0
+  if duration <= 0 or bar.w <= 0 then return end
+  local ratio = math.min(1, math.max(0, (x - bar.x) / bar.w))
+  mp.commandv("seek", tostring(ratio * duration), "absolute", "exact")
+end
+
+local acted = 0
+local function act(fn)
+  local now = mp.get_time()
+  if now - acted < 0.18 then return end
+  acted = now
+  fn()
+end
+
+mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
+  local kind = event and event.event or "down"
+  if kind == "repeat" then return end
+  local showed = not visible or #zones == 0
+  if showed then
+    visible = true
+    render()
+  end
+  local x, y = pointer()
+  local zone = hit(x, y)
+  if kind == "down" then
+    if zone and zone.kind == "seek" then
+      dragging = true
+      seek_at(x)
+      visible = true
+      render()
+    elseif showed and not (zone and zone.fn) then
+      visible = false
+      osd:remove()
+    end
+    return
+  end
+  if kind ~= "up" and kind ~= "press" then return end
+  local was = dragging
+  dragging = false
+  if was then sync() return end
+  zone = hit(x, y)
+  if zone and zone.fn then
+    act(zone.fn)
+    render()
+    return
+  end
+  if showed then
+    visible = false
+    osd:remove()
+  end
+  if not cursor_over_chrome() then act(toggle_pause) end
+end, { complex = true })
+
+mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
+  if dragging then
+    local x = pointer()
+    if x then seek_at(x) end
+  end
+  sync()
+end)
+
+mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
+  dragging = false
+  visible = false
+  osd:remove()
+end)
+
+mp.observe_property("time-pos", "number", function()
+  if visible then render_soon() end
+end)
+mp.observe_property("pause", "bool", function()
+  if visible then render() end
+end)
+mp.observe_property("fullscreen", "bool", function()
+  if visible then render() end
+end)
+mp.observe_property("playlist", "native", function()
+  if visible then render_soon() end
+end)
+mp.add_forced_key_binding("CLOSE_WIN", "phoenix-close-win", close_player)
+mp.add_forced_key_binding("q", "phoenix-stop", close_player)
+mp.add_forced_key_binding("Q", "phoenix-stop-shift", close_player)
+
+local function jump_playlist(delta)
+  local list = mp.get_property_native("playlist") or {}
+  local current = mp.get_property_number("playlist-pos", 0) or 0
+  local target = current + delta
+  if #list == 0 or target < 0 or target >= #list then
+    mp.osd_message(delta < 0 and "已經是第一部" or "已經是最後一部", 1)
+    return
+  end
+  later({ delta < 0 and "playlist-prev" or "playlist-next" })
+  local name = title_of(list[target + 1] or {}, target)
+  mp.osd_message((delta < 0 and "上一部" or "下一部") .. "  " .. name, 1.6)
+end
+
+mp.add_forced_key_binding("Ctrl+LEFT", "phoenix-playlist-prev", function() jump_playlist(-1) end)
+mp.add_forced_key_binding("Ctrl+RIGHT", "phoenix-playlist-next", function() jump_playlist(1) end)
+
+mp.register_event("start-file", present)
+mp.register_event("file-loaded", function()
+  present()
+  mp.add_timeout(0.35, present)
+  mp.add_timeout(1.0, present)
+  sync()
+end)
+mp.register_event("seek", sync)

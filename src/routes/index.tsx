@@ -6,11 +6,13 @@ import { ShelfApp } from "@/components/shelf-app";
 import { useMist } from "@/lib/mist/store";
 import { withAppPrefix } from "@/lib/prefix";
 import { useRealm } from "@/lib/realm";
+import { installSideRouter } from "@/lib/side-buttons";
 import { useShelf } from "@/lib/shelf";
 
 export const Route = createFileRoute("/")({ component: MythicalApp });
 
 function MythicalApp() {
+  installSideRouter();
   const realm = useRealm((s) => s.realm);
   const theme = useShelf((s) => s.theme);
 

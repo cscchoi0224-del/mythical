@@ -17,6 +17,7 @@ import { picturePayload, useShelf } from "@/lib/shelf";
 import { gcidOf } from "@/lib/gcid";
 import { putOss } from "@/lib/oss-upload";
 import { createTag, createType, filmHasTag, filmsAsFiles, labelFor, namesFor, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 
@@ -800,28 +801,14 @@ function Library() {
 				actionRef.current.paste();
 			}
 		}
-		function swallowSide(event) {
-			if (event.button === 3 || event.button === 4) {
-				event.preventDefault();
-				event.stopPropagation();
-			}
-		}
-		function onSide(event) {
-			if (event.button !== 3 && event.button !== 4) return;
-			event.preventDefault();
-			event.stopPropagation();
-			if (event.button === 3) actionRef.current.back();
-			else actionRef.current.forward();
-		}
+		setPhoenixSides({
+			back: () => actionRef.current.back(),
+			forward: () => actionRef.current.forward(),
+		});
 		window.addEventListener("keydown", onKey);
-		window.addEventListener("mousedown", swallowSide, true);
-		window.addEventListener("mouseup", onSide, true);
-		window.addEventListener("auxclick", swallowSide, true);
 		return () => {
+			setPhoenixSides(null);
 			window.removeEventListener("keydown", onKey);
-			window.removeEventListener("mousedown", swallowSide, true);
-			window.removeEventListener("mouseup", onSide, true);
-			window.removeEventListener("auxclick", swallowSide, true);
 		};
 	}, []);
 	const prefetchFolder = useCallback((folderId) => {
