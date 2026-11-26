@@ -22,6 +22,17 @@ export function visibleRealm(): "phoenix" | "chimera" {
   return document.querySelector(".realm-chimera.is-on") ? "chimera" : "phoenix";
 }
 
+let acted = 0;
+
+function goSide(button: number) {
+  const now = Date.now();
+  if (now - acted < 350) return;
+  acted = now;
+  if (visibleRealm() !== "phoenix" || !phoenix) return;
+  if (button === 3) phoenix.back();
+  else if (button === 4) phoenix.forward();
+}
+
 export function installSideRouter() {
   if (installed || typeof window === "undefined") return;
   installed = true;
@@ -38,18 +49,18 @@ export function installSideRouter() {
     if (event.button !== 3 && event.button !== 4) return;
     event.preventDefault();
     event.stopPropagation();
-    if (visibleRealm() !== "phoenix" || !phoenix) return;
-    if (event.button === 3) phoenix.back();
-    else phoenix.forward();
+    goSide(event.button);
   };
   const eat = (event: MouseEvent) => {
     if (!locked && !isSide(event)) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
+    if (event.type === "auxclick") goSide(event.button);
   };
   window.addEventListener("pointerdown", down, true);
   window.addEventListener("mousedown", down, true);
+  window.addEventListener("pointerup", up, true);
   window.addEventListener("mouseup", up, true);
   window.addEventListener("click", eat, true);
   window.addEventListener("auxclick", eat, true);
