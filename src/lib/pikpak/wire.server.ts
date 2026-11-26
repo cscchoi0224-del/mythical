@@ -1005,11 +1005,47 @@ function restoredFiles(body) {
 	push(root.file);
 	return rows.filter((item) => item.id);
 }
+async function peekFolder(creds, parentId) {
+	const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", {
+		thumbnail_size: "SIZE_SMALL",
+		limit: "100",
+		parent_id: parentId || "",
+		with_audit: "true",
+		order: "modified_time desc",
+		filters: JSON.stringify({ phase: { eq: "PHASE_TYPE_COMPLETE" }, trashed: { eq: false } })
+	});
+	if (!result || typeof result !== "object" || "ok" in result) return { creds, rows: [] };
+	const rows = (Array.isArray(result.body.files) ? result.body.files : []).map((item) => {
+		const row = asRecord(item);
+		return { id: str(row?.id), name: str(row?.name), kind: str(row?.kind) };
+	}).filter((item) => item.id);
+	return { creds: result.creds || creds, rows };
+}
+function isDumpFolder(name) {
+	return /^(my pack|我的轉存|我的转存|轉存|转存|离线下载|離線下載)$/i.test(name.trim());
+}
 async function saveShare(input) {
 	const fileIds = input.fileIds.slice(0, 100);
 	if (!fileIds.length) return fail("api", "沒有可以儲存的檔案。");
 	const parentId = String(input.parentId || "");
-	const result = await drivePost(input.creds, "/drive/v1/share/restore", "POST:/drive/v1/share/restore", {
+	const shareIds = new Set(fileIds);
+	let creds = input.creds;
+	let rootBefore = new Set();
+	let dumpId = "";
+	let dumpBefore = new Set();
+	if (parentId) {
+		const root = await peekFolder(creds, "");
+		creds = root.creds;
+		rootBefore = new Set(root.rows.map((item) => item.id));
+		const dump = root.rows.find((item) => item.kind === "drive#folder" && item.id !== parentId && isDumpFolder(item.name));
+		if (dump) {
+			dumpId = dump.id;
+			const inner = await peekFolder(creds, dump.id);
+			creds = inner.creds;
+			dumpBefore = new Set(inner.rows.map((item) => item.id));
+		}
+	}
+	const result = await drivePost(creds, "/drive/v1/share/restore", "POST:/drive/v1/share/restore", {
 		share_id: input.shareId,
 		pass_code_token: input.passCodeToken,
 		file_ids: fileIds,
@@ -1018,12 +1054,28 @@ async function saveShare(input) {
 		to: { parent_id: parentId }
 	}, "沒有存進雲端。");
 	if (!result.ok || !parentId) return result;
-	const rows = restoredFiles(result.body);
-	const misplaced = rows.filter((item) => item.parentId !== parentId).map((item) => item.id);
-	if (!misplaced.length) return result;
-	const moved = await moveFiles({ creds: result.creds, fileIds: [...new Set(misplaced)], parentId });
-	if (!moved.ok) return { ...result, message: moved.message || "已保存，但沒有放進預設資料夾。" };
-	return { ...result, creds: moved.creds || result.creds };
+	creds = result.creds || creds;
+	let arrived = [];
+	for (let attempt = 0; attempt < 4; attempt += 1) {
+		const root = await peekFolder(creds, "");
+		creds = root.creds;
+		const freshRoot = root.rows.map((item) => item.id).filter((id) => !rootBefore.has(id) && !shareIds.has(id) && id !== parentId);
+		let freshDump = [];
+		if (dumpId) {
+			const inner = await peekFolder(creds, dumpId);
+			creds = inner.creds;
+			freshDump = inner.rows.map((item) => item.id).filter((id) => !dumpBefore.has(id) && !shareIds.has(id));
+		}
+		arrived = [...freshRoot, ...freshDump];
+		if (arrived.length) break;
+		await new Promise((resolve) => setTimeout(resolve, 700));
+	}
+	const fromBody = restoredFiles(result.body).filter((item) => item.id && !shareIds.has(item.id) && item.id !== parentId && item.parentId !== parentId).map((item) => item.id);
+	const ids = [...new Set([...fromBody, ...arrived])].slice(0, 100);
+	if (!ids.length) return { ...result, creds, message: "已保存到預設資料夾" };
+	const moved = await moveFiles({ creds, fileIds: ids, parentId });
+	if (!moved.ok) return moved;
+	return { ...result, creds: moved.creds || creds, message: "已保存到預設資料夾" };
 }
 function blankFile(id) {
 	return {
