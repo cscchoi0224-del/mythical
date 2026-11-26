@@ -1,12 +1,15 @@
 import { create } from "zustand";
 
-type SaveItem = { kind: "magnet" | "share"; url: string };
+type SaveItem =
+  | { kind: "magnet" | "share"; url: string }
+  | { kind: "torrent"; url: ""; key: string; id: number; name: string };
 
 type MagnetQueue = {
   item: SaveItem | null;
   nonce: number;
   push: (url: string) => void;
   pushShare: (url: string) => void;
+  pushTorrent: (key: string, id: number, name: string) => void;
   clear: () => void;
 };
 
@@ -25,5 +28,6 @@ export const useMagnetQueue = create<MagnetQueue>((set) => ({
   nonce: 0,
   push: (url) => set((state) => ({ item: { kind: "magnet", url: url.trim() }, nonce: state.nonce + 1 })),
   pushShare: (url) => set((state) => ({ item: { kind: "share", url: url.trim() }, nonce: state.nonce + 1 })),
+  pushTorrent: (key, id, name) => set((state) => ({ item: { kind: "torrent", url: "", key, id, name }, nonce: state.nonce + 1 })),
   clear: () => set({ item: null }),
 }));

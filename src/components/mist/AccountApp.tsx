@@ -1423,7 +1423,23 @@ function Conversation({
                       />
                     </span>
                   ) : null}
-                  {album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
+                  {album.length === 1 && !msg.visual && (msg.media === "Torrent" || /\.torrent$/i.test(msg.fileName || "")) ? (
+                    <button
+                      type="button"
+                      className="magnet-link mt-1 block max-w-full truncate text-left text-sm"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (!useShelf.getState().creds) {
+                          onToast("請先在 Phoenix 登入 PikPak");
+                          return;
+                        }
+                        useMagnetQueue.getState().pushTorrent(row.key, msg.id, msg.fileName || "file.torrent");
+                      }}
+                    >
+                      {msg.fileName || "Torrent"}
+                    </button>
+                  ) : album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
                   <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", (album.length > 1 || msg.visual) && "px-2.5 pb-1")}>
                     {stamp.date ? clock(stamp.date) : ""}
                   </span>
@@ -1986,7 +2002,7 @@ function PicturePage({
 
 function Hashtags({ text, onTag, onMagnet, onShare }: { text: string; onTag: (name: string) => void; onMagnet: (url: string) => void; onShare: (url: string) => void }) {
   const parts: ReactNode[] = [];
-  const re = /magnet:\?[^\s]+|https?:\/\/(?:[\w.-]+\.)?mypikpak\.(?:com|net)\/s\/[^\s]+|#([\p{L}\p{N}_]{1,64})/gu;
+  const re = /magnet:\?[^\s]+|https?:\/\/(?:[\w.-]+\.)?mypikpak\.(?:com|net)\/s\/[^\s]+|https?:\/\/\S+?\.torrent\b|#([\p{L}\p{N}_]{1,64})/gu;
   let last = 0;
   for (const match of text.matchAll(re)) {
     const index = match.index ?? 0;
@@ -2017,6 +2033,21 @@ function Hashtags({ text, onTag, onMagnet, onShare }: { text: string; onTag: (na
             event.preventDefault();
             event.stopPropagation();
             onShare(raw);
+          }}
+        >
+          {raw}
+        </button>,
+      );
+    } else if (/\.torrent$/i.test(raw)) {
+      parts.push(
+        <button
+          key={`${index}-torrent`}
+          type="button"
+          className="magnet-link break-all text-left"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onMagnet(raw);
           }}
         >
           {raw}

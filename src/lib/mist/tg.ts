@@ -31,6 +31,7 @@ export type LiveMsg = {
   date: number;
   replyId?: number;
   group: string;
+  fileName: string;
 };
 
 type Ask = {
@@ -174,7 +175,11 @@ function classify(m: AnyMsg) {
     };
   }
   if (cls.includes("Photo") || mime.startsWith("image/")) return { label: "相片", visual: "photo" as const };
-  if (cls.includes("Document")) return { label: "檔案", visual: "" as const };
+  if (cls.includes("Document")) {
+    const named = attrs.find((a) => a.className === "DocumentAttributeFilename")?.fileName || "";
+    const torrent = /\.torrent$/i.test(named) || mime === "application/x-bittorrent";
+    return { label: torrent ? "Torrent" : "檔案", visual: "" as const };
+  }
   if (cls.includes("Geo") || cls.includes("Venue")) return { label: "位置", visual: "" as const };
   if (m.action) return { label: "服務訊息", visual: "" as const };
   if (m.media) return { label: "附件", visual: "" as const };
@@ -207,7 +212,13 @@ export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
     date: ms(m.date),
     replyId: m.replyTo?.replyToMsgId,
     group: m.groupedId && String(m.groupedId) !== "0" ? String(m.groupedId) : "",
+    fileName: fileNameOf(m),
   };
+}
+
+function fileNameOf(m: AnyMsg) {
+  const attrs = m.media?.document?.attributes ?? [];
+  return String(attrs.find((item) => item.className === "DocumentAttributeFilename")?.fileName || "");
 }
 
 function stash(key: string, m: AnyMsg) {

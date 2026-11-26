@@ -179,6 +179,20 @@ export const pikpakShareSave = createServerFn({ method: "POST" })
     return saveShare(data);
   });
 
+const torrentSchema = z.object({
+  creds: credsSchema,
+  parentId: z.string().max(128),
+  name: z.string().min(1).max(255),
+  content: z.string().min(1).max(12_000_000),
+});
+
+export const pikpakTorrentSave = createServerFn({ method: "POST" })
+  .validator((input: unknown) => torrentSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { saveTorrent } = await import("./wire.server");
+    return saveTorrent(data);
+  });
+
 export const pikpakRename = createServerFn({ method: "POST" })
   .validator((input: unknown) => renameSchema.parse(input))
   .handler(async ({ data }) => {

@@ -1,6 +1,6 @@
 // Ported from the previous 片匣 build. Logic is unchanged.
 // @ts-nocheck
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 const CLIENT_ID = "YNxT9w7GMdWvEOKa";
 const CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg";
@@ -1077,6 +1077,83 @@ async function saveShare(input) {
 	if (!moved.ok) return moved;
 	return { ...result, creds: moved.creds || creds, message: "已保存到預設資料夾" };
 }
+async function putTorrent(ticket, bytes) {
+	const endpoint = String(ticket.endpoint || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
+	const host = endpoint.startsWith(`${ticket.bucket}.`) ? endpoint : `${ticket.bucket}.${endpoint}`;
+	const date = new Date().toUTCString();
+	const contentType = "application/octet-stream";
+	const canonical = `x-oss-date:${date}\nx-oss-security-token:${ticket.securityToken}\n`;
+	const resource = `/${ticket.bucket}/${ticket.key}`;
+	const signature = createHmac("sha1", ticket.accessKeySecret).update(`PUT\n\n${contentType}\n\n${canonical}${resource}`).digest("base64");
+	const path = String(ticket.key).split("/").map(encodeURIComponent).join("/");
+	const res = await fetch(`https://${host}/${path}`, {
+		method: "PUT",
+		headers: {
+			authorization: `OSS ${ticket.accessKeyId}:${signature}`,
+			"x-oss-date": date,
+			"x-oss-security-token": ticket.securityToken,
+			"content-type": contentType
+		},
+		body: bytes
+	});
+	return res.ok;
+}
+async function saveTorrent(input) {
+	const name = String(input.name || "file.torrent").replace(/[\\/]/g, "_").slice(0, 255);
+	if (!/\.torrent$/i.test(name)) return fail("api", "這不是 torrent 檔。");
+	const raw = Buffer.from(String(input.content || ""), "base64");
+	if (!raw.length || raw.length > 8 * 1024 * 1024) return fail("api", "torrent 檔是空的，或超過 8MB。");
+	const parentId = String(input.parentId || "");
+	const base = {
+		kind: "drive#file",
+		name,
+		size: raw.length,
+		parent_id: parentId,
+		folder_type: "DOWNLOAD"
+	};
+	let result = await drivePost(input.creds, "/drive/v1/files", "POST:/drive/v1/files", {
+		...base,
+		upload_type: "UPLOAD_TYPE_FORM"
+	}, "PikPak 沒有接受這個 torrent。", "POST", "https://api-drive.mypikpak.net");
+	if (!result.ok) {
+		const again = await drivePost(result.creds || input.creds, "/drive/v1/files", "POST:/drive/v1/files", {
+			...base,
+			upload_type: "UPLOAD_TYPE_RESUMABLE",
+			objProvider: { provider: "UPLOAD_TYPE_UNKNOWN" }
+		}, "PikPak 沒有接受這個 torrent。");
+		if (again.ok || !/（.+）/.test(result.message || "")) result = again;
+	}
+	if (!result.ok) return result;
+	const form = asRecord(result.body?.form);
+	const url = str(form?.url);
+	if (url) {
+		const body = new FormData();
+		const parts = asRecord(form?.multi_parts) || {};
+		for (const [key, value] of Object.entries(parts)) if (value != null) body.append(key, String(value));
+		body.append("file", new Blob([raw], { type: "application/x-bittorrent" }), name);
+		const posted = await fetch(url, { method: str(form?.method) || "POST", body });
+		if (!posted.ok) return fail("api", "torrent 沒有送到 PikPak。", { creds: result.creds });
+	} else {
+		const params = asRecord(asRecord(result.body?.resumable)?.params);
+		const ticket = {
+			accessKeyId: str(params?.access_key_id),
+			accessKeySecret: str(params?.access_key_secret),
+			securityToken: str(params?.security_token),
+			bucket: str(params?.bucket),
+			endpoint: str(params?.endpoint),
+			key: str(params?.key)
+		};
+		if (!ticket.key || !await putTorrent(ticket, raw)) return fail("api", "torrent 沒有送到 PikPak。", { creds: result.creds });
+	}
+	const task = mapTask(result.body?.task);
+	return {
+		ok: true,
+		creds: result.creds,
+		task,
+		name,
+		message: parentId ? "已保存到預設資料夾" : "已保存到 PikPak"
+	};
+}
 function blankFile(id) {
 	return {
 		id,
@@ -1285,6 +1362,7 @@ export {
   listShare,
   shareFile,
   saveShare,
+  saveTorrent,
   renameFile,
   createFolder,
   trashFiles,

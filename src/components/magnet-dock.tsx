@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
+import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave, pikpakTorrentSave } from "@/lib/pikpak/fns";
 import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
 import { useShelf, preferredFolder } from "@/lib/shelf";
 import { formatBytes, parseShare } from "@/lib/files";
+import { originalFile } from "@/lib/mist/tg";
 
 type Task = {
   id: string;
@@ -18,7 +19,7 @@ type Task = {
 
 type Card = {
   id: number;
-  kind: "magnet" | "share";
+  kind: "magnet" | "share" | "torrent";
   url: string;
   name: string;
   size: number;
@@ -28,6 +29,8 @@ type Card = {
   taskId: string;
   captchaUrl: string;
   known: string[];
+  chatKey: string;
+  messageId: number;
 };
 
 function phaseLabel(phase: string) {
@@ -158,18 +161,56 @@ export function MagnetDock() {
       : { phase: "PHASE_TYPE_ERROR", progress: 60, message: saved.code === "captcha" ? "請先完成驗證，再按重試。" : saved.message || "沒有保存。", captchaUrl: saved.captchaUrl || "" });
   }
 
+  async function saveTorrent(id: number, chatKey: string, messageId: number, name: string) {
+    const creds = useShelf.getState().creds;
+    if (!creds) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "請先在 Phoenix 登入 PikPak" });
+      return;
+    }
+    patch(id, { phase: "PHASE_TYPE_RUNNING", progress: 20, message: "正在讀取 torrent…", captchaUrl: "" });
+    const file = await originalFile(chatKey, messageId);
+    if (!file) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "讀不到這個 torrent。" });
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!bytes.length || bytes.length > 8 * 1024 * 1024) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "torrent 檔是空的，或超過 8MB。" });
+      return;
+    }
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    patch(id, { progress: 55, message: "正在保存…" });
+    const saved = (await pikpakTorrentSave({
+      data: { creds, parentId: preferredFolder(""), name: file.name || name, content: btoa(binary) },
+    })) as { ok?: boolean; code?: string; message?: string; captchaUrl?: string; creds?: typeof creds; task?: Task; name?: string };
+    if (saved.creds) useShelf.getState().setCreds(saved.creds);
+    const task = saved.task;
+    patch(id, saved.ok
+      ? {
+          name: task?.name && !task.name.endsWith(".torrent") ? task.name : file.name || name,
+          size: task?.size || file.size,
+          taskId: task?.id || "",
+          phase: task?.phase || "PHASE_TYPE_COMPLETE",
+          progress: task?.phase === "PHASE_TYPE_COMPLETE" || !task?.id ? 100 : Math.max(12, task?.progress || 0),
+          message: saved.message || "已保存到預設資料夾",
+          captchaUrl: "",
+        }
+      : { phase: "PHASE_TYPE_ERROR", message: saved.code === "captcha" ? "請先完成驗證，再按重試。" : saved.message || "沒有保存。", captchaUrl: saved.captchaUrl || "" });
+  }
+
   useEffect(() => {
     if (!nonce || nonce === seen.current) return;
     seen.current = nonce;
     const item = useMagnetQueue.getState().item;
     useMagnetQueue.getState().clear();
-    if (!item?.url) return;
+    if (!item || (item.kind !== "torrent" && !item.url)) return;
     const id = nonce;
     const card: Card = {
       id,
       kind: item.kind,
-      url: item.url,
-      name: item.url,
+      url: item.kind === "torrent" ? "" : item.url,
+      name: item.kind === "torrent" ? item.name : item.url,
       size: 0,
       phase: item.kind === "share" ? "ask" : "PHASE_TYPE_PENDING",
       progress: 0,
@@ -177,14 +218,17 @@ export function MagnetDock() {
       taskId: "",
       captchaUrl: "",
       known: [],
+      chatKey: item.kind === "torrent" ? item.key : "",
+      messageId: item.kind === "torrent" ? item.id : 0,
     };
     setCards((list) => [card, ...list].slice(0, 4));
     if (item.kind === "magnet") void saveMagnet(id, item.url).catch(() => patch(id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }));
+    if (item.kind === "torrent") void saveTorrent(id, item.key, item.id, item.name).catch(() => patch(id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }));
   }, [nonce]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const pending = cardsRef.current.some((card) => card.kind === "magnet" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && card.phase !== "ask");
+      const pending = cardsRef.current.some((card) => (card.kind === "magnet" || (card.kind === "torrent" && card.taskId)) && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && card.phase !== "ask");
       const creds = useShelf.getState().creds;
       if (!pending || !creds) return;
       void pikpakOfflineList({ data: { creds } }).then((result) => {
@@ -193,7 +237,7 @@ export function MagnetDock() {
         if (!body.ok || !body.items?.length) return;
         setCards((list) =>
           list.map((card) => {
-            if (card.kind !== "magnet" || card.phase === "PHASE_TYPE_COMPLETE" || card.phase === "PHASE_TYPE_ERROR") return card;
+            if ((card.kind !== "magnet" && card.kind !== "torrent") || card.phase === "PHASE_TYPE_COMPLETE" || card.phase === "PHASE_TYPE_ERROR") return card;
             const found = body.items?.filter((item) => matches(card, item)).sort((a, b) => String(b.updatedTime).localeCompare(String(a.updatedTime)))[0];
             if (!found) return card;
             return {
@@ -219,7 +263,7 @@ export function MagnetDock() {
         <section key={card.id} className="rounded-2xl border border-line bg-panel p-3 text-ivory shadow-lg">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : "磁力"}</p>
+              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : card.kind === "torrent" ? "Torrent" : "磁力"}</p>
               <p className="truncate text-sm font-medium">{card.name}</p>
             </div>
             <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-mist" aria-label="關閉" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
@@ -257,7 +301,7 @@ export function MagnetDock() {
               <button
                 type="button"
                 className="text-xs text-brass underline underline-offset-2"
-                onClick={() => void (card.kind === "share" ? saveShare(card.id, card.url) : saveMagnet(card.id, card.url)).catch(() => patch(card.id, { message: "沒有保存。" }))}
+                onClick={() => void (card.kind === "share" ? saveShare(card.id, card.url) : card.kind === "torrent" ? saveTorrent(card.id, card.chatKey, card.messageId, card.name) : saveMagnet(card.id, card.url)).catch(() => patch(card.id, { message: "沒有保存。" }))}
               >
                 重試
               </button>
