@@ -216,7 +216,7 @@ export function MagnetDock() {
   return (
     <div className="fixed right-4 bottom-4 z-[120] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {cards.map((card) => (
-        <section key={card.id} className="rounded-2xl border border-line bg-panel p-3 text-ink shadow-lg">
+        <section key={card.id} className="rounded-2xl border border-line bg-panel p-3 text-ivory shadow-lg">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : "磁力"}</p>
@@ -226,10 +226,8 @@ export function MagnetDock() {
               <X className="size-4" />
             </button>
           </div>
-          <p className="mt-2 text-xs text-muted">
-            {phaseLabel(card.phase)}
-            {card.size > 0 ? ` · ${formatBytes(card.size)}` : ""}
-            {card.message && card.message !== phaseLabel(card.phase) ? ` · ${card.message}` : ""}
+          <p className="mt-2 text-sm text-ivory">
+            {card.phase === "ask" ? "要保存到 PikPak 嗎？" : `${phaseLabel(card.phase)}${card.size > 0 ? ` · ${formatBytes(card.size)}` : ""}${card.message && card.message !== phaseLabel(card.phase) ? ` · ${card.message}` : ""}`}
           </p>
           {card.phase === "ask" ? (
             <div className="mt-3 flex gap-2">
@@ -240,7 +238,7 @@ export function MagnetDock() {
               >
                 保存
               </button>
-              <button type="button" className="h-9 flex-1 rounded-lg border border-line text-sm" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
+              <button type="button" className="h-9 flex-1 rounded-lg border border-line text-sm text-ivory" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
                 先不要
               </button>
             </div>
