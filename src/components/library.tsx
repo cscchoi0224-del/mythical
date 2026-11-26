@@ -13,7 +13,7 @@ import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { readCachedList, writeCachedList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
-import { picturePayload, useShelf } from "@/lib/shelf";
+import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { gcidOf } from "@/lib/gcid";
 import { putOss } from "@/lib/oss-upload";
 import { createTag, createType, filmHasTag, filmsAsFiles, labelFor, namesFor, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -1032,7 +1032,7 @@ function Library() {
 				if (!creds) return;
 				const started = await pikpakBeginUpload({ data: {
 					creds,
-					parentId: here,
+					parentId: preferredFolder(here),
 					name: file.name,
 					size: file.size,
 					gcid
@@ -2384,7 +2384,7 @@ function Library() {
 					});
 				},
 				children: downloadsOpen ? /* @__PURE__ */ jsx(DownloadsPage, {}) : magnetsOpen ? /* @__PURE__ */ jsx(MagnetsPage, {
-					parentId: here,
+					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) : /* @__PURE__ */ jsxs("div", {
@@ -3704,6 +3704,101 @@ function Fold({ title, open, onToggle, children }) {
 		})]
 	});
 }
+function SaveFolderSetting() {
+	const saveFolder = useShelf((s) => s.saveFolder);
+	const setSaveFolder = useShelf((s) => s.setSaveFolder);
+	const [open, setOpen] = useState(false);
+	const [crumbs, setCrumbs] = useState([{ id: "", name: "雲端" }]);
+	const [folders, setFolders] = useState([]);
+	const [error, setError] = useState("");
+	const at = crumbs[crumbs.length - 1] ?? { id: "", name: "雲端" };
+	async function openAt(next) {
+		setCrumbs(next);
+		setOpen(true);
+		setError("");
+		const creds = useShelf.getState().creds;
+		if (!creds) {
+			setFolders([]);
+			setError("請先登入。");
+			return;
+		}
+		const result = await pikpakList({ data: {
+			creds,
+			parentId: next[next.length - 1]?.id ?? "",
+			scope: "folder",
+			onlyFolders: true,
+			limit: 100,
+			pages: 1,
+			order: "name asc"
+		} });
+		if (result?.creds) useShelf.getState().setCreds(result.creds);
+		if (!result?.ok) {
+			setFolders([]);
+			setError(result?.message || "讀不到資料夾。");
+			return;
+		}
+		setFolders((result.files || []).filter((file) => file.kind === "drive#folder"));
+	}
+	return /* @__PURE__ */ jsxs("div", {
+		className: "mb-3 space-y-2 border-b border-line pb-3",
+		children: [
+			/* @__PURE__ */ jsxs("div", {
+				className: "flex items-center gap-2",
+				children: [
+					/* @__PURE__ */ jsxs("p", {
+						className: "min-w-0 flex-1 truncate text-mist",
+						children: ["預設保存資料夾 ", /* @__PURE__ */ jsx("span", { className: "text-ivory", children: saveFolder?.name || "未設定" })]
+					}),
+					/* @__PURE__ */ jsx("button", {
+						type: "button",
+						className: "h-9 shrink-0 rounded-lg border border-line px-3 text-ivory",
+						onClick: () => void openAt(crumbs),
+						children: "選擇"
+					}),
+					saveFolder ? /* @__PURE__ */ jsx("button", {
+						type: "button",
+						className: "h-9 shrink-0 rounded-lg border border-line px-3 text-ivory",
+						onClick: () => setSaveFolder(null),
+						children: "清除"
+					}) : null
+				]
+			}),
+			open ? /* @__PURE__ */ jsxs("div", {
+				className: "rounded-lg border border-line p-2",
+				children: [
+					/* @__PURE__ */ jsx("div", {
+						className: "mb-2 flex flex-wrap gap-2 text-xs text-mist",
+						children: crumbs.map((crumb, index) => /* @__PURE__ */ jsx("button", {
+							type: "button",
+							className: "underline",
+							onClick: () => void openAt(crumbs.slice(0, index + 1)),
+							children: crumb.name
+						}, crumb.id || "root"))
+					}),
+					error ? /* @__PURE__ */ jsx("p", { className: "text-xs text-danger", children: error }) : null,
+					/* @__PURE__ */ jsx("div", {
+						className: "max-h-48 space-y-1 overflow-y-auto",
+						children: folders.length ? folders.map((folder) => /* @__PURE__ */ jsx("button", {
+							type: "button",
+							className: "flex h-9 w-full items-center rounded-md px-2 text-left text-ivory hover:bg-mist",
+							onClick: () => void openAt([...crumbs, { id: folder.id, name: folder.name }]),
+							children: folder.name
+						}, folder.id)) : /* @__PURE__ */ jsx("p", { className: "px-2 py-2 text-xs text-mist", children: "沒有子資料夾。" })
+					}),
+					/* @__PURE__ */ jsx("button", {
+						type: "button",
+						className: "mt-2 h-9 w-full rounded-lg bg-brass font-semibold text-ink",
+						onClick: () => {
+							setSaveFolder(at.id ? { id: at.id, name: at.name } : null);
+							setOpen(false);
+						},
+						children: at.id ? `設為「${at.name}」` : "改回雲端根目錄"
+					})
+				]
+			}) : null
+		]
+	});
+}
 function Settings({ quota }) {
 	const username = useShelf((s) => s.username);
 	const theme = useShelf((s) => s.theme);
@@ -3774,6 +3869,7 @@ function Settings({ quota }) {
 					})
 				]
 			}),
+			/* @__PURE__ */ jsx(SaveFolderSetting, {}),
 			/* @__PURE__ */ jsx(Fold, {
 				title: "片庫",
 				open: openGroups.has("shelf"),

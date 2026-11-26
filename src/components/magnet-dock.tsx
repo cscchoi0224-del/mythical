@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
 import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
-import { useShelf } from "@/lib/shelf";
+import { useShelf, preferredFolder } from "@/lib/shelf";
 import { formatBytes, parseShare } from "@/lib/files";
 
 type Task = {
@@ -71,7 +71,7 @@ export function MagnetDock() {
     const listed = (await pikpakOfflineList({ data: { creds } })) as { ok?: boolean; items?: Task[]; creds?: typeof creds };
     if (listed.creds) useShelf.getState().setCreds(listed.creds);
     const known = (listed.items ?? []).map((item) => item.id);
-    const result = (await pikpakOfflineSave({ data: { creds: useShelf.getState().creds ?? creds, url, parentId: magnetFolder() } })) as {
+    const result = (await pikpakOfflineSave({ data: { creds: useShelf.getState().creds ?? creds, url, parentId: preferredFolder(magnetFolder()) } })) as {
       ok?: boolean;
       code?: string;
       message?: string;
@@ -148,9 +148,9 @@ export function MagnetDock() {
       patch(id, { phase: "PHASE_TYPE_ERROR", name: title, message: "分享裡沒有可保存的檔案。" });
       return;
     }
-    patch(id, { name: ids.length > 1 ? `${title} 等 ${ids.length} 項` : title, progress: 60, message: "正在保存到雲端…" });
+    patch(id, { name: ids.length > 1 ? `${title} 等 ${ids.length} 項` : title, progress: 60, message: "正在保存…" });
     const saved = (await pikpakShareSave({
-      data: { creds: useShelf.getState().creds ?? creds, shareId: parsed.shareId, passCodeToken: opened.passCodeToken || "", fileIds: ids },
+      data: { creds: useShelf.getState().creds ?? creds, shareId: parsed.shareId, passCodeToken: opened.passCodeToken || "", fileIds: ids, parentId: preferredFolder("") },
     })) as { ok?: boolean; code?: string; message?: string; captchaUrl?: string; creds?: typeof creds };
     if (saved.creds) useShelf.getState().setCreds(saved.creds);
     patch(id, saved.ok

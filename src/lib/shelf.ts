@@ -91,6 +91,8 @@ type Shelf = {
   shader: "off" | "light" | "strong" | Level | "artcnn" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
   pictureProfiles: PictureProfile[];
   activePicture: string;
+  saveFolder: { id: string; name: string } | null;
+  setSaveFolder: (saveFolder: { id: string; name: string } | null) => void;
   setDeviceId: (deviceId: string) => void;
   setSession: (username: string, creds: Creds) => void;
   setCreds: (creds: Creds) => void;
@@ -165,6 +167,8 @@ export const useShelf = create<Shelf>()(
       shader: "off",
       pictureProfiles: [],
       activePicture: "",
+      saveFolder: null,
+      setSaveFolder: (saveFolder) => set({ saveFolder }),
       setDeviceId: (deviceId) => set({ deviceId }),
       setSession: (username, creds) => set({ username, creds, deviceId: creds.deviceId }),
       setCreds: (creds) => set({ creds }),
@@ -278,10 +282,16 @@ export const useShelf = create<Shelf>()(
         shader: state.shader,
         pictureProfiles: state.pictureProfiles,
         activePicture: state.activePicture,
+        saveFolder: state.saveFolder,
       }),
     },
   ),
 );
+
+export function preferredFolder(fallback = "") {
+  const id = useShelf.getState().saveFolder?.id ?? "";
+  return id || fallback;
+}
 
 export function pictureSnapshot(state: {
   nvidiaSr: boolean;

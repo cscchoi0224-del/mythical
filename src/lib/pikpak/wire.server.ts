@@ -998,7 +998,7 @@ async function saveShare(input) {
 		pass_code_token: input.passCodeToken,
 		file_ids: fileIds,
 		ancestor_ids: [],
-		to: { parent_id: "" }
+		to: { parent_id: String(input.parentId || "") }
 	}, "沒有存進雲端。");
 }
 function blankFile(id) {

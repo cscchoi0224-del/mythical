@@ -76,6 +76,7 @@ const shareSaveSchema = z.object({
   shareId: z.string().min(4).max(128),
   passCodeToken: z.string().max(4000),
   fileIds: z.array(z.string().min(1).max(128)).min(1).max(100),
+  parentId: z.string().max(128).optional(),
 });
 
 const renameSchema = z.object({
