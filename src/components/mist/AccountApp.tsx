@@ -33,6 +33,7 @@ import { createChatTag, readChatTags, removeChatTag, tagNames, toggleChatTag, ty
 import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
 import { useMagnetQueue } from "@/lib/magnet-queue";
+import { deliverToPikPak } from "@/lib/mist/to-pikpak";
 import { sideClickBlocked } from "@/lib/side-buttons";
 import {
   forwardMessage,
@@ -54,7 +55,6 @@ import {
   searchMessages,
   sendFile,
   sendText,
-  sendToPikPak,
   toggleArchive,
   toggleMute,
   togglePin,
@@ -1473,9 +1473,9 @@ function Conversation({
               const id = chosen.id;
               const text = chosen.text || chosen.media;
               setSavingPik(true);
-              void sendToPikPak(row.key, id, text)
-                .then(() => {
-                  onToast("已發送到 PikPak");
+              void deliverToPikPak(row.key, id, text)
+                .then((note) => {
+                  onToast(note);
                   setSelected(null);
                 })
                 .catch((err) => onToast(humanize(err)))

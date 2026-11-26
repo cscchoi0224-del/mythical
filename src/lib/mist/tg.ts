@@ -79,7 +79,7 @@ type AnyDialog = {
   unarchive: () => Promise<unknown>;
 };
 
-type DocAttr = { className?: string; voice?: boolean; roundMessage?: boolean; duration?: number };
+type DocAttr = { className?: string; voice?: boolean; roundMessage?: boolean; duration?: number; fileName?: string };
 type Thumb = { className?: string; size?: number; w?: number; h?: number; bytes?: { length?: number } };
 
 type AnyMsg = {
@@ -618,12 +618,32 @@ function mimeFor(m: AnyMsg, mode: MediaMode) {
 }
 
 function bytesToUrl(data: unknown, mime: string) {
+  const copy = bytesCopy(data);
+  if (!copy) return null;
+  return URL.createObjectURL(new Blob([copy], { type: mime }));
+}
+
+function bytesCopy(data: unknown) {
   if (!data || typeof data === "string") return null;
   const view = data as Uint8Array;
   if (!view.byteLength) return null;
   const copy = new Uint8Array(view.byteLength);
   copy.set(view);
-  return URL.createObjectURL(new Blob([copy], { type: mime }));
+  return copy;
+}
+
+export async function originalFile(key: string, id: number) {
+  const raw = rawMessages.get(`${key}:${id}`);
+  if (!client || !raw?.media) return null;
+  const bytes = await client.downloadMedia(raw as never, {});
+  const copy = bytesCopy(bytes);
+  if (!copy) return null;
+  const mime = raw.media?.document?.mimeType || (String(raw.media?.className ?? "").includes("Photo") ? "image/jpeg" : "application/octet-stream");
+  const attrs = raw.media?.document?.attributes ?? [];
+  const named = attrs.find((item) => item.className === "DocumentAttributeFilename")?.fileName;
+  const ext = mime === "image/jpeg" ? ".jpg" : mime === "image/png" ? ".png" : mime.includes("mp4") ? ".mp4" : "";
+  const name = String(named || `telegram-${id}${ext}`).replace(/[\\/]/g, "_").slice(0, 255);
+  return new File([copy], name, { type: mime });
 }
 
 function isAbort(err: unknown) {
