@@ -2586,7 +2586,7 @@ function Library() {
 												cloud: !file.local,
 												fade: desktop
 											}), formatDuration(file.duration) ? /* @__PURE__ */ jsx("span", {
-												className: "absolute right-2 bottom-2 rounded-md bg-ink px-2 py-1 text-xs tabular-nums",
+												className: "absolute right-2 bottom-12 rounded-md bg-ink/75 px-2 py-1 text-xs tabular-nums",
 												children: formatDuration(file.duration)
 											}) : null]
 										})]
@@ -2626,12 +2626,13 @@ function Library() {
 												className: "shrink-0 text-xs text-mist",
 												children: "資料夾"
 											})]
-										}) : /* @__PURE__ */ jsxs(Fragment, {
+										}) : /* @__PURE__ */ jsxs("div", {
+											className: "flex items-center gap-2",
 											children: [/* @__PURE__ */ jsx("h2", {
-												className: "line-clamp-2 cursor-text text-sm select-text",
+												className: "min-w-0 flex-1 truncate cursor-text text-sm select-text",
 												children: file.name
-											}), /* @__PURE__ */ jsx("p", {
-												className: "cursor-text text-xs text-mist tabular-nums select-text",
+											}), /* @__PURE__ */ jsx("span", {
+												className: "shrink-0 cursor-text text-xs text-mist tabular-nums select-text",
 												children: formatBytes(file.size)
 											})]
 										}), file.tagLabel ? /* @__PURE__ */ jsx("p", {

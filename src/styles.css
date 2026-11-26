@@ -122,18 +122,22 @@ html[data-theme="light"] {
   .folder-card.is-hot {
     filter: brightness(1.08) drop-shadow(0 0 18px color-mix(in srgb, var(--color-brass) 46%, transparent));
   }
-  .folder-card {
+  .folder-card,
+  .film-card {
     aspect-ratio: 16 / 9;
   }
-  .folder-card > button:first-child {
+  .folder-card > button:first-child,
+  .film-card > button:first-child {
     display: block;
     height: 100%;
   }
-  .folder-card > button:first-child > .aspect-video {
+  .folder-card > button:first-child > .aspect-video,
+  .film-card > button:first-child > .aspect-video {
     height: 100%;
     aspect-ratio: auto;
   }
-  .folder-card > button:first-child + div {
+  .folder-card > button:first-child + div,
+  .film-card > button:first-child + div {
     position: absolute;
     right: 0;
     bottom: 0;
