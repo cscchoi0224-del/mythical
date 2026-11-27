@@ -32,6 +32,8 @@ export type LiveMsg = {
   replyId?: number;
   group: string;
   fileName: string;
+  fileSize: string;
+  page?: { url: string; title: string; description: string; site: string };
 };
 
 type Ask = {
@@ -95,6 +97,7 @@ type AnyMsg = {
   media?: {
     className?: string;
     document?: { mimeType?: string; size?: { toString(): string } | number; attributes?: DocAttr[]; thumbs?: Thumb[] };
+    webpage?: { className?: string; url?: string; displayUrl?: string; title?: string; description?: string; siteName?: string };
   };
   action?: unknown;
   groupedId?: { toString(): string } | string | number;
@@ -182,6 +185,7 @@ function classify(m: AnyMsg) {
   }
   if (cls.includes("Geo") || cls.includes("Venue")) return { label: "位置", visual: "" as const };
   if (m.action) return { label: "服務訊息", visual: "" as const };
+  if (cls.includes("WebPage")) return { label: "", visual: "" as const };
   if (m.media) return { label: "附件", visual: "" as const };
   return { label: "", visual: "" as const };
 }
@@ -213,7 +217,30 @@ export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
     replyId: m.replyTo?.replyToMsgId,
     group: m.groupedId && String(m.groupedId) !== "0" ? String(m.groupedId) : "",
     fileName: fileNameOf(m),
+    fileSize: fileSizeOf(m),
+    page: pageOf(m),
   };
+}
+
+function pageOf(m: AnyMsg) {
+  const page = m.media?.webpage;
+  if (!page || /Empty|Pending|NotModified/i.test(page.className || "")) return undefined;
+  const url = String(page.url || "");
+  const title = String(page.title || page.siteName || page.displayUrl || "");
+  const description = String(page.description || "");
+  const site = String(page.siteName || "");
+  if (!url && !title && !description) return undefined;
+  return { url, title, description, site };
+}
+
+function fileSizeOf(m: AnyMsg) {
+  const size = m.media?.document?.size;
+  const n = typeof size === "number" ? size : Number(size?.toString?.() ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
 function fileNameOf(m: AnyMsg) {

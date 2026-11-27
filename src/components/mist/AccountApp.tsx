@@ -1366,7 +1366,7 @@ function Conversation({
           return (
             <div key={msg.id}>
               {day && msg.date ? <p className="my-3 text-center text-xs text-faint">{dayLabel(msg.date)}</p> : null}
-              <div className={cn("mb-1.5 flex", msg.out ? "justify-end" : "justify-start")}>
+              <div className={cn("mb-1.5 flex min-w-0", msg.out ? "justify-end" : "justify-start")}>
                 <div
                   role="button"
                   tabIndex={0}
@@ -1383,12 +1383,12 @@ function Conversation({
                     setConfirmDelete(false);
                   }}
                   className={cn(
-                    "w-full rounded-3xl text-left",
-                    frame === "sm" ? "max-w-72" : frame === "lg" ? "max-w-4xl" : "max-w-xl",
-                    album.length > 1 || msg.visual ? "w-full p-1" : "px-3.5 py-2",
-                    msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them",
+                    "min-w-0 max-w-full rounded-3xl text-left break-words",
+                    album.length > 1 || msg.visual ? "w-full p-1" : "w-fit px-3.5 py-2",
+                    msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them text-ivory",
                     picked && "ring-2 ring-mint",
                   )}
+                  style={{ maxWidth: frame === "sm" ? "min(18rem, 100%)" : frame === "lg" ? "min(48rem, 100%)" : "min(36rem, 100%)" }}
                 >
                   {!msg.out && row.kind === "group" && msg.from ? (
                     <span className={cn("mb-0.5 block text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>{msg.from}</span>
@@ -1439,6 +1439,32 @@ function Conversation({
                     >
                       {msg.fileName || "Torrent"}
                     </button>
+                  ) : album.length === 1 && !msg.visual && msg.fileName ? (
+                    <span className="mt-1 flex min-w-0 items-center gap-2 rounded-xl bg-ink/40 px-2 py-1.5 text-sm">
+                      <Paperclip className="size-4 shrink-0 text-brass" />
+                      <span className="min-w-0 flex-1 truncate">{msg.fileName}</span>
+                      {msg.fileSize ? <span className="shrink-0 text-xs text-muted">{msg.fileSize}</span> : null}
+                    </span>
+                  ) : album.length === 1 && !msg.visual && msg.page ? (
+                    <PageCard
+                      page={msg.page}
+                      onOpen={() => {
+                        const url = msg.page?.url || "";
+                        if (/mypikpak\.(?:com|net)\/s\//i.test(url)) {
+                          useMagnetQueue.getState().pushShare(url);
+                          return;
+                        }
+                        if (url.startsWith("magnet:")) {
+                          if (!useShelf.getState().creds) {
+                            onToast("請先在 Phoenix 登入 PikPak");
+                            return;
+                          }
+                          useMagnetQueue.getState().push(url);
+                          return;
+                        }
+                        if (url) window.open(url, "_blank", "noopener,noreferrer");
+                      }}
+                    />
                   ) : album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
                   <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", (album.length > 1 || msg.visual) && "px-2.5 pb-1")}>
                     {stamp.date ? clock(stamp.date) : ""}
@@ -1997,6 +2023,17 @@ function PicturePage({
         <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-ivory">載入圖片…</p>
       )}
     </div>
+  );
+}
+
+function PageCard({ page, onOpen }: { page: { url: string; title: string; description: string; site: string }; onOpen: () => void }) {
+  return (
+    <button type="button" className="mt-2 block w-full min-w-0 overflow-hidden rounded-xl border border-line bg-ink/50 px-3 py-2 text-left" onClick={(event) => { event.stopPropagation(); onOpen(); }}>
+      {page.site ? <span className="block truncate text-xs text-brass">{page.site}</span> : null}
+      {page.title ? <span className="mt-0.5 block text-sm font-medium break-words">{page.title}</span> : null}
+      {page.description ? <span className="mt-1 block text-xs leading-relaxed break-words whitespace-pre-wrap text-muted">{page.description}</span> : null}
+      {page.url ? <span className="mt-1 block truncate text-xs text-brass/80">{page.url}</span> : null}
+    </button>
   );
 }
 
