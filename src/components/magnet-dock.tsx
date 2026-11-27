@@ -33,6 +33,7 @@ type Card = {
   chatKey: string;
   messageId: number;
   leaving?: boolean;
+  movedAt?: number;
 };
 
 function phaseLabel(phase: string) {
@@ -110,7 +111,7 @@ export function MagnetDock() {
       patch(id, { phase: "PHASE_TYPE_ERROR", message: "請先在 Phoenix 登入 PikPak" });
       return;
     }
-    patch(id, { phase: "PHASE_TYPE_PENDING", progress: 8, message: "正在保存…", captchaUrl: "" });
+    patch(id, { phase: "PHASE_TYPE_PENDING", progress: 0, message: "0%", captchaUrl: "", movedAt: Date.now() });
     const listed = (await pikpakOfflineList({ data: { creds } })) as { ok?: boolean; items?: Task[]; creds?: typeof creds };
     if (stopped(id)) return;
     if (listed.creds) useShelf.getState().setCreds(listed.creds);
@@ -140,9 +141,10 @@ export function MagnetDock() {
       name: task?.name && !task.name.startsWith("magnet:") ? task.name : url,
       size: task?.size || 0,
       phase: result.ok ? task?.phase || "PHASE_TYPE_PENDING" : "PHASE_TYPE_ERROR",
-      progress: result.ok ? Math.max(task?.progress || 0, 12) : 0,
-      message: result.ok ? "正在保存…" : result.message || "沒有保存。",
+      progress: result.ok ? task?.progress || 0 : 0,
+      message: result.ok ? `${task?.progress || 0}%` : result.message || "沒有保存。",
       captchaUrl: "",
+      movedAt: Date.now(),
     });
     if (!result.ok) return;
     const again = (await pikpakOfflineList({ data: { creds: useShelf.getState().creds ?? creds } })) as { ok?: boolean; items?: Task[]; creds?: typeof creds };
@@ -160,8 +162,9 @@ export function MagnetDock() {
       name: hit.name || url,
       size: hit.size,
       phase: hit.phase || "PHASE_TYPE_PENDING",
-      progress: Math.max(12, hit.progress),
-      message: hit.message || "正在保存…",
+      progress: hit.progress || 0,
+      message: `${hit.progress || 0}%`,
+      movedAt: Date.now(),
     });
   }
 
@@ -284,14 +287,31 @@ export function MagnetDock() {
             if (card.leaving || (card.kind !== "magnet" && card.kind !== "torrent") || card.phase === "PHASE_TYPE_COMPLETE" || card.phase === "PHASE_TYPE_ERROR") return card;
             const found = body.items?.filter((item) => matches(card, item)).sort((a, b) => String(b.updatedTime).localeCompare(String(a.updatedTime)))[0];
             if (!found) return card;
+            const now = Date.now();
+            const progress = found.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(0, Math.min(100, found.progress || 0));
+            const phase = found.phase || card.phase;
+            const same = progress === card.progress && phase === card.phase;
+            const movedAt = same ? card.movedAt || now : now;
+            const idle = now - movedAt;
+            const http = /^https?:/i.test(card.url);
+            let message = phase === "PHASE_TYPE_COMPLETE" ? "已保存" : `${progress}%`;
+            let nextPhase = phase;
+            if (phase === "PHASE_TYPE_ERROR") message = found.message || "沒有保存。";
+            else if (phase !== "PHASE_TYPE_COMPLETE" && http && idle > 90_000) {
+              nextPhase = "PHASE_TYPE_ERROR";
+              message = progress ? `停在 ${progress}%。PikPak 沒有再下載。` : "卡住了。PikPak 一直是 0%，這個連結不讓它的伺服器下載。";
+            } else if (phase !== "PHASE_TYPE_COMPLETE" && idle > 45_000) {
+              message = progress ? `停在 ${progress}%，還沒有新的進度。` : "還是 0%。PikPak 還沒有開始下載。";
+            }
             return {
               ...card,
               taskId: found.id,
               name: found.name || card.name,
               size: found.size,
-              phase: found.phase || card.phase,
-              progress: found.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(card.progress, found.progress),
-              message: found.message || phaseLabel(found.phase),
+              phase: nextPhase,
+              progress,
+              message,
+              movedAt,
             };
           }),
         );
@@ -358,7 +378,7 @@ export function MagnetDock() {
             </div>
           ) : (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-mist">
-              <div className="h-full rounded-full bg-brass" style={{ width: `${card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(4, card.progress)}%` }} />
+              <div className="h-full rounded-full bg-brass" style={{ width: `${card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(0, Math.min(100, card.progress))}%` }} />
             </div>
           )}
           {card.phase !== "ask" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && !card.leaving ? (
