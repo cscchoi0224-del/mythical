@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
+import { pikpakOfflineCancel, pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
 import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
 import { useShelf, preferredFolder } from "@/lib/shelf";
 import { formatBytes, parseShare } from "@/lib/files";
@@ -61,7 +61,26 @@ export function MagnetDock() {
   const cardsRef = useRef(cards);
   const seen = useRef(0);
   const armed = useRef(new Set<number>());
+  const dropped = useRef(new Set<number>());
   cardsRef.current = cards;
+
+  function stopped(id: number) {
+    return dropped.current.has(id);
+  }
+
+  async function dropTask(taskId: string) {
+    const creds = useShelf.getState().creds;
+    if (!creds || !taskId || taskId.startsWith("pending:")) return;
+    const result = (await pikpakOfflineCancel({ data: { creds, taskIds: [taskId] } })) as { creds?: typeof creds };
+    if (result?.creds) useShelf.getState().setCreds(result.creds);
+  }
+
+  function cancelSave(card: Card) {
+    dropped.current.add(card.id);
+    armed.current.add(card.id);
+    if (card.taskId) void dropTask(card.taskId);
+    dismiss(card.id);
+  }
 
   function dismiss(id: number) {
     setCards((list) => list.map((item) => (item.id === id ? { ...item, leaving: true } : item)));
@@ -89,6 +108,7 @@ export function MagnetDock() {
     }
     patch(id, { phase: "PHASE_TYPE_PENDING", progress: 8, message: "正在保存…", captchaUrl: "" });
     const listed = (await pikpakOfflineList({ data: { creds } })) as { ok?: boolean; items?: Task[]; creds?: typeof creds };
+    if (stopped(id)) return;
     if (listed.creds) useShelf.getState().setCreds(listed.creds);
     const known = (listed.items ?? []).map((item) => item.id);
     const result = (await pikpakOfflineSave({ data: { creds: useShelf.getState().creds ?? creds, url, parentId: preferredFolder(magnetFolder()) } })) as {
@@ -100,6 +120,11 @@ export function MagnetDock() {
       tasks?: Task[];
     };
     if (result.creds) useShelf.getState().setCreds(result.creds);
+    if (stopped(id)) {
+      const created = result.tasks?.[0]?.id || "";
+      if (created) void dropTask(created);
+      return;
+    }
     if (result.code === "captcha") {
       patch(id, { phase: "PHASE_TYPE_ERROR", message: "請先完成驗證，再按重試。", captchaUrl: result.captchaUrl || "", known });
       return;
@@ -121,6 +146,10 @@ export function MagnetDock() {
     const fresh = (again.items ?? []).filter((item) => !known.includes(item.id));
     const hash = hashOf(url);
     const hit = fresh.find((item) => hash && `${item.url ?? ""} ${item.name}`.toLowerCase().includes(hash)) || (fresh.length === 1 ? fresh[0] : undefined);
+    if (stopped(id)) {
+      if (hit?.id) void dropTask(hit.id);
+      return;
+    }
     if (!hit) return;
     patch(id, {
       taskId: hit.id,
@@ -154,6 +183,7 @@ export function MagnetDock() {
       files?: Array<{ id: string; name: string }>;
     };
     if (opened.creds) useShelf.getState().setCreds(opened.creds);
+    if (stopped(id)) return;
     if (!opened.ok) {
       patch(id, {
         phase: "PHASE_TYPE_ERROR",
@@ -173,6 +203,7 @@ export function MagnetDock() {
       data: { creds: useShelf.getState().creds ?? creds, shareId: parsed.shareId, passCodeToken: opened.passCodeToken || "", fileIds: ids, parentId: preferredFolder("") },
     })) as { ok?: boolean; code?: string; message?: string; captchaUrl?: string; creds?: typeof creds };
     if (saved.creds) useShelf.getState().setCreds(saved.creds);
+    if (stopped(id)) return;
     patch(id, saved.ok
       ? { phase: "PHASE_TYPE_COMPLETE", progress: 100, message: saved.message || "已保存到 PikPak", captchaUrl: "" }
       : { phase: "PHASE_TYPE_ERROR", progress: 60, message: saved.code === "captcha" ? "請先完成驗證，再按重試。" : saved.message || "沒有保存。", captchaUrl: saved.captchaUrl || "" });
@@ -186,6 +217,7 @@ export function MagnetDock() {
     }
     patch(id, { phase: "PHASE_TYPE_RUNNING", progress: 20, message: "正在讀取 torrent…", captchaUrl: "" });
     const file = await originalFile(chatKey, messageId);
+    if (stopped(id)) return;
     if (!file) {
       patch(id, { phase: "PHASE_TYPE_ERROR", message: "讀不到這個 torrent。" });
       return;
@@ -196,12 +228,14 @@ export function MagnetDock() {
       return;
     }
     const parsed = await magnetFromTorrent(bytes);
+    if (stopped(id)) return;
     if (!parsed) {
       patch(id, { phase: "PHASE_TYPE_ERROR", message: "這個 torrent 讀不出磁力連結。" });
       return;
     }
     patch(id, { url: parsed.magnet, name: parsed.name || name, progress: 40, message: "正在保存…" });
     await saveMagnet(id, parsed.magnet);
+    if (stopped(id)) return;
     setCards((list) => list.map((card) => (card.id === id && card.name.startsWith("magnet:") ? { ...card, name: parsed.name } : card)));
   }
 
@@ -243,7 +277,7 @@ export function MagnetDock() {
         if (!body.ok || !body.items?.length) return;
         setCards((list) =>
           list.map((card) => {
-            if ((card.kind !== "magnet" && card.kind !== "torrent") || card.phase === "PHASE_TYPE_COMPLETE" || card.phase === "PHASE_TYPE_ERROR") return card;
+            if (card.leaving || (card.kind !== "magnet" && card.kind !== "torrent") || card.phase === "PHASE_TYPE_COMPLETE" || card.phase === "PHASE_TYPE_ERROR") return card;
             const found = body.items?.filter((item) => matches(card, item)).sort((a, b) => String(b.updatedTime).localeCompare(String(a.updatedTime)))[0];
             if (!found) return card;
             return {
@@ -298,6 +332,11 @@ export function MagnetDock() {
               <div className="h-full rounded-full bg-brass" style={{ width: `${card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(4, card.progress)}%` }} />
             </div>
           )}
+          {card.phase !== "ask" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && !card.leaving ? (
+            <button type="button" className="mt-2 text-xs text-brass underline underline-offset-2" onClick={() => cancelSave(card)}>
+              取消保存
+            </button>
+          ) : null}
           {card.phase === "PHASE_TYPE_ERROR" ? (
             <div className="mt-2 flex gap-2">
               {card.captchaUrl ? (

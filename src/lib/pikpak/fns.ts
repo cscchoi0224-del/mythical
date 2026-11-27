@@ -256,6 +256,13 @@ export const pikpakOfflineList = createServerFn({ method: "POST" })
     return listOffline(data.creds);
   });
 
+export const pikpakOfflineCancel = createServerFn({ method: "POST" })
+  .validator((input: unknown) => z.object({ creds: credsSchema, taskIds: z.array(z.string().min(1).max(128)).min(1).max(20) }).parse(input))
+  .handler(async ({ data }) => {
+    const { cancelOffline } = await import("./wire.server");
+    return cancelOffline(data);
+  });
+
 export const pikpakMove = createServerFn({ method: "POST" })
   .validator((input: unknown) => moveSchema.parse(input))
   .handler(async ({ data }) => {

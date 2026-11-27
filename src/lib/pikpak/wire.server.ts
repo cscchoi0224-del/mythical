@@ -1349,6 +1349,23 @@ async function listOffline(creds) {
 		items
 	};
 }
+async function cancelOffline(input) {
+	const ids = [...new Set((input.taskIds || []).map((id) => String(id || "").trim()).filter((id) => id && !id.startsWith("pending:")))].slice(0, 20);
+	if (!ids.length) return { ok: true, creds: input.creds };
+	const payload = { task_ids: ids, delete_files: true };
+	let result = await drivePost(input.creds, "/drive/v1/tasks:delete", "POST:/drive/v1/tasks:delete", payload, "沒有取消保存。", "POST", "https://api-drive.mypikpak.net");
+	if (!result.ok) {
+		const again = await drivePost(result.creds || input.creds, "/drive/v1/tasks:delete", "POST:/drive/v1/tasks:delete", payload, "沒有取消保存。");
+		if (again.ok) result = again;
+		else {
+			const query = `${ids.map((id) => `task_ids=${encodeURIComponent(id)}`).join("&")}&delete_files=true`;
+			const deleted = await drivePost(again.creds || result.creds || input.creds, `/drive/v1/tasks?${query}`, "DELETE:/drive/v1/tasks", {}, "沒有取消保存。", "DELETE");
+			if (deleted.ok) result = deleted;
+		}
+	}
+	if (!result.ok) return result;
+	return { ok: true, creds: result.creds };
+}
 
 export {
   login,
@@ -1371,5 +1388,6 @@ export {
   listCompleted,
   beginUpload,
   saveOffline,
-  listOffline
+  listOffline,
+  cancelOffline
 };
