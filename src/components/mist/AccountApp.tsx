@@ -1440,7 +1440,7 @@ function Conversation({
                       {msg.fileName || "Torrent"}
                     </button>
                   ) : album.length === 1 && !msg.visual && msg.fileName ? (
-                    <span className="mt-1 flex min-w-0 items-center gap-2 rounded-xl bg-ink/40 px-2 py-1.5 text-sm">
+                    <span className="mt-1 flex min-w-0 items-center gap-2 rounded-xl bg-panel px-2 py-1.5 text-sm text-ivory">
                       <Paperclip className="size-4 shrink-0 text-brass" />
                       <span className="min-w-0 flex-1 truncate">{msg.fileName}</span>
                       {msg.fileSize ? <span className="shrink-0 text-xs text-muted">{msg.fileSize}</span> : null}
@@ -2028,11 +2028,11 @@ function PicturePage({
 
 function PageCard({ page, onOpen }: { page: { url: string; title: string; description: string; site: string }; onOpen: () => void }) {
   return (
-    <button type="button" className="mt-2 block w-full min-w-0 overflow-hidden rounded-xl border border-line bg-ink/50 px-3 py-2 text-left" onClick={(event) => { event.stopPropagation(); onOpen(); }}>
+    <button type="button" className="mt-2 block w-full min-w-0 overflow-hidden rounded-xl border border-line bg-panel px-3 py-2 text-left text-ivory" onClick={(event) => { event.stopPropagation(); onOpen(); }}>
       {page.site ? <span className="block truncate text-xs text-brass">{page.site}</span> : null}
-      {page.title ? <span className="mt-0.5 block text-sm font-medium break-words">{page.title}</span> : null}
+      {page.title ? <span className="mt-0.5 block text-sm font-medium break-words text-ivory">{page.title}</span> : null}
       {page.description ? <span className="mt-1 block text-xs leading-relaxed break-words whitespace-pre-wrap text-muted">{page.description}</span> : null}
-      {page.url ? <span className="mt-1 block truncate text-xs text-brass/80">{page.url}</span> : null}
+      {page.url ? <span className="mt-1 block truncate text-xs text-brass">{page.url}</span> : null}
     </button>
   );
 }
