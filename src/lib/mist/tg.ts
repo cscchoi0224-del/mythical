@@ -704,7 +704,6 @@ export async function loadComments(key: string, id: number): Promise<LiveMsg[]> 
     .map((item) => {
       const fromId = (item as AnyMsg & { fromId?: { userId?: unknown } }).fromId?.userId;
       const named = fromId != null ? names.get(String(fromId)) : "";
-      if (named && !item.sender) item.sender = { firstName: named };
       return mapMessage(item, named || "");
     })
     .sort((a, b) => a.date - b.date || a.id - b.id);
