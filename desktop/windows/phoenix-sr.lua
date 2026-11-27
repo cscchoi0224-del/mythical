@@ -66,6 +66,7 @@ local function add_filter(label, body)
 end
 
 local function nvidia_filter()
+  if o.svp == "yes" then return "" end
   if o.on ~= "yes" and o.hdr ~= "yes" then return "" end
   local bits = {}
   if o.on == "yes" then
@@ -93,10 +94,10 @@ local function vapour_first()
     end
   end
   if not index or index == 1 then return end
-  local svp = table.remove(list, index)
-  table.insert(list, 1, svp)
   applying = true
-  pcall(function() mp.set_property_native("vf", list) end)
+  remove_filter("@phoenix-nv")
+  remove_filter("@phoenix-denoise")
+  remove_filter("@phoenix-sharp")
   applying = false
 end
 
