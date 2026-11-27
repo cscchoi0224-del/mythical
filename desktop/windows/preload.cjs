@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserSettings: () => ipcRenderer.invoke("browser:settings"),
   search: () => ipcRenderer.invoke("browser:searchGet"),
   setSearch: (engine) => ipcRenderer.invoke("browser:search", engine),
+  browserAdblock: (enabled) => ipcRenderer.invoke("browser:adblock", enabled),
   reportDock: (cards) => ipcRenderer.send("browser:dock-report", cards),
   dockCancel: (id) => ipcRenderer.invoke("browser:cancelDock", id),
   onDock: (callback) => {

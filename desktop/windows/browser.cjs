@@ -1,7 +1,7 @@
 const { app, BrowserView, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { installAdblock, COSMETIC } = require("./adblock.cjs");
 
 const PARTITION = "persist:mythical-browser";
 
@@ -123,6 +123,7 @@ function installBrowser(win, readHome) {
   let dockHeight = 0;
   let started = false;
   let engine = readSearch();
+  const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
   const sess = session.fromPartition(PARTITION);
   sess.on("will-download", (_event, item) => {
     const name = item.getFilename() || "download";
@@ -160,6 +161,7 @@ function installBrowser(win, readHome) {
     return {
       activeId,
       home: readHome(),
+      adblock: adblock.enabled(),
       favorites: readEdgeFavorites(),
       tabs: [...tabs.values()].map((tab) => ({
         id: tab.id,
@@ -214,6 +216,7 @@ function installBrowser(win, readHome) {
     contents.on("did-navigate-in-page", touch);
     contents.on("dom-ready", () => {
       if (tab.kind === "phoenix" || tab.kind === "chimera") return;
+      contents.executeJavaScript(`window.__mythicalAdblock = ${adblock.enabled() ? "true" : "false"}; ${COSMETIC}`).catch(() => undefined);
       contents.executeJavaScript(WATCH).catch(() => undefined);
     });
     contents.setWindowOpenHandler(({ url }) => {
@@ -412,6 +415,15 @@ function installBrowser(win, readHome) {
       },
       searchGet() {
         return { engine };
+      },
+      adblock(_event, enabled) {
+        const on = adblock.setEnabled(enabled !== false);
+        const tab = current();
+        if (tab && tab.kind !== "phoenix" && tab.kind !== "chimera") {
+          void tab.view.webContents.executeJavaScript(`window.__mythicalAdblock = ${on ? "true" : "false"}; ${COSMETIC}`).catch(() => undefined);
+        }
+        push();
+        return { ok: true, enabled: on };
       },
     },
   };

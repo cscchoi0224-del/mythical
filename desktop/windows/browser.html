@@ -29,7 +29,11 @@
       .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }
       .x { width: 18px; height: 18px; border-radius: 99px; color: #8c7f72; }
       .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
-      .plus, .icon { width: 30px; justify-content: center; padding: 0; }
+      .plus, .icon, .app { width: 30px; height: 30px; justify-content: center; padding: 0; }
+      .corner { display: flex; gap: 4px; flex: 0 0 auto; }
+      .app img { width: 18px; height: 18px; border-radius: 4px; }
+      .shield { font-size: 11px; font-weight: 700; color: #8c7f72; }
+      .shield.on { color: #110e0b; background: #d4a15a; }
       .address { flex: 1; height: 32px; border-radius: 999px; border: 1px solid #3c342c; background: #1c1814; padding: 0 14px; outline: none; }
       .address:focus { border-color: #d4a15a; }
       .save { height: 32px; border-radius: 999px; padding: 0 12px; background: #d4a15a; color: #110e0b; font-weight: 700; }
@@ -59,12 +63,12 @@
   <body>
     <div class="chrome" id="chrome">
       <div class="tabs">
-        <div class="apps">
-          <button class="app" id="phoenix" type="button"><img src="phoenix.png" alt="" />Phoenix</button>
-          <button class="app" id="chimera" type="button"><img src="chimera.png" alt="" />Chimera</button>
-        </div>
         <div class="strip" id="tabs"></div>
-        <button class="plus" id="plus" type="button" aria-label="新分頁">+</button>
+        <div class="corner">
+          <button class="app" id="phoenix" type="button" title="Phoenix" aria-label="Phoenix"><img src="phoenix.png" alt="" /></button>
+          <button class="app" id="chimera" type="button" title="Chimera" aria-label="Chimera"><img src="chimera.png" alt="" /></button>
+          <button class="plus" id="plus" type="button" aria-label="新分頁">+</button>
+        </div>
       </div>
       <div class="nav">
         <button class="icon" id="back" type="button" aria-label="上一頁">←</button>
@@ -73,6 +77,7 @@
         <input class="address" id="address" placeholder="搜尋，或輸入網址" spellcheck="false" />
         <button class="save" id="save" type="button">保存</button>
         <button class="icon" id="settings" type="button" aria-label="設定">⚙</button>
+        <button class="icon shield" id="adblock" type="button" aria-label="廣告擋" title="廣告擋">AD</button>
       </div>
       <div class="favs" id="favs"></div>
     </div>
@@ -99,6 +104,7 @@
       report();
 
       function draw() {
+        document.getElementById("adblock").classList.toggle("on", state.adblock !== false);
         tabs.replaceChildren(...state.tabs.map((tab) => {
           const button = document.createElement("button");
           button.type = "button";
@@ -294,6 +300,10 @@
       document.getElementById("settings").addEventListener("click", async () => {
         const result = await bridge.browserSettings();
         if (result && result.ok === false) address.placeholder = result.message || "設定沒有打開。";
+      });
+      document.getElementById("adblock").addEventListener("click", () => {
+        const button = document.getElementById("adblock");
+        void bridge.browserAdblock(!button.classList.contains("on"));
       });
       address.addEventListener("keydown", (event) => {
         if (event.key !== "Enter") return;
