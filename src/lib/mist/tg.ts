@@ -33,6 +33,8 @@ export type LiveMsg = {
   group: string;
   fileName: string;
   fileSize: string;
+  links: { start: number; end: number; url: string }[];
+  buttons: { text: string; url: string; data: string }[];
   page?: { url: string; title: string; description: string; site: string };
 };
 
@@ -101,6 +103,8 @@ type AnyMsg = {
   };
   action?: unknown;
   groupedId?: { toString(): string } | string | number;
+  entities?: { className?: string; offset?: number; length?: number; url?: string }[];
+  replyMarkup?: { rows?: { buttons?: { className?: string; text?: string; url?: string; data?: unknown }[] }[] };
 };
 
 type Peer = { userId?: { toString(): string }; chatId?: { toString(): string }; channelId?: { toString(): string } };
@@ -203,7 +207,9 @@ function senderName(m: AnyMsg) {
 }
 
 export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
-  const text = (m.message || "").trim();
+  const rawText = m.message || "";
+  const lead = rawText.length - rawText.trimStart().length;
+  const text = rawText.trim();
   const info = classify(m);
   return {
     id: m.id,
@@ -218,8 +224,53 @@ export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
     group: m.groupedId && String(m.groupedId) !== "0" ? String(m.groupedId) : "",
     fileName: fileNameOf(m),
     fileSize: fileSizeOf(m),
+    links: linksOf(m, rawText).flatMap((link) => {
+      const start = link.start - lead;
+      const end = link.end - lead;
+      if (start < 0 || end > text.length || end <= start) return [];
+      return [{ start, end, url: link.url }];
+    }),
+    buttons: buttonsOf(m),
     page: pageOf(m),
   };
+}
+
+function linksOf(m: AnyMsg, text: string) {
+  const links = [];
+  for (const entity of m.entities ?? []) {
+    const start = Number(entity.offset) || 0;
+    const length = Number(entity.length) || 0;
+    const end = start + length;
+    if (length <= 0 || start < 0 || end > text.length) continue;
+    const kind = entity.className || "";
+    if (kind.includes("TextUrl") && entity.url) links.push({ start, end, url: String(entity.url) });
+    else if (kind.endsWith("EntityUrl")) links.push({ start, end, url: text.slice(start, end) });
+  }
+  return links;
+}
+
+function buttonBytes(data: unknown) {
+  if (!data || typeof data === "string") return "";
+  const view = data as Uint8Array;
+  if (!view.byteLength || view.byteLength > 256) return "";
+  let binary = "";
+  for (let index = 0; index < view.byteLength; index += 1) binary += String.fromCharCode(view[index]);
+  return btoa(binary);
+}
+
+function buttonsOf(m: AnyMsg) {
+  const buttons = [];
+  for (const row of m.replyMarkup?.rows ?? []) {
+    for (const button of row.buttons ?? []) {
+      const text = String(button.text || "").trim();
+      if (!text) continue;
+      const url = button.url ? String(button.url) : "";
+      const data = url ? "" : buttonBytes(button.data);
+      if (!url && !data) continue;
+      buttons.push({ text, url, data });
+    }
+  }
+  return buttons;
 }
 
 function pageOf(m: AnyMsg) {
@@ -610,6 +661,19 @@ export async function sendToPikPak(fromKey: string, messageId: number, text?: st
     }
   }
   persistSession();
+}
+
+export async function pressButton(key: string, id: number, data: string) {
+  const dialog = dialogs.get(key);
+  if (!client || !dialog) return { url: "", message: "對話不在了" };
+  const raw = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+  const { Api } = await import("teleproto");
+  const result = (await client.invoke(new Api.messages.GetBotCallbackAnswer({
+    peer: dialog.inputEntity as never,
+    msgId: id,
+    data: Buffer.from(raw) as never,
+  }))) as { url?: string; message?: string };
+  return { url: result.url || "", message: result.message || "" };
 }
 
 export async function removeMessage(key: string, messageId: number | number[]) {

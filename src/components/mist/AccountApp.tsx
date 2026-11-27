@@ -47,6 +47,7 @@ import {
   logout,
   markRead,
   mediaObjectUrl,
+  pressButton,
   beginVideoDownload,
   cancelVideoDownload,
   removeMessage,
@@ -1409,8 +1410,9 @@ function Conversation({
                   ) : null}
                   {caption ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
-                      <Hashtags
-                        text={caption}
+                      <MessageText
+                        text={album.length === 1 ? msg.text : caption}
+                        links={album.length === 1 ? msg.links : []}
                         onTag={findTag}
                         onMagnet={(url) => {
                           if (!useShelf.getState().creds) {
@@ -1420,7 +1422,35 @@ function Conversation({
                           useMagnetQueue.getState().push(url);
                         }}
                         onShare={(url) => useMagnetQueue.getState().pushShare(url)}
+                        onLink={(url) => openLink(url, onToast)}
                       />
+                    </span>
+                  ) : null}
+                  {album.flatMap((item) => (item.buttons ?? []).map((button, index) => ({ ...button, id: item.id, index }))).length ? (
+                    <span className="mt-2 flex flex-col gap-1">
+                      {album.flatMap((item) => (item.buttons ?? []).map((button, index) => (
+                        <button
+                          key={`${item.id}-${index}`}
+                          type="button"
+                          className="rounded-lg border border-line bg-panel px-2.5 py-1.5 text-left text-sm text-ivory"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (button.url) {
+                              openLink(button.url, onToast);
+                              return;
+                            }
+                            void pressButton(row.key, item.id, button.data)
+                              .then((result) => {
+                                if (result.url) openLink(result.url, onToast);
+                                else onToast(result.message || "已送出");
+                              })
+                              .catch((err) => onToast(humanize(err)));
+                          }}
+                        >
+                          {button.text}
+                        </button>
+                      )))}
                     </span>
                   ) : null}
                   {album.length === 1 && !msg.visual && (msg.media === "Torrent" || /\.torrent$/i.test(msg.fileName || "")) ? (
@@ -2037,9 +2067,61 @@ function PageCard({ page, onOpen }: { page: { url: string; title: string; descri
   );
 }
 
-function Hashtags({ text, onTag, onMagnet, onShare }: { text: string; onTag: (name: string) => void; onMagnet: (url: string) => void; onShare: (url: string) => void }) {
+function openLink(url: string, onToast: (text: string) => void) {
+  const clean = url.trim();
+  if (!clean) return;
+  if (/mypikpak\.(?:com|net)\/s\//i.test(clean)) {
+    useMagnetQueue.getState().pushShare(clean);
+    return;
+  }
+  if (clean.startsWith("magnet:") || /\.torrent(?:$|[?#])/i.test(clean)) {
+    if (!useShelf.getState().creds) {
+      onToast("請先在 Phoenix 登入 PikPak");
+      return;
+    }
+    useMagnetQueue.getState().push(clean);
+    return;
+  }
+  window.open(clean, "_blank", "noopener,noreferrer");
+}
+
+function MessageText({
+  text,
+  links,
+  onTag,
+  onMagnet,
+  onShare,
+  onLink,
+}: {
+  text: string;
+  links: { start: number; end: number; url: string }[];
+  onTag: (name: string) => void;
+  onMagnet: (url: string) => void;
+  onShare: (url: string) => void;
+  onLink: (url: string) => void;
+}) {
+  const marks = [...(links ?? [])].filter((link) => link.end > link.start).sort((a, b) => a.start - b.start);
+  if (!marks.length) return <Hashtags text={text} onTag={onTag} onMagnet={onMagnet} onShare={onShare} onLink={onLink} />;
   const parts: ReactNode[] = [];
-  const re = /magnet:\?[^\s]+|https?:\/\/(?:[\w.-]+\.)?mypikpak\.(?:com|net)\/s\/[^\s]+|https?:\/\/\S+?\.torrent\b|#([\p{L}\p{N}_]{1,64})/gu;
+  let cursor = 0;
+  marks.forEach((link, index) => {
+    if (link.start < cursor) return;
+    if (link.start > cursor) parts.push(<Hashtags key={`t${cursor}`} text={text.slice(cursor, link.start)} onTag={onTag} onMagnet={onMagnet} onShare={onShare} onLink={onLink} />);
+    const label = text.slice(link.start, link.end) || link.url;
+    parts.push(
+      <button key={`l${index}`} type="button" className="break-all text-left text-brass underline decoration-brass/50 underline-offset-2" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onLink(link.url); }}>
+        {label}
+      </button>,
+    );
+    cursor = Math.max(cursor, link.end);
+  });
+  if (cursor < text.length) parts.push(<Hashtags key={`t${cursor}`} text={text.slice(cursor)} onTag={onTag} onMagnet={onMagnet} onShare={onShare} onLink={onLink} />);
+  return <>{parts}</>;
+}
+
+function Hashtags({ text, onTag, onMagnet, onShare, onLink }: { text: string; onTag: (name: string) => void; onMagnet: (url: string) => void; onShare: (url: string) => void; onLink: (url: string) => void }) {
+  const parts: ReactNode[] = [];
+  const re = /magnet:\?[^\s]+|https?:\/\/(?:[\w.-]+\.)?mypikpak\.(?:com|net)\/s\/[^\s]+|https?:\/\/\S+?\.torrent\b|https?:\/\/[^\s]+|tg:\/\/[^\s]+|#([\p{L}\p{N}_]{1,64})/gu;
   let last = 0;
   for (const match of text.matchAll(re)) {
     const index = match.index ?? 0;
@@ -2085,6 +2167,21 @@ function Hashtags({ text, onTag, onMagnet, onShare }: { text: string; onTag: (na
             event.preventDefault();
             event.stopPropagation();
             onMagnet(raw);
+          }}
+        >
+          {raw}
+        </button>,
+      );
+    } else if (/^(https?:|tg:)/i.test(raw)) {
+      parts.push(
+        <button
+          key={`${index}-link`}
+          type="button"
+          className="break-all text-left text-brass underline decoration-brass/50 underline-offset-2"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onLink(raw);
           }}
         >
           {raw}
