@@ -50,6 +50,7 @@ import {
   logout,
   markRead,
   mediaObjectUrl,
+  originalFile,
   pressButton,
   beginVideoDownload,
   cancelVideoDownload,
@@ -1509,6 +1510,7 @@ function Conversation({
                   </span>
                   {album.some((item) => item.comments >= 0) ? (
                     <CommentThread
+                      chatKey={row.key}
                       open={threadId === msg.id}
                       count={Math.max(...album.map((item) => item.comments))}
                       busy={threadBusy && threadId === msg.id}
@@ -2090,6 +2092,7 @@ function PicturePage({
 }
 
 function CommentThread({
+  chatKey,
   open,
   count,
   busy,
@@ -2098,6 +2101,7 @@ function CommentThread({
   onLink,
   onTag,
 }: {
+  chatKey: string;
   open: boolean;
   count: number;
   busy: boolean;
@@ -2106,6 +2110,7 @@ function CommentThread({
   onLink: (url: string) => void;
   onTag: (name: string) => void;
 }) {
+  const mediaKey = `${chatKey}:reply`;
   return (
     <span className="mt-2 block" onClick={(event) => event.stopPropagation()}>
       <button
@@ -2131,12 +2136,35 @@ function CommentThread({
                 <span className="truncate text-xs font-medium text-brass">{item.from || "留言"}</span>
                 {item.date ? <span className="shrink-0 text-[11px] tabular-nums text-faint">{clock(item.date)}</span> : null}
               </span>
+              {item.visual ? <span className="mt-1.5 block"><MediaFrame chatKey={mediaKey} msg={item} /></span> : null}
               {item.text ? (
                 <span className="mt-0.5 block text-sm leading-relaxed break-words whitespace-pre-wrap text-ivory">
                   <MessageText text={item.text} links={item.links} onTag={onTag} onMagnet={onLink} onShare={onLink} onLink={onLink} />
                 </span>
               ) : null}
-              {item.media ? <span className="mt-0.5 block text-xs text-muted">{item.media}</span> : null}
+              {!item.visual && (item.fileName || item.media === "檔案" || item.media === "Torrent" || item.media === "語音訊息" || item.media === "貼圖" || item.media === "附件") ? (
+                <button
+                  type="button"
+                  className="mt-1.5 flex w-full min-w-0 items-center gap-2 rounded-lg bg-soft px-2 py-1.5 text-left text-sm text-ivory"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void originalFile(mediaKey, item.id).then((file) => {
+                      if (!file) return;
+                      const url = URL.createObjectURL(file);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = file.name;
+                      link.click();
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+                    });
+                  }}
+                >
+                  <Paperclip className="size-4 shrink-0 text-brass" />
+                  <span className="min-w-0 flex-1 truncate">{item.fileName || item.media}</span>
+                  {item.fileSize ? <span className="shrink-0 text-xs text-muted">{item.fileSize}</span> : null}
+                </button>
+              ) : null}
             </span>
           ))}
         </span>
