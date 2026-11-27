@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>新分頁</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #14120e; color: #f6f1e8; font: 16px/1.5 "Segoe UI", sans-serif; }
+      main { width: min(36rem, calc(100% - 2rem)); }
+      h1 { margin: 0 0 0.4rem; font-size: 2rem; font-weight: 560; }
+      p { margin: 0; color: #b7ab9d; }
+      form { display: flex; gap: 8px; margin-top: 1.2rem; }
+      input { flex: 1; height: 48px; border-radius: 999px; border: 1px solid #3c342c; background: #1c1814; color: inherit; padding: 0 16px; }
+      button { height: 48px; border: 0; border-radius: 999px; padding: 0 18px; background: #d4a15a; color: #110e0b; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>新分頁</h1>
+      <p>登入會記在這個視窗。上面的最愛列讀取 Microsoft Edge。</p>
+      <form action="https://www.bing.com/search">
+        <input name="q" placeholder="用 Bing 搜尋" autofocus />
+        <button type="submit">搜尋</button>
+      </form>
+    </main>
+  </body>
+</html>

@@ -9,6 +9,22 @@ contextBridge.exposeInMainWorld("pianxia", {
   playLocalFinish: (body) => ipcRenderer.invoke("pianxia:play-local-finish", body),
   setHome: (url) => ipcRenderer.invoke("pianxia:home", url),
   update: (body) => ipcRenderer.invoke("pianxia:update", body),
+  browserState: () => ipcRenderer.invoke("browser:state"),
+  browserChrome: (height) => ipcRenderer.invoke("browser:chrome", height),
+  browserNew: (url) => ipcRenderer.invoke("browser:new", url || ""),
+  browserApp: (realm) => ipcRenderer.invoke("browser:app", realm),
+  browserSelect: (id) => ipcRenderer.invoke("browser:select", id),
+  browserClose: (id) => ipcRenderer.invoke("browser:close", id),
+  browserGo: (url) => ipcRenderer.invoke("browser:navigate", url),
+  browserOpen: (url) => ipcRenderer.invoke("browser:open", url),
+  browserBack: () => ipcRenderer.invoke("browser:back"),
+  browserForward: () => ipcRenderer.invoke("browser:forward"),
+  browserReload: () => ipcRenderer.invoke("browser:reload"),
+  onBrowserState: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("browser:state", listener);
+    return () => ipcRenderer.removeListener("browser:state", listener);
+  },
   pickFolder: () => ipcRenderer.invoke("pianxia:pick-folder"),
   download: (body) => ipcRenderer.invoke("pianxia:download", body),
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),

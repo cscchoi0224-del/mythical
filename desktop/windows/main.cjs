@@ -9,6 +9,7 @@ const { play, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const { startUpdate } = require("./update.cjs");
 const { thumbs } = require("./thumb.cjs");
+const { installBrowser } = require("./browser.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -33,7 +34,7 @@ function readHome() {
   return "";
 }
 
-function createWindow(target) {
+function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -51,21 +52,22 @@ function createWindow(target) {
       backgroundThrottling: false,
     },
   });
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
-    return { action: "deny" };
-  });
-  void win.webContents.session.clearCache().finally(() => {
-    void win.loadURL(target);
-  });
+  const browser = installBrowser(win, readHome);
+  const fromShell = (event) => event.sender.id === win.webContents.id;
+  for (const [name, handler] of Object.entries(browser.handlers)) {
+    ipcMain.handle(`browser:${name}`, (event, ...args) => {
+      if (!fromShell(event)) return { ok: false };
+      return handler(event, ...args);
+    });
+  }
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  void win.loadFile(path.join(__dirname, "browser.html")).then(() => browser.openStart());
   return win;
 }
 
 app.whenReady().then(() => {
   void warm();
-  const fromArg = process.argv.find((arg) => /^https?:\/\//i.test(arg));
-  const home = fromArg || readHome();
-  createWindow(home || pathToFileURL(path.join(__dirname, "welcome.html")).href);
+  createWindow();
 });
 
 app.on("before-quit", () => {
@@ -82,8 +84,6 @@ ipcMain.handle("pianxia:home", (event, url) => {
   if (!/^https?:\/\//i.test(next)) return { ok: false, message: "請貼上 http 或 https 網址。" };
   fs.mkdirSync(path.dirname(homeFile()), { recursive: true });
   fs.writeFileSync(homeFile(), next);
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (win) void win.loadURL(next);
   return { ok: true };
 });
 

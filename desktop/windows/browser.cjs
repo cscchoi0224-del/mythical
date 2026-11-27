@@ -1,0 +1,270 @@
+const { app, BrowserView, session, shell } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const PARTITION = "persist:mythical-browser";
+
+function startPage() {
+  return pathToFileURL(path.join(__dirname, "start.html")).href;
+}
+
+function readEdgeFavorites() {
+  const root = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "Edge", "User Data");
+  let profile = "Default";
+  try {
+    const state = JSON.parse(fs.readFileSync(path.join(root, "Local State"), "utf8"));
+    const last = state?.profile?.last_used;
+    if (typeof last === "string" && fs.existsSync(path.join(root, last, "Bookmarks"))) profile = last;
+  } catch {
+    /* Edge 沒裝，或最愛還沒寫入 */
+  }
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(root, profile, "Bookmarks"), "utf8"));
+    const children = data?.roots?.bookmark_bar?.children;
+    return Array.isArray(children) ? children.map(slim).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function slim(item) {
+  if (!item || typeof item !== "object") return null;
+  if (item.type === "url" && typeof item.url === "string") return { type: "url", name: String(item.name || item.url), url: item.url };
+  if (item.type === "folder") {
+    const children = Array.isArray(item.children) ? item.children.map(slim).filter(Boolean) : [];
+    if (!children.length) return null;
+    return { type: "folder", name: String(item.name || "資料夾"), children };
+  }
+  return null;
+}
+
+function installBrowser(win, readHome) {
+  const tabs = new Map();
+  let seq = 0;
+  let activeId = 0;
+  let chromeHeight = 126;
+  let started = false;
+  const sess = session.fromPartition(PARTITION);
+  sess.on("will-download", (_event, item) => {
+    const name = item.getFilename() || "download";
+    item.setSavePath(path.join(app.getPath("downloads"), name));
+  });
+
+  function appUrl(realm) {
+    const home = readHome();
+    if (!home) return "";
+    try {
+      const url = new URL(home);
+      url.searchParams.set("realm", realm);
+      return url.href;
+    } catch {
+      return "";
+    }
+  }
+
+  function isAppUrl(value) {
+    const home = readHome();
+    if (!home) return false;
+    try {
+      return new URL(value).origin === new URL(home).origin;
+    } catch {
+      return false;
+    }
+  }
+
+  function send(channel, payload) {
+    if (win.isDestroyed()) return;
+    win.webContents.send(channel, payload);
+  }
+
+  function snapshot() {
+    return {
+      activeId,
+      home: readHome(),
+      favorites: readEdgeFavorites(),
+      tabs: [...tabs.values()].map((tab) => ({
+        id: tab.id,
+        kind: tab.kind,
+        title: tab.title,
+        url: tab.view.webContents.getURL(),
+        icon: tab.icon,
+        loading: tab.view.webContents.isLoading(),
+      })),
+    };
+  }
+
+  function push() {
+    send("browser:state", snapshot());
+  }
+
+  function layout() {
+    const tab = tabs.get(activeId);
+    if (!tab || win.isDestroyed()) return;
+    const [width, height] = win.getContentSize();
+    const top = Math.max(88, Math.min(220, chromeHeight));
+    tab.view.setBounds({ x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top) });
+  }
+
+  function selectTab(id) {
+    const tab = tabs.get(id);
+    if (!tab) return;
+    for (const other of tabs.values()) {
+      if (win.getBrowserViews().includes(other.view)) win.removeBrowserView(other.view);
+    }
+    win.addBrowserView(tab.view);
+    activeId = id;
+    layout();
+    push();
+  }
+
+  function wire(tab) {
+    const contents = tab.view.webContents;
+    const touch = () => push();
+    contents.on("page-title-updated", (_event, title) => {
+      tab.title = title || tab.title;
+      touch();
+    });
+    contents.on("page-favicon-updated", (_event, icons) => {
+      tab.icon = icons?.[0] || "";
+      touch();
+    });
+    contents.on("did-start-loading", touch);
+    contents.on("did-stop-loading", touch);
+    contents.on("did-navigate", touch);
+    contents.on("did-navigate-in-page", touch);
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) createTab(url, "web");
+      else if (/^[a-z][a-z0-9+.-]*:/i.test(url)) void shell.openExternal(url);
+      return { action: "deny" };
+    });
+  }
+
+  function createTab(url, kind) {
+    const id = ++seq;
+    const view = new BrowserView({
+      webPreferences: {
+        preload: isAppUrl(url) ? path.join(__dirname, "preload.cjs") : undefined,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        partition: PARTITION,
+        backgroundThrottling: false,
+      },
+    });
+    const tab = { id, view, kind, title: kind === "phoenix" ? "Phoenix" : kind === "chimera" ? "Chimera" : "新分頁", icon: "" };
+    tabs.set(id, tab);
+    wire(tab);
+    void view.webContents.loadURL(url);
+    selectTab(id);
+    return id;
+  }
+
+  function openApp(realm) {
+    const url = appUrl(realm);
+    if (!url) return { ok: false, message: "還沒有 Mythical 網址。先貼上網址，再按設為 Mythical 網址。" };
+    const existing = [...tabs.values()].find((tab) => tab.kind === realm);
+    if (existing) {
+      selectTab(existing.id);
+      if (existing.view.webContents.getURL() !== url) void existing.view.webContents.loadURL(url);
+      return { ok: true };
+    }
+    createTab(url, realm);
+    return { ok: true };
+  }
+
+  function closeTab(id) {
+    const tab = tabs.get(id);
+    if (!tab) return;
+    try { win.removeBrowserView(tab.view); } catch { /* already detached */ }
+    tab.view.webContents.destroy();
+    tabs.delete(id);
+    if (activeId !== id) {
+      push();
+      return;
+    }
+    const rest = [...tabs.keys()];
+    if (rest.length) selectTab(rest[rest.length - 1]);
+    else createTab(startPage(), "start");
+  }
+
+  function current() {
+    return tabs.get(activeId);
+  }
+
+  function normalize(input) {
+    const text = String(input || "").trim();
+    if (!text) return "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return text;
+    if (/^[\w.-]+\.[a-z]{2,}([/:?#]|$)/i.test(text)) return `https://${text}`;
+    return `https://www.bing.com/search?q=${encodeURIComponent(text)}`;
+  }
+
+  win.on("resize", layout);
+  win.on("focus", push);
+
+  return {
+    openStart() {
+      if (started) return;
+      started = true;
+      createTab(startPage(), "start");
+    },
+    handlers: {
+      state: () => snapshot(),
+      chrome(_event, height) {
+        const next = Number(height);
+        if (Number.isFinite(next)) chromeHeight = next;
+        layout();
+        return { ok: true };
+      },
+      new(_event, input) {
+        const url = normalize(input) || startPage();
+        createTab(url, url === startPage() ? "start" : "web");
+        return { ok: true };
+      },
+      app(_event, realm) {
+        if (realm !== "phoenix" && realm !== "chimera") return { ok: false, message: "沒有這個分頁。" };
+        return openApp(realm);
+      },
+      select(_event, id) {
+        selectTab(Number(id));
+        return { ok: true };
+      },
+      close(_event, id) {
+        closeTab(Number(id));
+        return { ok: true };
+      },
+      navigate(_event, input) {
+        const url = normalize(input);
+        const tab = current();
+        if (!url || !tab) return { ok: false };
+        void tab.view.webContents.loadURL(url);
+        return { ok: true };
+      },
+      open(_event, input) {
+        const url = normalize(input);
+        if (!url) return { ok: false };
+        const tab = current();
+        if (!tab || tab.kind === "phoenix" || tab.kind === "chimera") createTab(url, "web");
+        else void tab.view.webContents.loadURL(url);
+        return { ok: true };
+      },
+      back() {
+        const tab = current();
+        if (tab?.view.webContents.canGoBack()) tab.view.webContents.goBack();
+        return { ok: true };
+      },
+      forward() {
+        const tab = current();
+        if (tab?.view.webContents.canGoForward()) tab.view.webContents.goForward();
+        return { ok: true };
+      },
+      reload() {
+        current()?.view.webContents.reload();
+        return { ok: true };
+      },
+    },
+  };
+}
+
+module.exports = { installBrowser };

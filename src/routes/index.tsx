@@ -23,6 +23,20 @@ function MythicalApp() {
   }, [theme]);
 
   useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("realm");
+    if (requested !== "phoenix" && requested !== "chimera") return;
+    const apply = () => useRealm.getState().setRealm(requested);
+    const persist = (useRealm as typeof useRealm & {
+      persist?: { hasHydrated: () => boolean; onFinishHydration: (fn: () => void) => () => void };
+    }).persist;
+    if (!persist || persist.hasHydrated()) {
+      apply();
+      return;
+    }
+    return persist.onFinishHydration(apply);
+  }, []);
+
+  useEffect(() => {
     const phoenix = realm === "phoenix";
     document.title = phoenix ? "Phoenix" : "Chimera";
     const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
