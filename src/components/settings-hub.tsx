@@ -35,12 +35,9 @@ export function SettingsHub() {
   }, []);
 
   const shut = () => {
-    const close = desktopBridge()?.closeSettings;
-    if (close) {
-      void close();
-      return;
-    }
     setOpen(false);
+    const close = desktopBridge()?.closeSettings;
+    if (close) void close();
   };
 
   useEffect(() => {
@@ -106,13 +103,10 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
         <button type="button" onClick={() => paint("light")} className={cn("h-11 rounded-lg", theme === "light" ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "bg-[#26201b] text-[#f6f1e8]")}>淺色</button>
         <button type="button" onClick={() => paint("dark")} className={cn("h-11 rounded-lg", theme === "dark" ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "bg-[#26201b] text-[#f6f1e8]")}>深色</button>
       </div>
-      <Switch label="緊湊列表" detail="對話列收短一點" on={compact} onToggle={() => setCompact(!compact)} />
-      <Switch label="訊息預覽" detail="列表顯示最後一句" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
+      <Switch label="緊湊列表" on={compact} onToggle={() => setCompact(!compact)} />
+      <Switch label="訊息預覽" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
       <div className="flex items-center justify-between gap-3 border-b border-[#3c342c] py-3">
-        <span>
-          <span className="block">對話框</span>
-          <span className="block text-xs text-[#b7ab9d]">訊息泡泡的大小</span>
-        </span>
+        <span>對話框</span>
         <span className="flex rounded-full bg-[#26201b] p-1">
           {(["sm", "md", "lg"] as const).map((size) => (
             <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "text-[#b7ab9d]")}>
@@ -131,13 +125,10 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-function Switch({ label, detail, on, onToggle }: { label: string; detail: string; on: boolean; onToggle: () => void }) {
+function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
   return (
     <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 border-b border-[#3c342c] py-3 text-left">
-      <span>
-        <span className="block">{label}</span>
-        <span className="block text-xs text-[#b7ab9d]">{detail}</span>
-      </span>
+      <span>{label}</span>
       <span className={cn("h-6 w-11 rounded-full p-0.5", on ? "bg-[#d4a15a]" : "bg-[#26201b]")}>
         <span className={cn("block size-5 rounded-full bg-[#f6f1e8]", on && "translate-x-5")} />
       </span>
@@ -147,7 +138,6 @@ function Switch({ label, detail, on, onToggle }: { label: string; detail: string
 
 function BrowserSetting() {
   const [engine, setEngine] = useState("bing");
-  const [note, setNote] = useState("");
   useEffect(() => {
     void desktopBridge()?.search?.().then((result) => {
       if (result?.engine) setEngine(result.engine);
@@ -162,12 +152,7 @@ function BrowserSetting() {
           onChange={(event) => {
             const next = event.target.value === "google" ? "google" : "bing";
             setEngine(next);
-            const save = desktopBridge()?.setSearch;
-            if (!save) {
-              setNote("搜尋引擎只在 Windows 版裡生效。");
-              return;
-            }
-            void save(next).then(() => setNote("已記住。"));
+            void desktopBridge()?.setSearch?.(next);
           }}
           className="mt-1 h-11 w-full rounded-lg border border-[#3c342c] bg-[#110e0b] px-3 text-[#f6f1e8]"
         >
@@ -175,8 +160,6 @@ function BrowserSetting() {
           <option value="google">Google</option>
         </select>
       </label>
-      <p className="text-[#b7ab9d]">最愛列讀取 Edge 的收藏。要改內容，請在 Edge 裡改。</p>
-      {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
     </div>
   );
 }

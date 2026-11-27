@@ -61,9 +61,10 @@ function createWindow() {
     return win;
   }
   const fromShell = (event) => event.sender.id === win.webContents.id;
+  const fromPage = new Set(["settingsClose", "search", "searchGet"]);
   for (const [name, handler] of Object.entries(browser.handlers)) {
     ipcMain.handle(`browser:${name}`, (event, ...args) => {
-      if (!fromShell(event)) return { ok: false };
+      if (!fromShell(event) && !fromPage.has(name)) return { ok: false };
       return handler(event, ...args);
     });
   }
