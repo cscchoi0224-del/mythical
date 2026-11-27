@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { pikpakDetail, pikpakShareFile } from "@/lib/pikpak/fns";
-import { picturePayload, useShelf } from "@/lib/shelf";
-import { desktopBridge, desktopPlay } from "@/lib/desktop";
+import { useShelf } from "@/lib/shelf";
 import { withAppPrefix } from "@/lib/prefix";
 import type { CloudFile, Creds, PlayChoice } from "@/lib/pikpak/types";
 
@@ -84,34 +83,6 @@ export function FilmSheet({
   const current = choices.find((choice) => choice.id === picked) ?? choices[0];
   const src = current ? withAppPrefix(`/api/media?u=${encodeURIComponent(current.url)}`) : "";
 
-  async function openMpv() {
-    const urls = choices.filter((choice) => choice.origin).map((choice) => choice.url);
-    const list = urls.length ? urls : current ? [current.url] : [];
-    if (!list.length) {
-      setNote("這部影片暫時沒有可播放的連結。");
-      return;
-    }
-    const payload = {
-      urls: list,
-      titles: list.map(() => detail.name),
-      theme: useShelf.getState().theme,
-      ...picturePayload(),
-    };
-    setNote("");
-    try {
-      const local = await desktopPlay(payload);
-      const data = local ?? await fetch(withAppPrefix("/api/play"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      }).then((response) => response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
-      if (local?.ok && local.dlss) setNote(local.dlss);
-      else if (!data?.ok && !local?.ok) setNote(data?.message || "沒有打開 MPV。");
-    } catch {
-      setNote("沒有打開 MPV。");
-    }
-  }
-
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/80 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={detail.name || "影片"}>
       <div className="rise-in flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-panel sm:rounded-card">
@@ -148,11 +119,6 @@ export function FilmSheet({
             </div>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
-            {desktopBridge()?.play ? (
-            <button type="button" onClick={() => void openMpv()} className="h-11 rounded-lg bg-brass px-4 font-semibold text-ink">
-              用 MPV 打開
-            </button>
-            ) : null}
             <button
               type="button"
               disabled={!current}

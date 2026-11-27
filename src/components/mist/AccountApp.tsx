@@ -24,12 +24,11 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Avatar } from "@/components/mist/Avatar";
 import { RealmSwitch } from "@/components/realm-switch";
-import { desktopBridge, desktopPlayBlob } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 import { clock, dayKey, dayLabel, formatDuration, listTime } from "@/lib/mist/model";
 import { createChatTag, readChatTags, removeChatTag, tagNames, toggleChatTag, type ChatTagBook } from "@/lib/mist/chat-tags";
 import { useMist } from "@/lib/mist/store";
-import { useShelf, picturePayload } from "@/lib/shelf";
+import { useShelf } from "@/lib/shelf";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import { deliverToPikPak } from "@/lib/mist/to-pikpak";
 import { setChimeraLayer, setChimeraSides, sideClickBlocked } from "@/lib/side-buttons";
@@ -1837,19 +1836,7 @@ function MediaFrame({ chatKey, msg, album = false, onOpen }: { chatKey: string; 
           setFailed(true);
           return;
         }
-        const onDesktop = Boolean(desktopBridge()?.playLocalFinish);
-        const opened = onDesktop
-          ? await desktopPlayBlob(url, msg.media || "Telegram", {
-              theme: useShelf.getState().theme,
-              ...picturePayload(),
-            })
-          : null;
         if (signal.aborted) return;
-        if (onDesktop) {
-          if (opened?.ok) setPlayerNote([opened.dlss, opened.hdr].filter(Boolean).join(" ") || opened.message || "已用 MPV 打開");
-          else setPlayerNote(opened?.message || "MPV 沒有打開");
-          return;
-        }
         setClip(url);
       })
       .catch(() => {

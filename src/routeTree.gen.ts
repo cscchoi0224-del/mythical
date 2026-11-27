@@ -13,7 +13,6 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiDownloadRouteImport } from './routes/api/download'
 import { Route as ApiMediaRouteImport } from './routes/api/media'
 import { Route as ApiPhotoRouteImport } from './routes/api/photo'
-import { Route as ApiPlayRouteImport } from './routes/api/play'
 import { Route as ApiThumbRouteImport } from './routes/api/thumb'
 import { Route as McpIndexRouteImport } from './routes/mcp/index'
 import { Route as McpSplatRouteImport } from './routes/mcp/$'
@@ -38,11 +37,6 @@ const ApiMediaRoute = ApiMediaRouteImport.update({
 const ApiPhotoRoute = ApiPhotoRouteImport.update({
   id: '/api/photo',
   path: '/api/photo',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPlayRoute = ApiPlayRouteImport.update({
-  id: '/api/play',
-  path: '/api/play',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiThumbRoute = ApiThumbRouteImport.update({
@@ -76,7 +70,6 @@ export interface FileRoutesByFullPath {
   '/api/download': typeof ApiDownloadRoute
   '/api/media': typeof ApiMediaRoute
   '/api/photo': typeof ApiPhotoRoute
-  '/api/play': typeof ApiPlayRoute
   '/api/thumb': typeof ApiThumbRoute
   '/mcp/$': typeof McpSplatRoute
   '/mcp/': typeof McpIndexRoute
@@ -88,7 +81,6 @@ export interface FileRoutesByTo {
   '/api/download': typeof ApiDownloadRoute
   '/api/media': typeof ApiMediaRoute
   '/api/photo': typeof ApiPhotoRoute
-  '/api/play': typeof ApiPlayRoute
   '/api/thumb': typeof ApiThumbRoute
   '/mcp/$': typeof McpSplatRoute
   '/mcp': typeof McpIndexRoute
@@ -101,7 +93,6 @@ export interface FileRoutesById {
   '/api/download': typeof ApiDownloadRoute
   '/api/media': typeof ApiMediaRoute
   '/api/photo': typeof ApiPhotoRoute
-  '/api/play': typeof ApiPlayRoute
   '/api/thumb': typeof ApiThumbRoute
   '/mcp/$': typeof McpSplatRoute
   '/mcp/': typeof McpIndexRoute
@@ -115,7 +106,6 @@ export interface FileRouteTypes {
     | '/api/download'
     | '/api/media'
     | '/api/photo'
-    | '/api/play'
     | '/api/thumb'
     | '/mcp/$'
     | '/mcp/'
@@ -127,7 +117,6 @@ export interface FileRouteTypes {
     | '/api/download'
     | '/api/media'
     | '/api/photo'
-    | '/api/play'
     | '/api/thumb'
     | '/mcp/$'
     | '/mcp'
@@ -139,7 +128,6 @@ export interface FileRouteTypes {
     | '/api/download'
     | '/api/media'
     | '/api/photo'
-    | '/api/play'
     | '/api/thumb'
     | '/mcp/$'
     | '/mcp/'
@@ -152,7 +140,6 @@ export interface RootRouteChildren {
   ApiDownloadRoute: typeof ApiDownloadRoute
   ApiMediaRoute: typeof ApiMediaRoute
   ApiPhotoRoute: typeof ApiPhotoRoute
-  ApiPlayRoute: typeof ApiPlayRoute
   ApiThumbRoute: typeof ApiThumbRoute
   McpSplatRoute: typeof McpSplatRoute
   McpIndexRoute: typeof McpIndexRoute
@@ -188,13 +175,6 @@ declare module '@tanstack/react-router' {
       path: '/api/photo'
       fullPath: '/api/photo'
       preLoaderRoute: typeof ApiPhotoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/play': {
-      id: '/api/play'
-      path: '/api/play'
-      fullPath: '/api/play'
-      preLoaderRoute: typeof ApiPlayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/thumb': {
@@ -240,7 +220,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDownloadRoute: ApiDownloadRoute,
   ApiMediaRoute: ApiMediaRoute,
   ApiPhotoRoute: ApiPhotoRoute,
-  ApiPlayRoute: ApiPlayRoute,
   ApiThumbRoute: ApiThumbRoute,
   McpSplatRoute: McpSplatRoute,
   McpIndexRoute: McpIndexRoute,

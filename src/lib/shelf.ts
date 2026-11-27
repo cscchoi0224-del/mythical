@@ -5,7 +5,6 @@ import type { Creds, Pin } from "@/lib/pikpak/types";
 export type SortKey = "new" | "name" | "size";
 export type CardSize = "sm" | "md" | "lg";
 export type ThemeName = "dark" | "light";
-export type Level = "low" | "mid" | "high" | "ultra";
 
 const LOGIN_KEY = "pianxia-login";
 
@@ -31,34 +30,6 @@ export function clearLogin() {
   localStorage.removeItem(LOGIN_KEY);
 }
 
-export type PictureProfile = {
-  id: string;
-  name: string;
-  nvidiaSr: boolean;
-  nvidiaHdr: boolean;
-  openHdr: boolean;
-  dlss5: boolean;
-  dlaa: boolean;
-  dlssNeural: boolean;
-  dlssScale: "100" | "75" | "50";
-  dlssPasses: "1" | "2" | "3" | "4";
-  dlssStrength: "low" | "mid" | "high";
-  dlssNetwork: "a" | "b";
-  dlssMask: boolean;
-  fullscreen: boolean;
-  sharpen: "off" | "unsharp" | "adaptive" | "adaptive-sharpen";
-  sharpenLevel: Level;
-  denoise: "off" | "hqdn3d" | "anime4k" | "nlmeans" | "nlmeans-lite";
-  denoiseLevel: Level;
-  deband: "off" | Level;
-  closeOnEnd: boolean;
-  interpolate: boolean;
-  renderer: "gpu-next" | "gpu";
-  gpuApi: "d3d11" | "vulkan" | "opengl";
-  scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
-  shader: "off" | "light" | "strong" | Level | "artcnn" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
-};
-
 type Shelf = {
   deviceId: string;
   username: string;
@@ -68,31 +39,6 @@ type Shelf = {
   theme: ThemeName;
   defaultSort: SortKey;
   cardSize: CardSize;
-  nvidiaSr: boolean;
-  nvidiaHdr: boolean;
-  openHdr: boolean;
-  dlss5: boolean;
-  dlaa: boolean;
-  dlssNeural: boolean;
-  dlssScale: "100" | "75" | "50";
-  dlssPasses: "1" | "2" | "3" | "4";
-  dlssStrength: "low" | "mid" | "high";
-  dlssNetwork: "a" | "b";
-  dlssMask: boolean;
-  fullscreen: boolean;
-  sharpen: "off" | "unsharp" | "adaptive" | "adaptive-sharpen";
-  sharpenLevel: Level;
-  denoise: "off" | "hqdn3d" | "anime4k" | "nlmeans" | "nlmeans-lite";
-  denoiseLevel: Level;
-  deband: "off" | Level;
-  closeOnEnd: boolean;
-  interpolate: boolean;
-  renderer: "gpu-next" | "gpu";
-  gpuApi: "d3d11" | "vulkan" | "opengl";
-  scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
-  shader: "off" | "light" | "strong" | Level | "artcnn" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
-  pictureProfiles: PictureProfile[];
-  activePicture: string;
   saveFolder: { id: string; name: string } | null;
   setSaveFolder: (saveFolder: { id: string; name: string } | null) => void;
   setDeviceId: (deviceId: string) => void;
@@ -102,32 +48,6 @@ type Shelf = {
   setTheme: (theme: ThemeName) => void;
   setDefaultSort: (defaultSort: SortKey) => void;
   setCardSize: (cardSize: CardSize) => void;
-  setNvidiaSr: (nvidiaSr: boolean) => void;
-  setNvidiaHdr: (nvidiaHdr: boolean) => void;
-  setOpenHdr: (openHdr: boolean) => void;
-  setDlss5: (dlss5: boolean) => void;
-  setDlaa: (dlaa: boolean) => void;
-  setDlssNeural: (dlssNeural: boolean) => void;
-  setDlssScale: (dlssScale: Shelf["dlssScale"]) => void;
-  setDlssPasses: (dlssPasses: Shelf["dlssPasses"]) => void;
-  setDlssStrength: (dlssStrength: Shelf["dlssStrength"]) => void;
-  setDlssNetwork: (dlssNetwork: Shelf["dlssNetwork"]) => void;
-  setDlssMask: (dlssMask: boolean) => void;
-  setFullscreen: (fullscreen: boolean) => void;
-  setSharpen: (sharpen: Shelf["sharpen"]) => void;
-  setSharpenLevel: (sharpenLevel: Level) => void;
-  setDenoise: (denoise: Shelf["denoise"]) => void;
-  setDenoiseLevel: (denoiseLevel: Level) => void;
-  setDeband: (deband: Shelf["deband"]) => void;
-  setCloseOnEnd: (closeOnEnd: boolean) => void;
-  setInterpolate: (interpolate: boolean) => void;
-  setRenderer: (renderer: Shelf["renderer"]) => void;
-  setGpuApi: (gpuApi: Shelf["gpuApi"]) => void;
-  setScale: (scale: Shelf["scale"]) => void;
-  setShader: (shader: Shelf["shader"]) => void;
-  savePicture: (name: string) => void;
-  applyPicture: (id: string) => void;
-  deletePicture: (id: string) => void;
   addPins: (incoming: Pin[]) => void;
   removePin: (id: string) => void;
   renamePin: (id: string, name: string) => void;
@@ -146,31 +66,6 @@ export const useShelf = create<Shelf>()(
       theme: "dark",
       defaultSort: "new",
       cardSize: "lg",
-      nvidiaSr: false,
-      nvidiaHdr: false,
-      openHdr: false,
-      dlss5: false,
-      dlaa: true,
-      dlssNeural: true,
-      dlssScale: "100",
-      dlssPasses: "1",
-      dlssStrength: "mid",
-      dlssNetwork: "a",
-      dlssMask: false,
-      fullscreen: true,
-      sharpen: "off",
-      sharpenLevel: "mid",
-      denoise: "off",
-      denoiseLevel: "mid",
-      deband: "mid",
-      closeOnEnd: false,
-      interpolate: true,
-      renderer: "gpu-next",
-      gpuApi: "d3d11",
-      scale: "sharp",
-      shader: "off",
-      pictureProfiles: [],
-      activePicture: "",
       saveFolder: null,
       setSaveFolder: (saveFolder) => set({ saveFolder }),
       setDeviceId: (deviceId) => set({ deviceId }),
@@ -180,57 +75,6 @@ export const useShelf = create<Shelf>()(
       setTheme: (theme) => set({ theme }),
       setDefaultSort: (defaultSort) => set({ defaultSort }),
       setCardSize: (cardSize) => set({ cardSize }),
-      setNvidiaSr: (nvidiaSr) => set({ nvidiaSr }),
-      setNvidiaHdr: (nvidiaHdr) => set({ nvidiaHdr }),
-      setOpenHdr: (openHdr) => set({ openHdr }),
-      setDlss5: (dlss5) => set({ dlss5 }),
-      setDlaa: (dlaa) => set(dlaa ? { dlaa, dlssScale: "100" } : { dlaa }),
-      setDlssNeural: (dlssNeural) => set({ dlssNeural }),
-      setDlssScale: (dlssScale) => set(dlssScale === "100" ? { dlssScale } : { dlssScale, dlaa: false }),
-      setDlssPasses: (dlssPasses) => set({ dlssPasses }),
-      setDlssStrength: (dlssStrength) => set({ dlssStrength }),
-      setDlssNetwork: (dlssNetwork) => set({ dlssNetwork }),
-      setDlssMask: (dlssMask) => set({ dlssMask }),
-      setFullscreen: (fullscreen) => set({ fullscreen }),
-      setSharpen: (sharpen) => set({ sharpen }),
-      setSharpenLevel: (sharpenLevel) => set({ sharpenLevel }),
-      setDenoise: (denoise) => set({ denoise }),
-      setDenoiseLevel: (denoiseLevel) => set({ denoiseLevel }),
-      setDeband: (deband) => set({ deband }),
-      setCloseOnEnd: (closeOnEnd) => set({ closeOnEnd }),
-      setInterpolate: (interpolate) => set({ interpolate }),
-      setRenderer: (renderer) => set({ renderer }),
-      setGpuApi: (gpuApi) => set({ gpuApi }),
-      setScale: (scale) => set({ scale }),
-      setShader: (shader) => set({ shader }),
-      savePicture: (name) => set((state) => {
-        const title = name.trim().slice(0, 40);
-        if (!title) return state;
-        const shot = pictureSnapshot(state);
-        const found = state.pictureProfiles.find((item) => item.name === title);
-        if (found) {
-          return {
-            pictureProfiles: state.pictureProfiles.map((item) => item.id === found.id ? { ...item, ...shot, name: title } : item),
-            activePicture: found.id,
-          };
-        }
-        const id = `p${Date.now().toString(36)}`;
-        return {
-          pictureProfiles: [...state.pictureProfiles, { id, name: title, ...shot }],
-          activePicture: id,
-        };
-      }),
-      applyPicture: (id) => set((state) => {
-        if (!id) return { activePicture: "" };
-        const profile = state.pictureProfiles.find((item) => item.id === id);
-        if (!profile) return { activePicture: "" };
-        const { id: _id, name: _name, ...shot } = profile;
-        return { ...shot, activePicture: id };
-      }),
-      deletePicture: (id) => set((state) => ({
-        pictureProfiles: state.pictureProfiles.filter((item) => item.id !== id),
-        activePicture: state.activePicture === id ? "" : state.activePicture,
-      })),
       addPins: (incoming) =>
         set((state) => {
           const next = state.pins.slice();
@@ -263,31 +107,6 @@ export const useShelf = create<Shelf>()(
         theme: state.theme,
         defaultSort: state.defaultSort,
         cardSize: state.cardSize,
-        nvidiaSr: state.nvidiaSr,
-        nvidiaHdr: state.nvidiaHdr,
-        openHdr: state.openHdr,
-        dlss5: state.dlss5,
-        dlaa: state.dlaa,
-        dlssNeural: state.dlssNeural,
-        dlssScale: state.dlssScale,
-        dlssPasses: state.dlssPasses,
-        dlssStrength: state.dlssStrength,
-        dlssNetwork: state.dlssNetwork,
-        dlssMask: state.dlssMask,
-        fullscreen: state.fullscreen,
-        sharpen: state.sharpen,
-        sharpenLevel: state.sharpenLevel,
-        denoise: state.denoise,
-        denoiseLevel: state.denoiseLevel,
-        deband: state.deband,
-        closeOnEnd: state.closeOnEnd,
-        interpolate: state.interpolate,
-        renderer: state.renderer,
-        gpuApi: state.gpuApi,
-        scale: state.scale,
-        shader: state.shader,
-        pictureProfiles: state.pictureProfiles,
-        activePicture: state.activePicture,
         saveFolder: state.saveFolder,
       }),
     },
@@ -297,65 +116,4 @@ export const useShelf = create<Shelf>()(
 export function preferredFolder(fallback = "") {
   const id = useShelf.getState().saveFolder?.id ?? "";
   return id || fallback;
-}
-
-export function pictureSnapshot(state: {
-  nvidiaSr: boolean;
-  nvidiaHdr: boolean;
-  openHdr: boolean;
-  dlss5: boolean;
-  dlaa: boolean;
-  dlssNeural: boolean;
-  dlssScale: "100" | "75" | "50";
-  dlssPasses: "1" | "2" | "3" | "4";
-  dlssStrength: "low" | "mid" | "high";
-  dlssNetwork: "a" | "b";
-  dlssMask: boolean;
-  fullscreen: boolean;
-  sharpen: PictureProfile["sharpen"];
-  sharpenLevel: Level;
-  denoise: PictureProfile["denoise"];
-  denoiseLevel: Level;
-  deband: PictureProfile["deband"];
-  closeOnEnd: boolean;
-  interpolate: boolean;
-  renderer: PictureProfile["renderer"];
-  gpuApi: PictureProfile["gpuApi"];
-  scale: PictureProfile["scale"];
-  shader: PictureProfile["shader"];
-}) {
-  return {
-    nvidiaSr: state.nvidiaSr,
-    nvidiaHdr: state.nvidiaHdr,
-    openHdr: state.openHdr,
-    dlss5: state.dlss5,
-    dlaa: state.dlaa,
-    dlssNeural: state.dlssNeural,
-    dlssScale: state.dlssScale,
-    dlssPasses: state.dlssPasses,
-    dlssStrength: state.dlssStrength,
-    dlssNetwork: state.dlssNetwork,
-    dlssMask: state.dlssMask,
-    fullscreen: state.fullscreen,
-    sharpen: state.sharpen,
-    sharpenLevel: state.sharpenLevel,
-    denoise: state.denoise,
-    denoiseLevel: state.denoiseLevel,
-    deband: state.deband,
-    closeOnEnd: state.closeOnEnd,
-    interpolate: Boolean(state.interpolate),
-    renderer: state.renderer,
-    gpuApi: state.gpuApi,
-    scale: state.scale,
-    shader: state.shader,
-  };
-}
-
-export function picturePayload() {
-  const shot = pictureSnapshot(useShelf.getState());
-  return {
-    ...shot,
-    superResolution: shot.nvidiaSr,
-    hdr: shot.nvidiaHdr,
-  };
 }
