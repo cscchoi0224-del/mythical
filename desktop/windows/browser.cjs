@@ -203,6 +203,48 @@ function installBrowser(win, readHome) {
     try { win.removeBrowserView(settingsView); } catch { /* already detached */ }
   }
 
+  let sideAt = 0;
+  function sideNavigate(dir) {
+    const now = Date.now();
+    if (now - sideAt < 350) return;
+    sideAt = now;
+    if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
+      if (dir < 0) {
+        hideSettings();
+        layout();
+      }
+      return;
+    }
+    const tab = tabs.get(activeId);
+    if (!tab) return;
+    if (tab.kind === "phoenix" || tab.kind === "chimera") {
+      const button = dir < 0 ? 3 : 4;
+      void tab.view.webContents.executeJavaScript(`window.__mythicalSide && window.__mythicalSide(${button})`).catch(() => undefined);
+      return;
+    }
+    const contents = tab.view.webContents;
+    if (dir < 0 && contents.canGoBack()) contents.goBack();
+    else if (dir > 0 && contents.canGoForward()) contents.goForward();
+  }
+
+  function watchSide(contents) {
+    contents.on("before-mouse-event", (event, mouse) => {
+      const button = mouse && mouse.button;
+      const dir = button === "back" || button === 3 ? -1 : button === "forward" || button === 4 ? 1 : 0;
+      if (!dir) return;
+      const type = String(mouse.type || "");
+      if (type && type !== "mouseDown" && type !== "mousedown") return;
+      event.preventDefault();
+      sideNavigate(dir);
+    });
+  }
+
+  win.on("app-command", (event, cmd) => {
+    if (cmd !== "browser-backward" && cmd !== "browser-forward") return;
+    event.preventDefault();
+    sideNavigate(cmd === "browser-backward" ? -1 : 1);
+  });
+
   function selectTab(id) {
     const tab = tabs.get(id);
     if (!tab) return;
@@ -218,6 +260,7 @@ function installBrowser(win, readHome) {
 
   function wire(tab) {
     const contents = tab.view.webContents;
+    watchSide(contents);
     const touch = () => push();
     contents.on("page-title-updated", (_event, title) => {
       tab.title = title || tab.title;
@@ -421,6 +464,7 @@ function installBrowser(win, readHome) {
             },
           });
           settingsView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+          watchSide(settingsView.webContents);
           await settingsView.webContents.loadURL(target.href);
         }
         if (!win.getBrowserViews().includes(settingsView)) win.addBrowserView(settingsView);

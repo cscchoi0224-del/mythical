@@ -32,7 +32,7 @@ import { useMist } from "@/lib/mist/store";
 import { useShelf, picturePayload } from "@/lib/shelf";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import { deliverToPikPak } from "@/lib/mist/to-pikpak";
-import { sideClickBlocked } from "@/lib/side-buttons";
+import { setChimeraLayer, setChimeraSides, sideClickBlocked } from "@/lib/side-buttons";
 import {
   forwardMessage,
   humanize,
@@ -367,6 +367,7 @@ export function AccountApp() {
   };
 
   const openRow = (key: string) => {
+    forwardChat.current = null;
     setActive(key);
     setRows((list) => list.map((row) => (row.key === key ? { ...row, unread: 0 } : row)));
     setArchived((list) => list.map((row) => (row.key === key ? { ...row, unread: 0 } : row)));
@@ -391,6 +392,40 @@ export function AccountApp() {
       })
       .finally(() => setPendingKey((current) => (current === key ? null : current)));
   };
+
+  const forwardChat = useRef<string | null>(null);
+  const menuKeyRef = useRef(menuKey);
+  const tagForRef = useRef(tagFor);
+  const openRowRef = useRef(openRow);
+  menuKeyRef.current = menuKey;
+  tagForRef.current = tagFor;
+  openRowRef.current = openRow;
+
+  useEffect(() => {
+    setChimeraSides({
+      back: () => {
+        if (menuKeyRef.current) {
+          setMenuKey(null);
+          return;
+        }
+        if (tagForRef.current) {
+          setTagFor(null);
+          return;
+        }
+        if (!activeRef.current) return;
+        forwardChat.current = activeRef.current;
+        setActive(null);
+      },
+      forward: () => {
+        if (activeRef.current) return;
+        const key = forwardChat.current;
+        if (!key) return;
+        forwardChat.current = null;
+        openRowRef.current(key);
+      },
+    });
+    return () => setChimeraSides(null);
+  }, []);
 
   const openInside = (row: LiveRow, messageId?: number) => {
     setMode("inbox");
@@ -1148,6 +1183,37 @@ function Conversation({
   const loadingRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pictureRef = useRef(pictureId);
+  const threadRef = useRef(threadId);
+  const forwardRef = useRef(forwardId);
+  const confirmRef = useRef(confirmDelete);
+  pictureRef.current = pictureId;
+  threadRef.current = threadId;
+  forwardRef.current = forwardId;
+  confirmRef.current = confirmDelete;
+
+  useEffect(() => {
+    setChimeraLayer(() => {
+      if (pictureRef.current != null) {
+        setPictureId(null);
+        return true;
+      }
+      if (threadRef.current != null) {
+        setThreadId(null);
+        return true;
+      }
+      if (forwardRef.current != null) {
+        setForwardId(null);
+        return true;
+      }
+      if (confirmRef.current) {
+        setConfirmDelete(false);
+        return true;
+      }
+      return false;
+    });
+    return () => setChimeraLayer(null);
+  }, []);
 
   useEffect(() => {
     stick.current = true;
