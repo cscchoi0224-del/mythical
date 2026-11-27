@@ -9,9 +9,7 @@ import {
   Copy,
   Forward,
   Loader2,
-  LogOut,
   MessageCircle,
-  Moon,
   MoreHorizontal,
   Paperclip,
   Pin,
@@ -20,7 +18,6 @@ import {
   Search,
   Send,
   Settings,
-  Sun,
   Tag,
   Trash2,
   X,
@@ -104,16 +101,10 @@ function bodyOf(msg: LiveMsg) {
 }
 
 export function AccountApp() {
-  const theme = useMist((s) => s.theme);
-  const setTheme = useMist((s) => s.setTheme);
   const compact = useMist((s) => s.compact);
-  const setCompact = useMist((s) => s.setCompact);
-  const frame = useMist((s) => s.frame);
-  const setFrame = useMist((s) => s.setFrame);
   const listWidth = useMist((s) => s.listWidth);
   const setListWidth = useMist((s) => s.setListWidth);
   const showPreview = useMist((s) => s.showPreview);
-  const setShowPreview = useMist((s) => s.setShowPreview);
 
   const initial = savedCreds();
   const [gate, setGate] = useState<Gate>(() => (initial && hasSession() ? "checking" : "auth"));
@@ -149,10 +140,8 @@ export function AccountApp() {
   const [olderDone, setOlderDone] = useState<Record<string, boolean>>({});
   const [threadError, setThreadError] = useState("");
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const [settings, setSettings] = useState(false);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [toast, setToast] = useState("");
-  const [confirmOut, setConfirmOut] = useState(false);
   const history = useRef(new Set<string>());
 
   const rowsRef = useRef(rows);
@@ -294,11 +283,6 @@ export function AccountApp() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (settings) {
-        setSettings(false);
-        setConfirmOut(false);
-        return;
-      }
       if (menuKey) {
         setMenuKey(null);
         return;
@@ -307,7 +291,7 @@ export function AccountApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settings, menuKey, active]);
+  }, [menuKey, active]);
 
   const startLogin = async () => {
     const id = Number(apiId.trim());
@@ -521,8 +505,6 @@ export function AccountApp() {
     setActive(null);
     setMe("");
     setSynced(false);
-    setSettings(false);
-    setConfirmOut(false);
     setMode("inbox");
   };
 
@@ -697,91 +679,6 @@ export function AccountApp() {
           </section>
         </div>
       )}
-
-      {settings ? (
-        <Scrim
-          onClose={() => {
-            setSettings(false);
-            setConfirmOut(false);
-          }}
-        >
-          <aside className="mist-drawer absolute inset-y-0 right-0 flex w-full max-w-sm flex-col bg-panel">
-            <SheetHead
-              title="設定"
-              onClose={() => {
-                setSettings(false);
-                setConfirmOut(false);
-              }}
-            />
-            <div className="scroll min-h-0 flex-1 overflow-y-auto px-4 pb-8">
-              <p className="pt-2 text-xs font-medium text-faint">帳號</p>
-              <p className="mt-1 text-base font-semibold">{me || "已登入"}</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted">工作階段、api_id、api_hash 和電話都記在這部裝置，下次不用重填。不會送到奇美拉的伺服器。</p>
-              <p className="pt-6 pb-2 text-xs font-medium text-faint">外觀</p>
-              <div className="grid grid-cols-2 gap-2">
-                <Choice
-                  on={theme === "light"}
-                  label="淺色"
-                  icon={<Sun className="size-4" />}
-                  onClick={() => {
-                    setTheme("light");
-                    useShelf.getState().setTheme("light");
-                  }}
-                />
-                <Choice
-                  on={theme === "dark"}
-                  label="深色"
-                  icon={<Moon className="size-4" />}
-                  onClick={() => {
-                    setTheme("dark");
-                    useShelf.getState().setTheme("dark");
-                  }}
-                />
-              </div>
-              <div className="mt-4 flex flex-col">
-                <Toggle label="緊湊列表" detail="對話列收短一點" on={compact} onToggle={() => setCompact(!compact)} />
-                <div className="flex items-center gap-3 border-b border-line py-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">對話框</span>
-                    <span className="block text-xs text-muted">訊息泡泡的大小</span>
-                  </span>
-                  <span className="flex rounded-full bg-mist p-1">
-                    {(["sm", "md", "lg"] as const).map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setFrame(size)}
-                        className={cn("h-8 rounded-full px-3 text-xs font-medium", frame === size ? "bg-brass text-on-mint" : "text-muted")}
-                      >
-                        {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
-                      </button>
-                    ))}
-                  </span>
-                </div>
-                <Toggle label="訊息預覽" detail="列表顯示最後一句" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
-              </div>
-              {confirmOut ? (
-                <div className="mt-6 grid gap-2">
-                  <button type="button" className="h-12 rounded-lg bg-brass text-sm font-semibold text-on-mint" onClick={() => void signOut(false)}>
-                    登出，下次不用重填
-                  </button>
-                  <button type="button" className="h-12 rounded-full bg-mist text-sm font-medium" onClick={() => void signOut(true)}>
-                    登出並清除金鑰
-                  </button>
-                  <button type="button" className="h-11 text-sm text-muted" onClick={() => setConfirmOut(false)}>
-                    取消
-                  </button>
-                </div>
-              ) : (
-                <button type="button" onClick={() => setConfirmOut(true)} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-mist text-sm font-medium">
-                  <LogOut className="size-4" />
-                  登出
-                </button>
-              )}
-            </div>
-          </aside>
-        </Scrim>
-      ) : null}
 
       {menuRow ? (
         <BottomSheet title={menuRow.title} onClose={() => setMenuKey(null)}>
@@ -1772,17 +1669,6 @@ function Scrim({ onClose, children }: { onClose: () => void; children: ReactNode
   );
 }
 
-function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
-  return (
-    <div className="pt-safe flex items-center gap-2 px-2">
-      <button type="button" className="grid size-11 place-items-center rounded-full" aria-label="關閉" onClick={onClose}>
-        <X className="size-5" />
-      </button>
-      <h2 className="text-lg font-semibold">{title}</h2>
-    </div>
-  );
-}
-
 function BottomSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <Scrim onClose={onClose}>
@@ -1800,29 +1686,6 @@ function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; 
     <button type="button" onClick={onClick} className="flex h-12 w-full items-center gap-3 text-left text-base">
       <span className="text-mint">{icon}</span>
       {label}
-    </button>
-  );
-}
-
-function Choice({ on, label, icon, onClick }: { on: boolean; label: string; icon: ReactNode; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className={cn("flex h-11 items-center justify-center gap-2 rounded-full text-sm font-medium", on ? "bg-brass text-on-mint" : "bg-mist text-muted")}>
-      {icon}
-      {label}
-    </button>
-  );
-}
-
-function Toggle({ label, detail, on, onToggle }: { label: string; detail: string; on: boolean; onToggle: () => void }) {
-  return (
-    <button type="button" onClick={onToggle} className="flex items-center gap-3 border-b border-line py-3 text-left">
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{label}</span>
-        <span className="block text-xs text-muted">{detail}</span>
-      </span>
-      <span className={cn("grid h-7 w-12 place-items-center rounded-full px-1", on ? "bg-mint" : "bg-mist")}>
-        <span className={cn("size-5 rounded-full bg-panel", on ? "translate-x-2.5" : "-translate-x-2.5")} />
-      </span>
     </button>
   );
 }

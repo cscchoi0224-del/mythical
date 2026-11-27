@@ -4,10 +4,8 @@ import {
   BellOff,
   FileText,
   MapPin,
-  Moon,
   Phone,
   Pin,
-  Sun,
   Video,
   X,
 } from "lucide-react";
@@ -15,12 +13,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/mist/Avatar";
 import { DIRECTORY, EMPTY_MESSAGES, formatDuration, snippet, sortChats } from "@/lib/mist/model";
 import { useMist } from "@/lib/mist/store";
-import { cn } from "@/lib/utils";
 
 export function Sheets() {
   return (
     <>
-      <SettingsSheet />
       <NewChatSheet />
       <ChatMenuSheet />
       <ProfileSheet />
@@ -36,107 +32,6 @@ function Scrim({ onClose, children }: { onClose: () => void; children: ReactNode
     <div className="mist-fade fixed inset-0 z-sheet">
       <button type="button" aria-label="關閉" className="absolute inset-0 bg-scrim" onClick={onClose} />
       {children}
-    </div>
-  );
-}
-
-function SettingsSheet() {
-  const open = useMist((s) => s.settingsOpen);
-  const theme = useMist((s) => s.theme);
-  const compact = useMist((s) => s.compact);
-  const readReceipts = useMist((s) => s.readReceipts);
-  const showPreview = useMist((s) => s.showPreview);
-  const setTheme = useMist((s) => s.setTheme);
-  const setCompact = useMist((s) => s.setCompact);
-  const setReadReceipts = useMist((s) => s.setReadReceipts);
-  const setShowPreview = useMist((s) => s.setShowPreview);
-  const setSettingsOpen = useMist((s) => s.setSettingsOpen);
-  const resetDemo = useMist((s) => s.resetDemo);
-  if (!open) return null;
-  return (
-    <Scrim onClose={() => setSettingsOpen(false)}>
-      <aside className="mist-drawer absolute inset-y-0 right-0 flex w-full max-w-sm flex-col bg-panel text-ink">
-        <SheetHead title="設定" onClose={() => setSettingsOpen(false)} />
-        <div className="scroll min-h-0 flex-1 overflow-y-auto px-4 pb-8">
-          <p className="pt-2 pb-2 text-xs font-medium text-faint">外觀</p>
-          <div className="grid grid-cols-2 gap-2">
-            <ThemeButton on={theme === "light"} label="淺色" icon={<Sun className="size-4" />} onClick={() => setTheme("light")} />
-            <ThemeButton on={theme === "dark"} label="深色" icon={<Moon className="size-4" />} onClick={() => setTheme("dark")} />
-          </div>
-          <div className="mt-6 flex flex-col">
-            <SwitchRow label="緊湊列表" detail="對話列收短一點" on={compact} onToggle={() => setCompact(!compact)} />
-            <SwitchRow label="已讀回條" detail="送出後顯示雙勾" on={readReceipts} onToggle={() => setReadReceipts(!readReceipts)} />
-            <SwitchRow label="訊息預覽" detail="列表顯示最後一句" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
-          </div>
-          <p className="pt-6 text-sm leading-relaxed text-muted">
-            霧訊是順滑的第三方訊息介面。對話存在這部裝置，不經過另一個帳號。長按對話可以置頂、靜音或封存。
-          </p>
-          <button
-            type="button"
-            onClick={resetDemo}
-            className="mt-6 h-11 w-full rounded-full bg-mist text-sm font-medium"
-          >
-            還原示範對話
-          </button>
-        </div>
-      </aside>
-    </Scrim>
-  );
-}
-
-function ThemeButton({
-  on,
-  label,
-  icon,
-  onClick,
-}: {
-  on: boolean;
-  label: string;
-  icon: ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex h-11 items-center justify-center gap-2 rounded-full text-sm font-medium",
-        on ? "bg-brass text-on-mint" : "bg-mist text-muted",
-      )}
-    >
-      {icon}
-      {label}
-    </button>
-  );
-}
-
-function SwitchRow({
-  label,
-  detail,
-  on,
-  onToggle,
-}: {
-  label: string;
-  detail: string;
-  on: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <div className="flex items-center gap-3 border-b border-line py-3">
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{label}</span>
-        <span className="block text-xs text-muted">{detail}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        onClick={onToggle}
-        className={cn("flex h-7 w-12 shrink-0 items-center rounded-full p-0.5", on ? "bg-mint" : "bg-line")}
-      >
-        <span className={cn("size-6 rounded-full bg-panel transition-transform", on && "translate-x-5")} />
-      </button>
     </div>
   );
 }

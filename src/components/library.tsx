@@ -3308,7 +3308,7 @@ function Library() {
 							className: "mb-4 flex items-center justify-between",
 							children: [/* @__PURE__ */ jsx("h2", {
 								className: "font-display text-2xl",
-								children: drawer === "share" ? "分享" : drawer === "mcp" ? "連接 Grok" : "設定"
+								children: drawer === "share" ? "分享" : "連接 Grok"
 							}), /* @__PURE__ */ jsx("button", {
 								type: "button",
 								className: "grid size-11 place-items-center",
@@ -3367,7 +3367,6 @@ function Library() {
 								}) : null
 							]
 						}) : null,
-						drawer === "settings" ? /* @__PURE__ */ jsx(Settings, { quota }) : null,
 						drawer === "mcp" ? /* @__PURE__ */ jsxs("div", {
 							className: "space-y-3 text-sm leading-normal text-mist",
 							children: [
@@ -3682,19 +3681,15 @@ var LEVELS = [
 function Fold({ title, open, onToggle, children }) {
 	return /* @__PURE__ */ jsxs("section", {
 		className: "overflow-hidden rounded-lg border border-line",
-		children: [/* @__PURE__ */ jsxs("div", {
-			className: "flex items-center gap-2 px-3",
-			children: [/* @__PURE__ */ jsx("p", {
+		children: [/* @__PURE__ */ jsxs("button", {
+			type: "button",
+			className: "flex w-full items-center gap-2 px-3 text-left",
+			"aria-expanded": open,
+			onClick: onToggle,
+			children: [/* @__PURE__ */ jsx("span", {
 				className: "min-w-0 flex-1 py-3 font-semibold text-ivory",
 				children: title
-			}), /* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "grid size-10 shrink-0 place-items-center text-ivory",
-				"aria-expanded": open,
-				"aria-label": open ? `收合${title}` : `打開${title}`,
-				onClick: onToggle,
-				children: /* @__PURE__ */ jsx(ChevronRight, { className: `fold-chevron size-4 ${open ? "is-open" : ""}` })
-			})]
+			}), /* @__PURE__ */ jsx(ChevronRight, { className: `fold-chevron size-4 ${open ? "is-open" : ""}` })]
 		}), /* @__PURE__ */ jsx("div", {
 			className: `fold-body ${open ? "is-open" : ""}`,
 			children: /* @__PURE__ */ jsx("div", {
@@ -3802,7 +3797,7 @@ function SaveFolderSetting() {
 		]
 	});
 }
-export function Settings({ quota }) {
+export function Settings({ quota, startOpen = false, onLogout }) {
 	const username = useShelf((s) => s.username);
 	const theme = useShelf((s) => s.theme);
 	const setTheme = useShelf((s) => s.setTheme);
@@ -3835,10 +3830,8 @@ export function Settings({ quota }) {
 	const set = useShelf;
 	const [downloadDir, setDownloadDir] = useState("");
 	const [profileName, setProfileName] = useState("");
-	const [homeUrl, setHomeUrl] = useState("");
-	const [homeNote, setHomeNote] = useState("");
 	const logout = useShelf((s) => s.logout);
-	const [openGroups, setOpenGroups] = useState(() => new Set());
+	const [openGroups, setOpenGroups] = useState(() => startOpen ? new Set(["shelf", "picture", "nvidia", "play"]) : new Set());
 	function toggleGroup(id) {
 		setOpenGroups((current) => {
 			const next = new Set(current);
@@ -3850,7 +3843,6 @@ export function Settings({ quota }) {
 	useEffect(() => {
 		const named = readDownloadPath()?.name || "";
 		readDownloadDir().then((handle) => setDownloadDir(named || handle?.name || ""));
-		setHomeUrl(window.location.href);
 	}, []);
 	useEffect(() => {
 		const current = profiles.find((item) => item.id === activePicture);
@@ -4175,7 +4167,10 @@ export function Settings({ quota }) {
 			/* @__PURE__ */ jsx("button", {
 				type: "button",
 				className: "inline-flex h-11 items-center gap-2 rounded-lg border border-line px-4 text-ivory",
-				onClick: logout,
+				onClick: () => {
+					logout();
+					onLogout?.();
+				},
 				children: [/* @__PURE__ */ jsx(LogOut, { className: "size-4" }), "登出"]
 			})
 		]
