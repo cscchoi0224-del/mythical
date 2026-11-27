@@ -80,27 +80,47 @@ async function startUpdate({ url, pageUrl, appDir, exe }) {
   try {
     await download(url, zip);
     const stat = fs.statSync(zip);
-    if (stat.size < 1000 || stat.size > MAX_BYTES) throw new Error("更新包不正確。");
+    const head = fs.readFileSync(zip).subarray(0, 2).toString();
+    if (stat.size < 1000 || stat.size > MAX_BYTES || head !== "PK") throw new Error("更新包不正確。");
     await runPowerShell(
       "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath $env:MYTHICAL_ZIP -DestinationPath $env:MYTHICAL_OUT -Force; if (-not (Test-Path -LiteralPath (Join-Path $env:MYTHICAL_OUT 'main.cjs'))) { throw '更新包不完整。' }",
       { MYTHICAL_ZIP: zip, MYTHICAL_OUT: out },
     );
-    const child = spawn(
-      "powershell.exe",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; while (Get-Process -Id $env:MYTHICAL_PID -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 300 }; Start-Sleep -Seconds 1; Copy-Item -LiteralPath (Join-Path $env:MYTHICAL_OUT '*') -Destination $env:MYTHICAL_DEST -Recurse -Force; Start-Process -FilePath $env:MYTHICAL_EXE"],
-      {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-        env: {
-          ...process.env,
-          MYTHICAL_OUT: out,
-          MYTHICAL_PID: String(process.pid),
-          MYTHICAL_DEST: appDir,
-          MYTHICAL_EXE: exe,
-        },
-      },
-    );
+    const scriptPath = path.join(work, "apply.ps1");
+    const launchPath = path.join(work, "apply.cmd");
+    fs.writeFileSync(scriptPath, [
+      "$ErrorActionPreference = 'Stop'",
+      "$ProgressPreference = 'SilentlyContinue'",
+      "$log = Join-Path $env:TEMP 'mythical-update.log'",
+      "try {",
+      "  $deadline = (Get-Date).AddMinutes(2)",
+      "  while ((Get-Process -Id $env:MYTHICAL_PID -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 300 }",
+      "  Start-Sleep -Seconds 1",
+      "  if (-not (Test-Path -LiteralPath (Join-Path $env:MYTHICAL_OUT 'main.cjs'))) { throw '更新包不完整。' }",
+      "  New-Item -ItemType Directory -Force -Path $env:MYTHICAL_DEST | Out-Null",
+      "  Get-ChildItem -LiteralPath $env:MYTHICAL_OUT -Force | ForEach-Object {",
+      "    Copy-Item -LiteralPath $_.FullName -Destination $env:MYTHICAL_DEST -Recurse -Force",
+      "  }",
+      "  if (-not (Test-Path -LiteralPath (Join-Path $env:MYTHICAL_DEST 'main.cjs'))) { throw '複製後找不到主程式。' }",
+      "  Set-Content -LiteralPath $log -Value 'ok' -Encoding ascii",
+      "} catch {",
+      "  Set-Content -LiteralPath $log -Value ($_ | Out-String) -Encoding utf8",
+      "}",
+      "if ($env:MYTHICAL_EXE -and (Test-Path -LiteralPath $env:MYTHICAL_EXE)) { Start-Process -FilePath $env:MYTHICAL_EXE }",
+    ].join("\r\n"), "utf8");
+    fs.writeFileSync(launchPath, [
+      "@echo off",
+      `set "MYTHICAL_OUT=${out}"`,
+      `set "MYTHICAL_PID=${process.pid}"`,
+      `set "MYTHICAL_DEST=${appDir}"`,
+      `set "MYTHICAL_EXE=${exe}"`,
+      `start "" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}"`,
+    ].join("\r\n"), "utf8");
+    const child = spawn("cmd.exe", ["/d", "/c", "start", "", "/min", launchPath], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
     child.unref();
     return { ok: true, message: "正在更新，完成後會自己打開。" };
   } catch (error) {
