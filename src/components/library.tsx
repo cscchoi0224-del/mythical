@@ -2050,7 +2050,8 @@ function Library() {
 										type: "button",
 										className: "h-10 rounded-lg border border-line px-3 text-sm",
 										onClick: () => {
-											setMenu("settings");
+											const open = window.__mythicalOpenSettings;
+											if (open) open("phoenix");
 											setMenuOpen(false);
 										},
 										children: "設定"
@@ -3801,7 +3802,7 @@ function SaveFolderSetting() {
 		]
 	});
 }
-function Settings({ quota }) {
+export function Settings({ quota }) {
 	const username = useShelf((s) => s.username);
 	const theme = useShelf((s) => s.theme);
 	const setTheme = useShelf((s) => s.setTheme);
@@ -4171,69 +4172,11 @@ function Settings({ quota }) {
 					})
 				]
 			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "space-y-3 border-t border-line pt-4",
-				children: [
-					/* @__PURE__ */ jsxs("label", {
-						className: "block text-mist",
-						children: ["網址", /* @__PURE__ */ jsx("input", {
-							value: homeUrl,
-							onChange: (event) => setHomeUrl(event.target.value),
-							placeholder: "https://",
-							className: "mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-ivory"
-						})]
-					}),
-					homeNote ? /* @__PURE__ */ jsx("p", {
-						className: "text-sm text-danger",
-						children: homeNote
-					}) : null,
-					/* @__PURE__ */ jsxs("div", {
-						className: "flex flex-wrap gap-2",
-						children: [
-							/* @__PURE__ */ jsx("a", {
-								className: "inline-flex h-11 items-center rounded-lg border border-brass-deep bg-brass-deep px-4 font-semibold text-ivory",
-								href: WINDOWS_PAGE,
-								download: "Mythical-Windows-1.0.zip",
-								children: "下載 Windows 版"
-							}),
-							/* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-11 rounded-lg border border-line px-4 text-ivory",
-								onClick: () => {
-									setHomeNote("正在下載更新…");
-									void desktopShellUpdate().then((result) => setHomeNote(result.message));
-								},
-								children: "自動更新"
-							}),
-							/* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-11 rounded-lg border border-line px-4 text-ivory",
-								onClick: () => {
-									const next = homeUrl.trim();
-									if (!/^https?:\/\//i.test(next)) {
-										setHomeNote("請貼上 http 或 https 網址。");
-										return;
-									}
-									const setHome = desktopBridge()?.setHome;
-									if (!setHome) {
-										setHomeNote("更換網址只在 Windows 版裡生效。");
-										return;
-									}
-									void setHome(next).then((result) => {
-										setHomeNote(result?.ok ? "" : result?.message || "沒有更換。");
-									});
-								},
-								children: "更換網址"
-							}),
-							/* @__PURE__ */ jsxs("button", {
-								type: "button",
-								className: "inline-flex h-11 items-center gap-2 rounded-lg border border-line px-4 text-ivory",
-								onClick: logout,
-								children: [/* @__PURE__ */ jsx(LogOut, { className: "size-4" }), "登出"]
-							})
-						]
-					})
-				]
+			/* @__PURE__ */ jsx("button", {
+				type: "button",
+				className: "inline-flex h-11 items-center gap-2 rounded-lg border border-line px-4 text-ivory",
+				onClick: logout,
+				children: [/* @__PURE__ */ jsx(LogOut, { className: "size-4" }), "登出"]
 			})
 		]
 	});

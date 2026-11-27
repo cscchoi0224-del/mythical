@@ -72,6 +72,7 @@
         <button class="icon" id="reload" type="button" aria-label="重新整理">↻</button>
         <input class="address" id="address" placeholder="搜尋，或輸入網址" spellcheck="false" />
         <button class="save" id="save" type="button">保存</button>
+        <button class="icon" id="settings" type="button" aria-label="設定">⚙</button>
       </div>
       <div class="favs" id="favs"></div>
     </div>
@@ -289,6 +290,10 @@
           address.placeholder = "沒有保存。";
         }
         button.disabled = false;
+      });
+      document.getElementById("settings").addEventListener("click", async () => {
+        const result = await bridge.browserSettings();
+        if (result && result.ok === false) address.placeholder = result.message || "設定沒有打開。";
       });
       address.addEventListener("keydown", (event) => {
         if (event.key !== "Enter") return;

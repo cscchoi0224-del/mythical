@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { MistRoot } from "@/components/mist/MistApp";
 import { MagnetDock } from "@/components/magnet-dock";
+import { SettingsHub } from "@/components/settings-hub";
 import { ShelfApp } from "@/components/shelf-app";
 import { useMist } from "@/lib/mist/store";
 import { withAppPrefix } from "@/lib/prefix";
@@ -55,6 +56,7 @@ function MythicalApp() {
         <MistRoot />
       </div>
       <MagnetDock />
+      <SettingsHub />
     </div>
   );
 }

@@ -28,7 +28,6 @@ export function ChatList() {
   const openChat = useMist((s) => s.openChat);
   const setChatMenu = useMist((s) => s.setChatMenu);
   const setNewOpen = useMist((s) => s.setNewOpen);
-  const setSettingsOpen = useMist((s) => s.setSettingsOpen);
 
   const archivedCount = chats.filter((c) => c.archived).length;
   const q = query.trim().toLowerCase();
@@ -89,7 +88,10 @@ export function ChatList() {
                 type="button"
                 className="grid size-11 place-items-center rounded-full text-ink"
                 aria-label="設定"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => {
+                  const open = (window as Window & { __mythicalOpenSettings?: (next?: string) => void }).__mythicalOpenSettings;
+                  if (open) open("chimera");
+                }}
               >
                 <Settings className="size-5" />
               </button>

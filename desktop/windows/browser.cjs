@@ -86,10 +86,14 @@ const PROBE = `(() => {
 })()`;
 
 function waitForSaver(contents) {
+  return waitForName(contents, "__mythicalSave");
+}
+
+function waitForName(contents, name) {
   return new Promise((resolve) => {
     let tries = 0;
     const tick = () => {
-      contents.executeJavaScript("typeof window.__mythicalSave === 'function'").then((ready) => {
+      contents.executeJavaScript(`typeof window[${JSON.stringify(name)}] === "function"`).then((ready) => {
         if (ready) resolve(true);
         else if (tries++ > 40) resolve(false);
         else setTimeout(tick, 250);
@@ -99,6 +103,18 @@ function waitForSaver(contents) {
   });
 }
 
+function searchFile() {
+  return path.join(app.getPath("userData"), "search.txt");
+}
+
+function readSearch() {
+  try {
+    const saved = fs.readFileSync(searchFile(), "utf8").trim();
+    if (saved === "google" || saved === "bing") return saved;
+  } catch { /* first launch */ }
+  return "bing";
+}
+
 function installBrowser(win, readHome) {
   const tabs = new Map();
   let seq = 0;
@@ -106,6 +122,7 @@ function installBrowser(win, readHome) {
   let chromeHeight = 126;
   let dockHeight = 0;
   let started = false;
+  let engine = readSearch();
   const sess = session.fromPartition(PARTITION);
   sess.on("will-download", (_event, item) => {
     const name = item.getFilename() || "download";
@@ -264,7 +281,8 @@ function installBrowser(win, readHome) {
     if (!text) return "";
     if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return text;
     if (/^[\w.-]+\.[a-z]{2,}([/:?#]|$)/i.test(text)) return `https://${text}`;
-    return `https://www.bing.com/search?q=${encodeURIComponent(text)}`;
+    const q = encodeURIComponent(text);
+    return engine === "google" ? `https://www.google.com/search?q=${q}` : `https://www.bing.com/search?q=${q}`;
   }
 
   win.on("resize", layout);
@@ -365,6 +383,35 @@ function installBrowser(win, readHome) {
         if (!Number.isFinite(cardId)) return { ok: false };
         void phoenix.view.webContents.executeJavaScript(`window.__mythicalCancel && window.__mythicalCancel(${cardId})`).catch(() => undefined);
         return { ok: true };
+      },
+      async settings() {
+        const url = appUrl("phoenix");
+        if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
+        let host = [...tabs.values()].find((item) => item.kind === "phoenix") || [...tabs.values()].find((item) => item.kind === "chimera");
+        if (!host) {
+          createTab(url, "phoenix", true);
+          host = [...tabs.values()].find((item) => item.kind === "phoenix");
+        } else selectTab(host.id);
+        if (!host) return { ok: false, message: "設定沒有打開。" };
+        const ready = await waitForName(host.view.webContents, "__mythicalOpenSettings");
+        if (!ready) return { ok: false, message: "請先打開 Phoenix 或 Chimera。" };
+        try {
+          await host.view.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : "設定沒有打開。" };
+        }
+      },
+      search(_event, name) {
+        engine = name === "google" ? "google" : "bing";
+        try {
+          fs.mkdirSync(path.dirname(searchFile()), { recursive: true });
+          fs.writeFileSync(searchFile(), engine);
+        } catch { /* keep it for this launch */ }
+        return { ok: true, engine };
+      },
+      searchGet() {
+        return { engine };
       },
     },
   };

@@ -526,6 +526,15 @@ export function AccountApp() {
     setMode("inbox");
   };
 
+  useEffect(() => {
+    const onLogout = (event: Event) => {
+      const forget = Boolean((event as CustomEvent<{ forget?: boolean }>).detail?.forget);
+      void signOut(forget);
+    };
+    window.addEventListener("mythical-chimera-logout", onLogout);
+    return () => window.removeEventListener("mythical-chimera-logout", onLogout);
+  });
+
   const menuRow = rows.find((row) => row.key === menuKey) ?? archived.find((row) => row.key === menuKey) ?? null;
 
   return (
@@ -585,8 +594,8 @@ export function AccountApp() {
               onOpen={openRow}
               onMenu={setMenuKey}
               onSettings={() => {
-                setConfirmOut(false);
-                setSettings(true);
+                const open = (window as Window & { __mythicalOpenSettings?: (next?: string) => void }).__mythicalOpenSettings;
+                if (open) open("chimera");
               }}
               onRetry={() => {
                 setListError("");
