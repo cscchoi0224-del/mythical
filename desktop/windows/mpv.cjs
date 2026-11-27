@@ -174,6 +174,7 @@ function gpuApiOf(body) {
 }
 
 function buildArgs(body, playlistPath, safe) {
+  if (!safe && wantSvp(body)) return svpPlayArgs(body, playlistPath);
   const hdr = !safe && Boolean(body.hdr);
   const gpuApi = gpuApiOf(body);
   const hwdec = hwdecOf(body);
@@ -334,7 +335,55 @@ function cmdPaths() {
   };
 }
 
+function svpPlayArgs(body, playlistPath) {
+  return [
+    "--input-ipc-server=mpvpipe",
+    "--hwdec=auto-copy",
+    "--hwdec-codecs=all",
+    "--hr-seek-framedrop=no",
+    "--no-resume-playback",
+    "--cache=yes",
+    "--force-window=yes",
+    "--focus-on=open",
+    "--ontop=yes",
+    "--no-terminal",
+    body.fullscreen === false ? "--no-fs" : "--fs",
+    body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
+    `--playlist=${playlistPath}`,
+  ];
+}
+
+function svpIdleArgs() {
+  const cmd = path.join(__dirname, "phoenix-cmd.lua").replace(/\\/g, "/");
+  const skin = path.join(__dirname, "phoenix-osc.lua").replace(/\\/g, "/");
+  const args = [
+    "--idle=yes",
+    "--force-window=no",
+    "--keep-open=yes",
+    "--input-ipc-server=mpvpipe",
+    "--hwdec=auto-copy",
+    "--hwdec-codecs=all",
+    "--hr-seek-framedrop=no",
+    "--no-resume-playback",
+    "--cache=yes",
+    "--demuxer-max-bytes=512MiB",
+    "--focus-on=open",
+    "--no-terminal",
+    "--term-osd=no",
+  ];
+  const opts = [];
+  if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
+  if (fs.existsSync(cmd)) {
+    const pipes = cmdPaths();
+    args.push(`--script=${cmd}`);
+    opts.push(`phoenix-cmd-file=${pipes.file}`, `phoenix-cmd-ack=${pipes.ack}`, `phoenix-cmd-ready=${pipes.ready}`);
+  }
+  if (opts.length) args.push(`--script-opts=${opts.join(",")}`);
+  return args;
+}
+
 function idleArgs(body, pipeName) {
+  if (wantSvp(body)) return svpIdleArgs();
   const hdr = Boolean(body && body.hdr);
   const svp = wantSvp(body);
   const pipe = pipeName || (svp ? "mpvpipe" : "phoenix-mpv");
@@ -405,6 +454,13 @@ async function waitFile(file, proc) {
 }
 
 function runtimeList(body) {
+  if (wantSvp(body)) {
+    return [
+      ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
+      ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
+      ["set", "ontop", "yes"],
+    ];
+  }
   const list = [];
   const scale = scaleOf(body.scale);
   if (scale) list.push(["set", "scale", scale]);
@@ -1055,4 +1111,4 @@ function play(body) {
   })();
 }
 
-module.exports = { play, warm, shutdown, buildArgs, findMpv, armDlss };
+module.exports = { play, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };

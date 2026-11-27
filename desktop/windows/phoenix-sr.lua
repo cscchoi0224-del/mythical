@@ -6,6 +6,10 @@ local utils = require("mp.utils")
 local o = { on = "no", hdr = "no", svp = "no", hold = "no" }
 options.read_options(o, "phoenix-sr")
 
+if o.svp == "yes" then
+  return
+end
+
 local token = 0
 local applying = false
 local tries = 0
