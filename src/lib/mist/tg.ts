@@ -583,6 +583,161 @@ export async function loadMessages(key: string, offsetId?: number): Promise<Live
   return [...list].reverse().map((m) => mapStored(key, m as unknown as AnyMsg, title));
 }
 
+export async function loadAround(key: string, messageId: number): Promise<LiveMsg[]> {
+  const dialog = dialogs.get(key);
+  if (!client || !dialog || !messageId) return [];
+  const older = await client.getMessages(dialog.inputEntity as never, { limit: 20, offsetId: messageId });
+  const hit = await client.getMessages(dialog.inputEntity as never, { ids: [messageId] });
+  const list = [...(Array.isArray(older) ? older : []), ...(Array.isArray(hit) ? hit : hit ? [hit] : [])];
+  const title = dialog.title || dialog.name || "";
+  const mapped = list.filter((item) => item && (item as { id?: number }).id).map((item) => mapStored(key, item as unknown as AnyMsg, title));
+  return [...new Map(mapped.map((item) => [item.id, item])).values()].sort((a, b) => a.id - b.id);
+}
+
+type BareEntity = {
+  className?: string;
+  id?: { toString(): string } | string | number;
+  title?: string;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
+  megagroup?: boolean;
+  gigagroup?: boolean;
+  broadcast?: boolean;
+  bot?: boolean;
+};
+
+function entityKey(entity: BareEntity) {
+  const id = entity.id == null ? "" : String(entity.id).replace(/^-100/, "");
+  const kind = entity.className || "";
+  if (!id) return "";
+  if (kind.includes("Channel")) return `-100${id}`;
+  if (kind.includes("Chat")) return `-${id.replace(/^-/, "")}`;
+  return id;
+}
+
+async function rememberEntity(entity: BareEntity): Promise<LiveRow> {
+  if (!client) throw new Error("還沒連上 Telegram");
+  const key = entityKey(entity);
+  if (!key) throw new Error("這個 Telegram 連結打不開。");
+  const existing = dialogs.get(key);
+  if (existing) return mapDialog(existing);
+  const input = await client.getInputEntity(entity as never);
+  const kind = entity.className || "";
+  const group = kind.includes("Chat") || Boolean(entity.megagroup || entity.gigagroup);
+  const channel = kind.includes("Channel") && !group;
+  const title = entity.title || [entity.firstName, entity.lastName].filter(Boolean).join(" ") || entity.username || "Telegram";
+  const dialog = {
+    id: { toString: () => key },
+    title,
+    name: title,
+    unreadCount: 0,
+    pinned: false,
+    archived: false,
+    isUser: kind.includes("User"),
+    isGroup: group,
+    isChannel: channel,
+    entity,
+    inputEntity: input,
+    markAsRead: async () => {
+      try {
+        await client?.markAsRead?.(input as never);
+      } catch {
+        /* read state is best-effort */
+      }
+      return true;
+    },
+    pin: async () => false,
+    archive: async () => undefined,
+    unarchive: async () => undefined,
+  } as AnyDialog;
+  dialogs.set(key, dialog);
+  return mapDialog(dialog);
+}
+
+function telegramTarget(raw: string) {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^www\./, "").toLowerCase();
+  const messageId = (value: string | null | undefined) => {
+    const id = Number(value);
+    return Number.isFinite(id) && id > 0 ? id : undefined;
+  };
+  if (host === "t.me" || host === "telegram.me" || host === "telegram.dog") {
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (!parts.length) return null;
+    if (parts[0] === "joinchat" && parts[1]) return { invite: parts[1], username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+    if (parts[0].startsWith("+")) return { invite: parts[0].slice(1), username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+    if (parts[0] === "c" && parts[1]) return { invite: "", username: "", channelId: parts[1], userId: "", messageId: messageId(parts[2]) };
+    if (parts[0] === "s" && parts[1]) return { invite: "", username: parts[1], channelId: "", userId: "", messageId: messageId(parts[2]) };
+    if (["share", "proxy", "socks", "addstickers", "iv", "login"].includes(parts[0])) return { invite: "", username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+    const post = url.searchParams.get("post") || parts[1];
+    return { invite: "", username: parts[0].replace(/^@/, ""), channelId: "", userId: "", messageId: messageId(post) };
+  }
+  if (host === "web.telegram.org") {
+    const hash = decodeURIComponent(url.hash.replace(/^#/, ""));
+    if (!hash) return { invite: "", username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+    if (hash.startsWith("@")) {
+      const [name, post] = hash.slice(1).split("/");
+      return { invite: "", username: name, channelId: "", userId: "", messageId: messageId(post) };
+    }
+    const [peer, post] = hash.split("/");
+    if (/^-100\d+$/.test(peer)) return { invite: "", username: "", channelId: peer.slice(4), userId: "", messageId: messageId(post) };
+    if (/^-?\d+$/.test(peer)) return { invite: "", username: "", channelId: "", userId: peer.replace(/^-/, ""), messageId: messageId(post) };
+    return { invite: "", username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+  }
+  if (url.protocol === "tg:") {
+    const path = (url.hostname || url.pathname.replace(/^\//, "")).toLowerCase();
+    if (path === "resolve") return { invite: "", username: url.searchParams.get("domain") || "", channelId: "", userId: "", messageId: messageId(url.searchParams.get("post")) };
+    if (path === "join") return { invite: url.searchParams.get("invite") || "", username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+    if (path === "privatepost") return { invite: "", username: "", channelId: url.searchParams.get("channel") || "", userId: "", messageId: messageId(url.searchParams.get("post")) };
+    if (path === "openmessage" || path === "user") return { invite: "", username: "", channelId: "", userId: url.searchParams.get("user_id") || url.searchParams.get("id") || "", messageId: messageId(url.searchParams.get("message_id")) };
+    return { invite: "", username: "", channelId: "", userId: "", messageId: undefined as number | undefined };
+  }
+  return null;
+}
+
+export function isTelegramLink(raw: string) {
+  return telegramTarget(raw.trim()) != null;
+}
+
+export async function openTelegramLink(raw: string): Promise<{ row: LiveRow; messageId?: number }> {
+  if (!client) throw new Error("還沒連上 Telegram");
+  const target = telegramTarget(raw.trim());
+  if (!target) throw new Error("這不是 Telegram 連結。");
+  if (target.invite) {
+    const { Api } = await import("teleproto");
+    const checked = (await client.invoke(new Api.messages.CheckChatInvite({ hash: target.invite }))) as { className?: string; chat?: BareEntity };
+    if (checked.className === "ChatInviteAlready" && checked.chat) return { row: await rememberEntity(checked.chat) };
+    const imported = (await client.invoke(new Api.messages.ImportChatInvite({ hash: target.invite }))) as { chats?: BareEntity[] };
+    const chat = imported.chats?.[0];
+    if (!chat) throw new Error("這個邀請連結打不開。");
+    return { row: await rememberEntity(chat) };
+  }
+  if (target.channelId) {
+    const key = `-100${target.channelId}`;
+    const known = dialogs.get(key);
+    if (known) return { row: mapDialog(known), messageId: target.messageId };
+    const entity = (await client.getEntity(key as never)) as BareEntity;
+    return { row: await rememberEntity(entity), messageId: target.messageId };
+  }
+  if (target.userId) {
+    const known = dialogs.get(target.userId);
+    if (known) return { row: mapDialog(known), messageId: target.messageId };
+    const entity = (await client.getEntity(target.userId as never)) as BareEntity;
+    return { row: await rememberEntity(entity), messageId: target.messageId };
+  }
+  if (target.username) {
+    const entity = (await client.getEntity(target.username)) as BareEntity;
+    return { row: await rememberEntity(entity), messageId: target.messageId };
+  }
+  throw new Error("這個 Telegram 連結打不開。");
+}
+
 export async function sendText(key: string, text: string, replyId?: number) {
   const d = dialogs.get(key);
   if (!client || !d) throw new Error("對話不在了");

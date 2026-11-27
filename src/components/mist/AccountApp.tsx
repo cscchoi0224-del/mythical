@@ -40,10 +40,13 @@ import { sideClickBlocked } from "@/lib/side-buttons";
 import {
   forwardMessage,
   humanize,
+  isTelegramLink,
+  openTelegramLink,
   loadCreds,
   loadDialogs,
   loadFolders,
   loadMessages,
+  loadAround,
   loadComments,
   listen,
   login,
@@ -141,6 +144,7 @@ export function AccountApp() {
   const [tagDraft, setTagDraft] = useState("");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<number | null>(null);
   const [cache, setCache] = useState<Record<string, LiveMsg[]>>({});
   const [olderDone, setOlderDone] = useState<Record<string, boolean>>({});
   const [threadError, setThreadError] = useState("");
@@ -405,6 +409,24 @@ export function AccountApp() {
       .finally(() => setPendingKey((current) => (current === key ? null : current)));
   };
 
+  const openInside = (row: LiveRow, messageId?: number) => {
+    setMode("inbox");
+    setRows((list) => (list.some((item) => item.key === row.key) ? list : sortRows([row, ...list])));
+    setFocusId(messageId ?? null);
+    openRow(row.key);
+    if (!messageId) return;
+    void loadAround(row.key, messageId)
+      .then((list) => {
+        setCache((current) => {
+          const prev = current[row.key] ?? [];
+          const ids = new Set(prev.map((item) => item.id));
+          const extra = list.filter((item) => !ids.has(item.id));
+          return { ...current, [row.key]: [...prev, ...extra].sort((a, b) => a.id - b.id) };
+        });
+      })
+      .catch((err) => setToast(humanize(err)));
+  };
+
   const allRows = mode === "archived" ? archived : rows;
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -650,6 +672,8 @@ export function AccountApp() {
                   }));
                 }}
                 onToast={setToast}
+                onOpenChat={openInside}
+                focusId={focusId}
                 targets={rows}
               />
             ) : (
@@ -1186,6 +1210,8 @@ function Conversation({
   onSent,
   onDeleted,
   onToast,
+  onOpenChat,
+  focusId,
   targets,
 }: {
   row: LiveRow;
@@ -1199,6 +1225,8 @@ function Conversation({
   onSent: (msg: LiveMsg) => void;
   onDeleted: (id: number) => void;
   onToast: (text: string) => void;
+  onOpenChat: (row: LiveRow, messageId?: number) => void;
+  focusId: number | null;
   targets: LiveRow[];
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -1252,6 +1280,13 @@ function Conversation({
     adjust.current = null;
     if (switched || stick.current) el.scrollTop = el.scrollHeight;
   }, [messages, row.key]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    stick.current = false;
+    const el = scroller.current?.querySelector(`[data-mid="${focusId}"]`);
+    if (el instanceof HTMLElement) el.scrollIntoView({ block: "center" });
+  }, [focusId, messages, row.key]);
 
   const loadOlder = async () => {
     if (loadingRef.current || olderDone) return;
@@ -1431,7 +1466,7 @@ function Conversation({
                           useMagnetQueue.getState().push(url);
                         }}
                         onShare={(url) => useMagnetQueue.getState().pushShare(url)}
-                        onLink={(url) => openLink(url, onToast)}
+                        onLink={(url) => openLink(url, onToast, onOpenChat)}
                       />
                     </span>
                   ) : null}
@@ -1446,12 +1481,12 @@ function Conversation({
                             event.preventDefault();
                             event.stopPropagation();
                             if (button.url) {
-                              openLink(button.url, onToast);
+                              openLink(button.url, onToast, onOpenChat);
                               return;
                             }
                             void pressButton(row.key, item.id, button.data)
                               .then((result) => {
-                                if (result.url) openLink(result.url, onToast);
+                                if (result.url) openLink(result.url, onToast, onOpenChat);
                                 else onToast(result.message || "已送出");
                               })
                               .catch((err) => onToast(humanize(err)));
@@ -1501,7 +1536,7 @@ function Conversation({
                           useMagnetQueue.getState().push(url);
                           return;
                         }
-                        if (url) window.open(url, "_blank", "noopener,noreferrer");
+                        if (url) openLink(url, onToast, onOpenChat);
                       }}
                     />
                   ) : album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
@@ -1530,7 +1565,7 @@ function Conversation({
                           .catch((err) => onToast(humanize(err)))
                           .finally(() => setThreadBusy(false));
                       }}
-                      onLink={(url) => openLink(url, onToast)}
+                      onLink={(url) => openLink(url, onToast, onOpenChat)}
                       onTag={findTag}
                     />
                   ) : null}
@@ -2184,7 +2219,7 @@ function PageCard({ page, onOpen }: { page: { url: string; title: string; descri
   );
 }
 
-function openLink(url: string, onToast: (text: string) => void) {
+function openLink(url: string, onToast: (text: string) => void, onOpenChat?: (row: LiveRow, messageId?: number) => void) {
   const clean = url.trim();
   if (!clean) return;
   if (/mypikpak\.(?:com|net)\/s\//i.test(clean)) {
@@ -2197,6 +2232,12 @@ function openLink(url: string, onToast: (text: string) => void) {
       return;
     }
     useMagnetQueue.getState().push(clean);
+    return;
+  }
+  if (isTelegramLink(clean)) {
+    void openTelegramLink(clean)
+      .then((found) => onOpenChat?.(found.row, found.messageId))
+      .catch((err) => onToast(humanize(err)));
     return;
   }
   window.open(clean, "_blank", "noopener,noreferrer");
