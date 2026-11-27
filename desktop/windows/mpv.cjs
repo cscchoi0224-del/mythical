@@ -37,7 +37,9 @@ function svpInstalled() {
 }
 
 function wantSvp(body) {
-  return Boolean(body && body.interpolate && svpDir());
+  if (!svpDir()) return false;
+  if (body && body.interpolate === false) return false;
+  return true;
 }
 
 function findMpv(body) {

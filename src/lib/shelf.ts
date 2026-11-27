@@ -164,7 +164,7 @@ export const useShelf = create<Shelf>()(
       denoiseLevel: "mid",
       deband: "mid",
       closeOnEnd: false,
-      interpolate: false,
+      interpolate: true,
       renderer: "gpu-next",
       gpuApi: "d3d11",
       scale: "sharp",

@@ -65,6 +65,43 @@ local function add_filter(label, body)
   return mp.commandv("vf", "add", label .. body) ~= false
 end
 
+local function nvidia_filter()
+  if o.on ~= "yes" and o.hdr ~= "yes" then return "" end
+  local bits = {}
+  if o.on == "yes" then
+    local vw = mp.get_property_number("width") or 0
+    local dw = mp.get_property_number("dwidth") or 0
+    if vw >= 64 and vw <= 2560 and dw >= vw * 1.25 then
+      bits[#bits + 1] = "scale=2"
+    end
+    bits[#bits + 1] = "scaling-mode=nvidia"
+  end
+  if o.hdr == "yes" then bits[#bits + 1] = "nvidia-true-hdr=yes" end
+  return "d3d11vpp=" .. table.concat(bits, ":")
+end
+
+local function refresh_nvidia()
+  local body = nvidia_filter()
+  local raw = mp.get_property("vf") or ""
+  local has = raw:find("@phoenix-nv", 1, true) ~= nil
+  if body == "" then
+    if has then
+      applying = true
+      remove_filter("@phoenix-nv")
+      applying = false
+    end
+    return
+  end
+  local want_scale = body:find("scale=2", 1, true) ~= nil
+  local has_scale = raw:find("scale=2", 1, true) ~= nil
+  if has and want_scale == has_scale and (o.hdr ~= "yes" or raw:find("nvidia-true-hdr=yes", 1, true)) then return end
+  applying = true
+  remove_filter("@phoenix-nv")
+  local ok = mp.commandv("vf", "pre", "@phoenix-nv:" .. body)
+  if not ok then mp.commandv("vf", "add", "@phoenix-nv:" .. body) end
+  applying = false
+end
+
 local function apply()
   mp.set_property("framedrop", "vo")
   if o.hdr == "yes" then
@@ -77,26 +114,19 @@ local function apply()
   pcall(function() mp.set_property("target-trc", "auto") end)
   pcall(function() mp.set_property("d3d11-output-format", "auto") end)
   apply_shaders()
+  refresh_nvidia()
   if o.svp ~= "yes" then return end
   if (noise ~= "" or sharp ~= "" or nvidia ~= "") and not svp_ready() then return end
   if tries > 8 then return end
   local missing = (noise ~= "" and not has_label("@phoenix-denoise"))
     or (sharp ~= "" and not has_label("@phoenix-sharp"))
-    or (nvidia ~= "" and not has_label("@phoenix-nv"))
   local stale = (noise == "" and has_label("@phoenix-denoise"))
     or (sharp == "" and has_label("@phoenix-sharp"))
-    or (nvidia == "" and has_label("@phoenix-nv"))
   if not missing and not stale then return end
   tries = tries + 1
   applying = true
   if noise == "" then remove_filter("@phoenix-denoise") else add_filter("@phoenix-denoise:", noise) end
   if sharp == "" then remove_filter("@phoenix-sharp") else add_filter("@phoenix-sharp:", sharp) end
-  if nvidia == "" then remove_filter("@phoenix-nv")
-  elseif not has_label("@phoenix-nv") then
-    if not add_filter("@phoenix-nv:", nvidia) and o.hdr == "yes" then
-      add_filter("@phoenix-nv:", "d3d11vpp=nvidia-true-hdr=yes")
-    end
-  end
   applying = false
 end
 
@@ -142,8 +172,12 @@ end)
 
 mp.observe_property("vf", "string", function()
   if applying then return end
-  if o.svp ~= "yes" then return end
   apply()
+end)
+
+mp.observe_property("dwidth", "number", function()
+  if applying then return end
+  refresh_nvidia()
 end)
 
 mp.register_event("file-loaded", function()
