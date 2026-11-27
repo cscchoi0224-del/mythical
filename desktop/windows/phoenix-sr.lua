@@ -1,10 +1,18 @@
 local mp = require("mp")
 local options = require("mp.options")
 
+local utils = require("mp.utils")
+
 local o = { on = "no", hdr = "no", svp = "no", hold = "no" }
 options.read_options(o, "phoenix-sr")
 
 local token = 0
+local applying = false
+local tries = 0
+local shaders = {}
+local sharp = ""
+local noise = ""
+local nvidia = ""
 
 local function script_dir()
   local src = debug.getinfo(1, "S").source or ""
@@ -23,13 +31,30 @@ local function keep_hdr()
   }, function() end)
 end
 
-local function has_filter()
-  local vf = mp.get_property_native("vf")
-  if type(vf) ~= "table" then return false end
-  for _, filter in ipairs(vf) do
-    if filter.label == "phoenix-nv" then return true end
+local function has_label(label)
+  local raw = mp.get_property("vf") or ""
+  return raw:find(label, 1, true) ~= nil
+end
+
+local function svp_ready()
+  if o.svp ~= "yes" then return false end
+  local raw = mp.get_property("vf") or ""
+  return raw:lower():find("vapour", 1, true) ~= nil
+end
+
+local function apply_shaders()
+  if #shaders == 0 then return end
+  local current = mp.get_property("glsl-shaders") or ""
+  if current ~= "" then return end
+  mp.commandv("change-list", "glsl-shaders", "clr", "")
+  for _, file in ipairs(shaders) do
+    mp.commandv("change-list", "glsl-shaders", "append", file)
   end
-  return false
+end
+
+local function add_filter(label, body)
+  if body == "" or has_label(label) then return true end
+  return mp.commandv("vf", "add", label .. body) ~= false
 end
 
 local function apply()
@@ -38,25 +63,34 @@ local function apply()
     mp.set_property("inverse-tone-mapping", "no")
     pcall(function() mp.set_property("target-prim", "bt.2020") end)
     pcall(function() mp.set_property("target-trc", "pq") end)
+    pcall(function() mp.set_property("d3d11-output-format", "rgb10_a2") end)
   end
-  local parts = {}
-  if o.on == "yes" then
-    parts[#parts + 1] = "scale=2"
-    parts[#parts + 1] = "scaling-mode=nvidia"
+  apply_shaders()
+  if o.svp ~= "yes" then return end
+  if noise == "" and sharp == "" and nvidia == "" then return end
+  if not svp_ready() then return end
+  if tries > 8 then return end
+  if (noise == "" or has_label("@phoenix-denoise"))
+    and (sharp == "" or has_label("@phoenix-sharp"))
+    and (nvidia == "" or has_label("@phoenix-nv")) then
+    return
   end
-  if o.hdr == "yes" then parts[#parts + 1] = "nvidia-true-hdr=yes" end
-  if has_filter() then mp.commandv("vf", "remove", "@phoenix-nv") end
-  if #parts == 0 then return end
-  local filter = "@phoenix-nv:d3d11vpp=" .. table.concat(parts, ":")
-  if mp.commandv("vf", "add", filter) == false and o.hdr == "yes" then
-    mp.commandv("vf", "add", "@phoenix-nv:d3d11vpp=nvidia-true-hdr=yes")
+  tries = tries + 1
+  applying = true
+  add_filter("@phoenix-denoise:", noise)
+  add_filter("@phoenix-sharp:", sharp)
+  if nvidia ~= "" and not has_label("@phoenix-nv") then
+    if not add_filter("@phoenix-nv:", nvidia) and o.hdr == "yes" then
+      add_filter("@phoenix-nv:", "d3d11vpp=nvidia-true-hdr=yes")
+    end
   end
+  applying = false
 end
 
 local function schedule()
   token = token + 1
   local mine = token
-  for _, delay in ipairs({ 0.6, 1.8, 3.5 }) do
+  for _, delay in ipairs({ 0.4, 1.2, 2.4, 4.0 }) do
     mp.add_timeout(delay, function()
       if mine ~= token then return end
       apply()
@@ -68,12 +102,42 @@ mp.register_script_message("phoenix-sr", function(on, hdr)
   o.on = on == "yes" and "yes" or "no"
   o.hdr = hdr == "yes" and "yes" or "no"
   if o.hdr == "yes" then o.hold = "yes" end
+  if o.on == "yes" and not nvidia:find("scaling%-mode=nvidia", 1, false) then
+    local parts = { "d3d11vpp=scale=2:scaling-mode=nvidia" }
+    if o.hdr == "yes" then parts[1] = parts[1] .. ":nvidia-true-hdr=yes" end
+    nvidia = parts[1]
+  elseif o.hdr == "yes" and nvidia == "" then
+    nvidia = "d3d11vpp=nvidia-true-hdr=yes"
+  end
   apply()
   if o.on == "yes" or o.hdr == "yes" then schedule() end
 end)
 
+mp.register_script_message("phoenix-picture", function(raw)
+  local data = utils.parse_json(raw or "") or {}
+  shaders = type(data.shaders) == "table" and data.shaders or {}
+  sharp = type(data.sharp) == "string" and data.sharp or ""
+  noise = type(data.noise) == "string" and data.noise or ""
+  nvidia = type(data.nvidia) == "string" and data.nvidia or ""
+  if nvidia:find("nvidia%-true%-hdr", 1, false) then o.hdr = "yes" end
+  if nvidia:find("scaling%-mode=nvidia", 1, false) then o.on = "yes" end
+  tries = 0
+  apply()
+  schedule()
+end)
+
+mp.observe_property("vf", "string", function()
+  if applying then return end
+  if noise == "" and sharp == "" and nvidia == "" then return end
+  apply()
+end)
+
 mp.register_event("file-loaded", function()
-  if o.hdr == "yes" or o.on == "yes" then schedule() end
+  tries = 0
+  if o.hdr == "yes" or o.on == "yes" or noise ~= "" or sharp ~= "" or #shaders > 0 then
+    apply()
+    schedule()
+  end
 end)
 
 mp.register_event("end-file", function()

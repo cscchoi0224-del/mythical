@@ -85,6 +85,18 @@ function denoiseFilter(kind, level) {
   return "";
 }
 
+function adaptiveFile(level) {
+  const file = path.join(__dirname, "shaders", "adaptive-sharpen.glsl");
+  if (!fs.existsSync(file)) return "";
+  const height = pick(level, ["0.45", "0.8", "1.15", "1.6"]);
+  const dest = path.join(os.tmpdir(), `phoenix-adaptive-${height}.glsl`);
+  if (!fs.existsSync(dest)) {
+    const src = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(dest, src.replace(/#define curve_height\s+[0-9.]+/, `#define curve_height ${height}`));
+  }
+  return dest.replace(/\\/g, "/");
+}
+
 function shaderFiles(body) {
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
@@ -98,9 +110,12 @@ function shaderFiles(body) {
   if (body.denoise === "nlmeans-lite") names.push("nlmeans_light.glsl");
   if (body.scale === "nnedi3") names.push("nnedi3-nns32-win8x6.hook");
   names.push(...(groups[body.shader] || []));
-  if (body.sharpen === "adaptive-sharpen") names.push("adaptive-sharpen.glsl");
+  if (body.sharpen === "adaptive-sharpen") {
+    const file = adaptiveFile(body.sharpenLevel);
+    if (file) names.push(file);
+  }
   const dir = path.join(__dirname, "shaders");
-  return names.map((name) => path.join(dir, name).replace(/\\/g, "/")).filter((file) => fs.existsSync(file));
+  return names.map((name) => (name.includes("/") || name.includes("\\") ? name : path.join(dir, name).replace(/\\/g, "/"))).filter((file) => fs.existsSync(file));
 }
 
 function shaderAmount(shader) {
@@ -403,6 +418,14 @@ function runtimeList(body) {
   }
   list.push(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
   list.push(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
+  if (svpOn()) {
+    list.push(["script-message", "phoenix-picture", JSON.stringify({
+      shaders: shaderFiles(body),
+      sharp,
+      noise,
+      nvidia: nvidiaChain(body),
+    })]);
+  }
   return list;
 }
 
