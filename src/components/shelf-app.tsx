@@ -71,6 +71,7 @@ export function ShelfApp() {
     };
   }, []);
 
-  if (!hydrated || !creds) return <Gate />;
+  if (!hydrated) return <div className="h-dvh bg-ink" />;
+  if (!creds) return <Gate />;
   return <Library />;
 }
