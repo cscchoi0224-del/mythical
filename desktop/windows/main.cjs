@@ -52,7 +52,14 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
-  const browser = installBrowser(win, readHome);
+  let browser;
+  try {
+    browser = installBrowser(win, readHome);
+  } catch (error) {
+    const message = String(error && error.stack || error);
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<pre style="color:#f6f1e8;background:#14120e;padding:24px;white-space:pre-wrap">${message.replace(/[<>&]/g, (ch) => ({ "<": "<", ">": ">", "&": "&" }[ch]))}</pre>`)}`);
+    return win;
+  }
   const fromShell = (event) => event.sender.id === win.webContents.id;
   for (const [name, handler] of Object.entries(browser.handlers)) {
     ipcMain.handle(`browser:${name}`, (event, ...args) => {

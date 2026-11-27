@@ -123,12 +123,12 @@ function installBrowser(win, readHome) {
   let dockHeight = 0;
   let started = false;
   let engine = readSearch();
-  const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
   const sess = session.fromPartition(PARTITION);
   sess.on("will-download", (_event, item) => {
     const name = item.getFilename() || "download";
     item.setSavePath(path.join(app.getPath("downloads"), name));
   });
+  const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
 
   function appUrl(realm) {
     const home = readHome();
