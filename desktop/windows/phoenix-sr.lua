@@ -68,12 +68,14 @@ end
 local function apply()
   mp.set_property("framedrop", "vo")
   if o.hdr == "yes" then
+    mp.set_property("target-colorspace-hint", "yes")
+    o.hold = "yes"
+  else
     mp.set_property("target-colorspace-hint", "no")
-    mp.set_property("inverse-tone-mapping", "no")
-    pcall(function() mp.set_property("target-prim", "bt.2020") end)
-    pcall(function() mp.set_property("target-trc", "pq") end)
-    pcall(function() mp.set_property("d3d11-output-format", "rgb10_a2") end)
   end
+  pcall(function() mp.set_property("target-prim", "auto") end)
+  pcall(function() mp.set_property("target-trc", "auto") end)
+  pcall(function() mp.set_property("d3d11-output-format", "auto") end)
   apply_shaders()
   if o.svp ~= "yes" then return end
   if (noise ~= "" or sharp ~= "" or nvidia ~= "") and not svp_ready() then return end
@@ -115,7 +117,7 @@ mp.register_script_message("phoenix-sr", function(on, hdr)
   if o.hdr == "yes" then o.hold = "yes" end
   if o.on ~= "yes" and o.hdr ~= "yes" then nvidia = "" end
   if o.on == "yes" and not nvidia:find("scaling%-mode=nvidia", 1, false) then
-    local parts = { "d3d11vpp=scale=2:scaling-mode=nvidia" }
+    local parts = { "d3d11vpp=scaling-mode=nvidia" }
     if o.hdr == "yes" then parts[1] = parts[1] .. ":nvidia-true-hdr=yes" end
     nvidia = parts[1]
   elseif o.hdr == "yes" and nvidia == "" then

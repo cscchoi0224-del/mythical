@@ -203,15 +203,15 @@ function buildArgs(body, playlistPath, safe) {
   const sharp = safe || wantSvp(body) ? "" : sharpenFilter(body.sharpen, body.sharpenLevel);
   const noise = safe || wantSvp(body) ? "" : denoiseFilter(body.denoise, body.denoiseLevel);
   const vfs = [];
-  if (sharp) vfs.push(sharp);
-  if (noise) vfs.push(noise);
   const sr = path.join(__dirname, "phoenix-sr.lua").replace(/\\/g, "/");
   const useNvidia = !safe && fs.existsSync(sr) && (body.superResolution || body.hdr || wantSvp(body));
   const nvidia = !safe ? nvidiaChain(body) : "";
   if (nvidia) vfs.push(`@phoenix-nv:${nvidia}`);
+  if (noise) vfs.push(`@phoenix-denoise:${noise}`);
+  if (sharp) vfs.push(`@phoenix-sharp:${sharp}`);
   if (vfs.length) args.push(`--vf=${vfs.join(",")}`);
   if (!wantSvp(body)) args.push("--no-config", "--load-scripts=no");
-  if (hdr) args.push("--target-colorspace-hint=no", "--d3d11-output-format=rgb10_a2", "--inverse-tone-mapping=no", "--target-prim=bt.2020", "--target-trc=pq");
+  args.push(hdr ? "--target-colorspace-hint=yes" : "--target-colorspace-hint=no");
   if (!safe && (wantSvp(body) || body.hdr || body.superResolution || body.dlss5)) args.push("--gpu-context=d3d11");
   const amount = safe ? "" : shaderAmount(body.shader);
   if (amount) args.push(`--sharpen=${amount}`);
@@ -371,7 +371,7 @@ function idleArgs(body, pipeName) {
     "--video-sync=audio",
   ];
   if (!svp) args.push("--no-config", "--load-scripts=no");
-  if (hdr) args.push("--target-colorspace-hint=no", "--d3d11-output-format=rgb10_a2", "--inverse-tone-mapping=no", "--target-prim=bt.2020", "--target-trc=pq");
+  args.push(hdr ? "--target-colorspace-hint=yes" : "--target-colorspace-hint=no");
   if (nvidia) args.push(`--vf=@phoenix-nv:${nvidia}`);
   if (!svp && gpuApi === "d3d11") args.push("--d3d11-sync-interval=1");
   const opts = [];
@@ -414,9 +414,11 @@ function runtimeList(body) {
   const vfs = [];
   const sharp = sharpenFilter(body.sharpen, body.sharpenLevel);
   const noise = denoiseFilter(body.denoise, body.denoiseLevel);
-  if (sharp) vfs.push(sharp);
-  if (noise) vfs.push(noise);
-  if (vfs.length && !wantSvp(body)) list.push(["set", "vf", vfs.join(",")]);
+  const nvidia = nvidiaChain(body);
+  if (nvidia) vfs.push(`@phoenix-nv:${nvidia}`);
+  if (noise) vfs.push(`@phoenix-denoise:${noise}`);
+  if (sharp) vfs.push(`@phoenix-sharp:${sharp}`);
+  if (!wantSvp(body)) list.push(["set", "vf", vfs.join(",")]);
   list.push(["set", "sharpen", shaderAmount(body.shader) || "0"]);
   list.push(["change-list", "glsl-shaders", "clr", ""]);
   for (const file of shaderFiles(body)) list.push(["change-list", "glsl-shaders", "append", file]);
@@ -424,13 +426,10 @@ function runtimeList(body) {
   list.push(["set", "keep-open", body.closeOnEnd ? "no" : "yes"]);
   list.push(["set", "framedrop", "vo"]);
   list.push(["set", "video-sync", "audio"]);
-  list.push(["set", "target-colorspace-hint", "no"]);
-  if (body.hdr) {
-    list.push(["set", "d3d11-output-format", "rgb10_a2"]);
-    list.push(["set", "inverse-tone-mapping", "no"]);
-    list.push(["set", "target-prim", "bt.2020"]);
-    list.push(["set", "target-trc", "pq"]);
-  }
+  list.push(["set", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
+  list.push(["set", "target-prim", "auto"]);
+  list.push(["set", "target-trc", "auto"]);
+  list.push(["set", "d3d11-output-format", "auto"]);
   list.push(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
   list.push(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
   if (wantSvp(body)) {
@@ -447,7 +446,7 @@ function runtimeList(body) {
 function nvidiaChain(body) {
   if (!body?.superResolution && !body?.hdr) return "";
   const parts = [];
-  if (body.superResolution) parts.push("scale=2", "scaling-mode=nvidia");
+  if (body.superResolution) parts.push("scaling-mode=nvidia");
   if (body.hdr) parts.push("nvidia-true-hdr=yes");
   return `d3d11vpp=${parts.join(":")}`;
 }
@@ -619,12 +618,12 @@ async function applyRuntime(body) {
   const vfs = [];
   const sharp = sharpenFilter(body.sharpen, body.sharpenLevel);
   const noise = denoiseFilter(body.denoise, body.denoiseLevel);
-  if (sharp) vfs.push(sharp);
-  if (noise) vfs.push(noise);
   const chain = nvidiaChain(body);
-  if (chain) vfs.push(chain);
+  if (chain) vfs.push(`@phoenix-nv:${chain}`);
+  if (noise) vfs.push(`@phoenix-denoise:${noise}`);
+  if (sharp) vfs.push(`@phoenix-sharp:${sharp}`);
   const kept = await svpFilters();
-  await tryIpc(["set_property", "vf", [...kept, ...vfs].filter(Boolean).join(",")]);
+  await tryIpc(["set_property", "vf", [...(chain ? vfs.slice(0, 1) : []), ...kept, ...vfs.slice(chain ? 1 : 0)].filter(Boolean).join(",")]);
   await tryIpc(["set_property", "sharpen", shaderAmount(body.shader) || "0"]);
   await tryIpc(["change-list", "glsl-shaders", "clr", ""]);
   for (const file of shaderFiles(body)) await tryIpc(["change-list", "glsl-shaders", "append", file]);
@@ -632,13 +631,10 @@ async function applyRuntime(body) {
   await tryIpc(["set_property", "keep-open", body.closeOnEnd ? "no" : "yes"]);
   await tryIpc(["set_property", "framedrop", "vo"]);
   await tryIpc(["set_property", "video-sync", "audio"]);
-  await tryIpc(["set_property", "target-colorspace-hint", "no"]);
-  if (body.hdr) {
-    await tryIpc(["set_property", "d3d11-output-format", "rgb10_a2"]);
-    await tryIpc(["set_property", "inverse-tone-mapping", "no"]);
-    await tryIpc(["set_property", "target-prim", "bt.2020"]);
-    await tryIpc(["set_property", "target-trc", "pq"]);
-  }
+  await tryIpc(["set_property", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
+  await tryIpc(["set_property", "target-prim", "auto"]);
+  await tryIpc(["set_property", "target-trc", "auto"]);
+  await tryIpc(["set_property", "d3d11-output-format", "auto"]);
   await tryIpc(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
   await tryIpc(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
 }
@@ -993,7 +989,7 @@ function playOnce(body) {
     const svp = viaSvp ? "補幀已打開。" : "補幀關閉，使用顯示卡直接播放。";
     if (body.superResolution && !fellBack) {
       const extra = body.hdr ? (windowsOn ? "NVIDIA HDR 已一併打開。" : "NVIDIA HDR 已交給顯示卡。") : "";
-      return { ok: true, message: `超分辨率已強制套用，4K 也會先收到 1080p 再放大。${svp}${extra}`, dlss: dlssNote, hdr: hdrNote };
+      return { ok: true, message: `NVIDIA 超分只在畫面比影片大時放大，不會再把 4K 硬做成 8K。${svp}${extra}`, dlss: dlssNote, hdr: hdrNote };
     }
     if (body.hdr && bundled && !fellBack) return { ok: true, message: `${windowsOn ? "已用新版 MPV 套上 NVIDIA HDR，Windows HDR 已打開。" : "已用新版 MPV 套上 NVIDIA HDR。若畫面仍平，請在 Windows 設定裡打開 HDR。"}${svp}`, dlss: dlssNote, hdr: hdrNote };
     if (fellBack && body.hdr) return { ok: true, message: "播放器已打開。NVIDIA HDR 沒被這支 MPV 接受，已改用普通播放。", dlss: dlssNote, hdr: hdrNote };
