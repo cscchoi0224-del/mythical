@@ -1,6 +1,11 @@
 const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
 const fs = require("node:fs");
+const http = require("node:http");
+const https = require("node:https");
+const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { play, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const { startUpdate } = require("./update.cjs");
 const { thumbs } = require("./thumb.cjs");
@@ -71,10 +76,16 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  void warm();
   createWindow();
 });
 
+app.on("before-quit", () => {
+  void shutdown();
+});
+
 app.on("window-all-closed", () => {
+  void shutdown();
   app.quit();
 });
 
@@ -95,6 +106,98 @@ ipcMain.handle("pianxia:update", async (event, body) => {
   });
   if (result.ok) setTimeout(() => app.quit(), 500);
   return result;
+});
+
+ipcMain.handle("pianxia:play", (_event, body) => play(body || {}));
+
+function saveUrl(url, dest) {
+  return new Promise((resolve, reject) => {
+    const lib = url.startsWith("https:") ? https : http;
+    const req = lib.get(url, (res) => {
+      const status = res.statusCode || 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        res.resume();
+        resolve(saveUrl(new URL(res.headers.location, url).href, dest));
+        return;
+      }
+      if (status !== 200) {
+        res.resume();
+        reject(new Error(`影片位址回應 ${status}`));
+        return;
+      }
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      const out = fs.createWriteStream(dest);
+      res.pipe(out);
+      out.on("finish", () => resolve(dest));
+      out.on("error", reject);
+    });
+    req.on("error", reject);
+  });
+}
+
+ipcMain.handle("pianxia:play-file", async (_event, body) => {
+  const url = String(body?.url || "");
+  if (!/^https?:\/\//i.test(url)) return { ok: false, message: "沒有影片位址。" };
+  const dest = path.join(os.tmpdir(), "phoenix-tg", `${Date.now()}.mp4`);
+  try {
+    await saveUrl(url, dest);
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "沒有下載到本機。" };
+  }
+  return play({ urls: [dest], titles: [body?.title || "Telegram"], fresh: true, fullscreen: false });
+});
+
+const localPlays = new Map();
+
+function localBytes(bytes) {
+  if (typeof bytes === "string") return Buffer.from(bytes, "base64");
+  if (Buffer.isBuffer(bytes)) return bytes;
+  if (bytes instanceof ArrayBuffer) return Buffer.from(bytes);
+  if (ArrayBuffer.isView(bytes)) return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes && bytes.type === "Buffer" && Array.isArray(bytes.data)) return Buffer.from(bytes.data);
+  if (Array.isArray(bytes)) return Buffer.from(bytes);
+  return null;
+}
+
+ipcMain.handle("pianxia:play-local-start", (_event, body) => {
+  const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const dir = path.join(os.tmpdir(), "phoenix-tg");
+  fs.mkdirSync(dir, { recursive: true });
+  const raw = String(body?.name || "telegram.mp4");
+  const safe = raw.replace(/[^\w.\- ()\u4e00-\u9fff]/g, "_").slice(-80) || "telegram.mp4";
+  const dest = path.join(dir, `${id}-${safe}`);
+  const fd = fs.openSync(dest, "w");
+  localPlays.set(id, { dest, fd, title: String(body?.title || "Telegram"), bytes: 0 });
+  return { ok: true, id };
+});
+
+ipcMain.handle("pianxia:play-local-chunk", (_event, body) => {
+  const job = localPlays.get(String(body?.id || ""));
+  if (!job) return { ok: false, message: "播放工作不在了。" };
+  const chunk = localBytes(body?.bytes);
+  if (!chunk) return { ok: false, message: "影片片段不對。" };
+  fs.writeSync(job.fd, chunk);
+  job.bytes += chunk.length;
+  return { ok: true };
+});
+
+ipcMain.handle("pianxia:play-local-finish", (_event, body) => {
+  const id = String(body?.id || "");
+  const job = localPlays.get(id);
+  if (!job) return { ok: false, message: "播放工作不在了。" };
+  localPlays.delete(id);
+  fs.closeSync(job.fd);
+  if (!job.bytes) {
+    fs.rmSync(job.dest, { force: true });
+    return { ok: false, message: "影片是空的。" };
+  }
+  return play({
+    ...body,
+    urls: [job.dest],
+    titles: [job.title],
+    fresh: true,
+    id: undefined,
+  });
 });
 
 const directJobs = new Map();

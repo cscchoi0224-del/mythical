@@ -1,5 +1,34 @@
 import { withAppPrefix } from "@/lib/prefix";
 
+export type DesktopPlayBody = {
+  urls: string[];
+  titles: string[];
+  theme?: string;
+  superResolution?: boolean;
+  hdr?: boolean;
+  openHdr?: boolean;
+  fullscreen?: boolean;
+  sharpen?: string;
+  sharpenLevel?: string;
+  denoise?: string;
+  denoiseLevel?: string;
+  deband?: string;
+  closeOnEnd?: boolean;
+  fresh?: boolean;
+  renderer?: string;
+  gpuApi?: string;
+  scale?: string;
+  shader?: string;
+  dlss5?: boolean;
+  dlaa?: boolean;
+  dlssNeural?: boolean;
+  dlssScale?: "100" | "75" | "50";
+  dlssPasses?: "1" | "2" | "3" | "4";
+  dlssStrength?: "low" | "mid" | "high";
+  dlssNetwork?: "a" | "b";
+  dlssMask?: boolean;
+};
+
 export type DesktopDownloadProgress = {
   id: string;
   loaded: number;
@@ -9,6 +38,11 @@ export type DesktopDownloadProgress = {
 
 type DesktopBridge = {
   desktop?: boolean;
+  play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
+  playFile?: (body: { url: string; title?: string }) => Promise<{ ok?: boolean; message?: string }>;
+  playLocalStart?: (body: { name?: string; title?: string }) => Promise<{ ok?: boolean; id?: string; message?: string }>;
+  playLocalChunk?: (body: { id: string; bytes: Uint8Array | string }) => Promise<{ ok?: boolean; message?: string }>;
+  playLocalFinish?: (body: { id: string } & Partial<DesktopPlayBody>) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
   browserSettings?: () => Promise<{ ok?: boolean; message?: string }>;
   closeSettings?: () => Promise<{ ok?: boolean }>;
   setHome?: (url: string) => Promise<{ ok?: boolean; message?: string }>;
@@ -41,4 +75,35 @@ export async function desktopShellUpdate(): Promise<{ ok: boolean; message: stri
   } catch {
     return { ok: false, message: "沒有更新。" };
   }
+}
+
+export function desktopPlay(body: DesktopPlayBody) {
+  const play = desktopBridge()?.play;
+  return play ? play(body) : null;
+}
+
+export async function desktopPlayBlob(
+  objectUrl: string,
+  title: string,
+  options: Partial<DesktopPlayBody> = {},
+): Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string } | null> {
+  const bridge = desktopBridge();
+  if (!bridge?.playLocalStart || !bridge.playLocalChunk || !bridge.playLocalFinish) return null;
+  const blob = await fetch(objectUrl).then((response) => response.blob());
+  const ext = blob.type.includes("webm") ? ".webm" : blob.type.includes("matroska") || blob.type.includes("mkv") ? ".mkv" : ".mp4";
+  const started = await bridge.playLocalStart({ name: `telegram${ext}`, title });
+  if (!started?.ok || !started.id) return started ?? { ok: false, message: "沒有開始寫入。" };
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const size = 512 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    const slice = bytes.subarray(offset, Math.min(bytes.length, offset + size));
+    let text = "";
+    const step = 0x8000;
+    for (let i = 0; i < slice.length; i += step) {
+      text += String.fromCharCode(...slice.subarray(i, Math.min(slice.length, i + step)));
+    }
+    const stepResult = await bridge.playLocalChunk({ id: started.id, bytes: btoa(text) });
+    if (!stepResult?.ok) return stepResult ?? { ok: false, message: "寫入中斷。" };
+  }
+  return bridge.playLocalFinish({ ...options, id: started.id, urls: [], titles: [title], fresh: true });
 }

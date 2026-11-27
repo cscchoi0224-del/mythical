@@ -1,5 +1,5 @@
 Mythical Windows 版 1.0
-片庫和奇美拉在同一個視窗。影片在頁面裡播放。
+片庫和奇美拉在同一個視窗。Telegram 影片會先下完整支，再交給本機 MPV。
 請用這一版取代舊的 Phoenix.exe。第一次要再貼一次網址。
 
 1. 解壓這個資料夾。
@@ -7,5 +7,19 @@ Mythical Windows 版 1.0
 3. 第一次貼上 Mythical 網址。之後會記住。
 4. 設定裡重新選一次本地資料夾。之後下載會由這台電腦直接連 PikPak 官方 CDN，最多 12 條長連線。
    每條連線負責連續的一大段。中斷或 CDN 回 503 時，從斷掉的地方繼續，不會整份重來。
+5. 電腦上要有 mpv.exe，或已安裝並開啟 SVP 4。
+   有 SVP 4 時，會優先用它附帶的 MPV，補幀才會生效。
+   播放時，Ctrl+左方向鍵是上一部，Ctrl+右方向鍵是下一部。
+6. 設定裡的 NVIDIA 超分辨率、真 HDR、渲染器，會在「用 MPV 打開」和清單播放時交給顯示卡。
+   「播放時開啟 HDR」只切換 Windows 的 HDR。本來沒開的話，關掉播放器會關回去。
+   解碼固定走 D3D11（d3d11va）。視窗本身也用 D3D11 繪製。
+7. 設定裡的 DLSS 5 是總開關。打開後可以各自選：DLAA（原分辨率）、神經渲染、自動遮罩、處理比例、渲染遍數、強度、渲染網路。
+   DLAA 打開時處理比例固定 100%。選 75% 或 50% 會關掉 DLAA，神經渲染改在較小的畫面上跑。
+   不用在影片裡按 Home。請先下載 mpv-dlss5.zip，把 externals 裡的檔案放到正在使用的 mpv.exe 旁邊，
+   同一層要有 dxgi.dll 和 renodx-dlss5.addon64。裝了 SVP 4 時，放到 SVP 那支 mpv.exe 旁邊。
+   開關本身的設定寫在 %LOCALAPPDATA%\Mythical\mpv-dlss。需要 RTX 顯示卡。
 
 第一次打開時，Windows 可能提示「Windows 已保護你的電腦」。按「更多資訊」，再按「仍要執行」。這個程式沒有數位簽章。
+
+指定自己的 mpv：
+  先設環境變數 PIANXIA_MPV 為 mpv.exe 的完整路徑，再打開 Mythical。

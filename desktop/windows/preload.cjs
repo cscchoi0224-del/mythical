@@ -2,6 +2,11 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("pianxia", {
   desktop: true,
+  play: (body) => ipcRenderer.invoke("pianxia:play", body),
+  playFile: (body) => ipcRenderer.invoke("pianxia:play-file", body),
+  playLocalStart: (body) => ipcRenderer.invoke("pianxia:play-local-start", body),
+  playLocalChunk: (body) => ipcRenderer.invoke("pianxia:play-local-chunk", body),
+  playLocalFinish: (body) => ipcRenderer.invoke("pianxia:play-local-finish", body),
   setHome: (url) => ipcRenderer.invoke("pianxia:home", url),
   update: (body) => ipcRenderer.invoke("pianxia:update", body),
   browserState: () => ipcRenderer.invoke("browser:state"),
