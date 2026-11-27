@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   setHome: (url) => ipcRenderer.invoke("pianxia:home", url),
   update: (body) => ipcRenderer.invoke("pianxia:update", body),
   browserState: () => ipcRenderer.invoke("browser:state"),
-  browserChrome: (height) => ipcRenderer.invoke("browser:chrome", height),
+  browserChrome: (height, dock) => ipcRenderer.invoke("browser:chrome", height, dock),
   browserNew: (url) => ipcRenderer.invoke("browser:new", url || ""),
   browserApp: (realm) => ipcRenderer.invoke("browser:app", realm),
   browserSelect: (id) => ipcRenderer.invoke("browser:select", id),
@@ -21,6 +21,13 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserForward: () => ipcRenderer.invoke("browser:forward"),
   browserReload: () => ipcRenderer.invoke("browser:reload"),
   browserSave: () => ipcRenderer.invoke("browser:save"),
+  reportDock: (cards) => ipcRenderer.send("browser:dock-report", cards),
+  dockCancel: (id) => ipcRenderer.invoke("browser:cancelDock", id),
+  onDock: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("browser:dock", listener);
+    return () => ipcRenderer.removeListener("browser:dock", listener);
+  },
   onBrowserState: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("browser:state", listener);

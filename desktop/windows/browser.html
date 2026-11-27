@@ -44,6 +44,16 @@
       .menu button:hover { background: #3a2e22; }
       .empty { color: #8c7f72; padding-left: 4px; }
       .note { color: #e07a5f; }
+      #dock { position: fixed; right: 16px; bottom: 12px; width: 320px; display: none; flex-direction: column; gap: 8px; }
+      #dock.show { display: flex; }
+      .card { border: 1px solid #3c342c; border-radius: 16px; background: #1c1814; padding: 12px; }
+      .card p { margin: 0; }
+      .card .kind { color: #8c7f72; font-size: 12px; }
+      .card .name { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .card .meta { margin-top: 8px; color: #f6f1e8; }
+      .bar { height: 6px; margin-top: 8px; overflow: hidden; border-radius: 99px; background: #2a241c; }
+      .bar span { display: block; height: 100%; background: #d4a15a; }
+      .card button { margin-top: 8px; padding: 0; color: #d4a15a; text-decoration: underline; text-underline-offset: 2px; }
     </style>
   </head>
   <body>
@@ -65,19 +75,26 @@
       </div>
       <div class="favs" id="favs"></div>
     </div>
+    <div id="dock"></div>
     <script>
       const bridge = window.pianxia;
       const chrome = document.getElementById("chrome");
       const tabs = document.getElementById("tabs");
       const favs = document.getElementById("favs");
       const address = document.getElementById("address");
+      const dock = document.getElementById("dock");
       let state = { tabs: [], activeId: 0, favorites: [], home: "" };
       let crumb = [];
+      let dockCards = [];
 
       function report() {
-        bridge?.browserChrome?.(chrome.offsetHeight);
+        const active = state.tabs.find((tab) => tab.id === state.activeId);
+        const show = dockCards.length > 0 && active && active.kind !== "phoenix" && active.kind !== "chimera";
+        dock.classList.toggle("show", Boolean(show));
+        bridge?.browserChrome?.(chrome.offsetHeight, show ? dock.offsetHeight + 12 : 0);
       }
       new ResizeObserver(report).observe(chrome);
+      new ResizeObserver(report).observe(dock);
       report();
 
       function draw() {
@@ -144,6 +161,7 @@
           empty.textContent = opened ? "這個資料夾是空的" : "沒有讀到 Edge 最愛列";
           favs.append(empty);
         }
+        report();
       }
 
       function linkButton(name, url) {
@@ -184,6 +202,62 @@
         });
         return button;
       }
+
+      function phaseText(card) {
+        if (card.phase === "PHASE_TYPE_COMPLETE") return "完成";
+        if (card.phase === "PHASE_TYPE_ERROR") return "失敗";
+        if (card.phase === "PHASE_TYPE_PENDING") return "等待";
+        if (card.phase === "PHASE_TYPE_RUNNING") return "保存中";
+        return "處理中";
+      }
+
+      function kindText(card) {
+        if (card.kind === "share") return "PikPak 分享";
+        if (card.kind === "torrent") return "Torrent";
+        if (String(card.url || "").startsWith("magnet:")) return "磁力";
+        return "影片";
+      }
+
+      function drawDock() {
+        dock.replaceChildren(...dockCards.map((card) => {
+          const box = document.createElement("section");
+          box.className = "card";
+          const kind = document.createElement("p");
+          kind.className = "kind";
+          kind.textContent = kindText(card);
+          const name = document.createElement("p");
+          name.className = "name";
+          name.textContent = card.name || card.url || "影片";
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          const label = phaseText(card);
+          meta.textContent = card.message && card.message !== label ? `${label} · ${card.message}` : label;
+          box.append(kind, name, meta);
+          if (card.phase !== "ask") {
+            const bar = document.createElement("div");
+            bar.className = "bar";
+            const fill = document.createElement("span");
+            const progress = card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(4, Number(card.progress) || 0);
+            fill.style.width = `${progress}%`;
+            bar.append(fill);
+            box.append(bar);
+          }
+          if (card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && card.phase !== "ask") {
+            const cancel = document.createElement("button");
+            cancel.type = "button";
+            cancel.textContent = "取消保存";
+            cancel.addEventListener("click", () => void bridge.dockCancel(card.id));
+            box.append(cancel);
+          }
+          return box;
+        }));
+        report();
+      }
+
+      bridge?.onDock?.((cards) => {
+        dockCards = Array.isArray(cards) ? cards : [];
+        drawDock();
+      });
 
       bridge?.onBrowserState?.((next) => {
         state = next || state;

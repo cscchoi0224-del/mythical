@@ -61,6 +61,9 @@ function createWindow() {
     });
   }
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  ipcMain.on("browser:dock-report", (_event, cards) => {
+    if (!win.isDestroyed()) win.webContents.send("browser:dock", Array.isArray(cards) ? cards.slice(0, 4) : []);
+  });
   void win.loadFile(path.join(__dirname, "browser.html")).then(() => browser.openStart());
   return win;
 }

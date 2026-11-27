@@ -51,8 +51,12 @@ function hashOf(url: string) {
 function matches(card: Card, task: Task) {
   if (card.taskId && !card.taskId.startsWith("pending:") && task.id === card.taskId) return true;
   const hash = hashOf(card.url);
-  if (!hash) return false;
-  return `${task.url ?? ""} ${task.name} ${task.message}`.toLowerCase().includes(hash);
+  const hay = `${task.url ?? ""} ${task.name} ${task.message}`.toLowerCase();
+  if (hash) return hay.includes(hash);
+  const needle = card.url.trim().toLowerCase();
+  const taskUrl = String(task.url || "").trim().toLowerCase();
+  if (!needle.startsWith("http") || !taskUrl) return false;
+  return hay.includes(needle) || needle.includes(taskUrl);
 }
 
 export function MagnetDock() {
@@ -296,6 +300,31 @@ export function MagnetDock() {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const page = window as Window & { __mythicalCancel?: (id: number) => void };
+    page.__mythicalCancel = (id: number) => {
+      const card = cardsRef.current.find((item) => item.id === id);
+      if (card) cancelSave(card);
+    };
+  });
+
+  useEffect(() => {
+    const bridge = (window as Window & { pianxia?: { reportDock?: (cards: unknown) => void } }).pianxia;
+    bridge?.reportDock?.(
+      cards.map((card) => ({
+        id: card.id,
+        name: card.name,
+        url: card.url,
+        kind: card.kind,
+        phase: card.phase,
+        progress: card.progress,
+        message: card.message,
+        size: card.size,
+        leaving: Boolean(card.leaving),
+      })),
+    );
+  }, [cards]);
+
   if (!cards.length) return null;
   return (
     <div className="pointer-events-none fixed right-0 bottom-0 z-[120] overflow-hidden p-4">
@@ -304,7 +333,7 @@ export function MagnetDock() {
         <section key={card.id} className={`dock-card rounded-2xl border border-line bg-panel p-3 text-ivory shadow-lg ${card.leaving ? "is-out" : ""}`}>
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : card.kind === "torrent" ? "Torrent" : "磁力"}</p>
+              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : card.kind === "torrent" ? "Torrent" : card.url.startsWith("magnet:") ? "磁力" : "影片"}</p>
               <p className="truncate text-sm font-medium">{card.name}</p>
             </div>
             <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-mist" aria-label="關閉" onClick={() => dismiss(card.id)}>

@@ -104,6 +104,7 @@ function installBrowser(win, readHome) {
   let seq = 0;
   let activeId = 0;
   let chromeHeight = 126;
+  let dockHeight = 0;
   let started = false;
   const sess = session.fromPartition(PARTITION);
   sess.on("will-download", (_event, item) => {
@@ -163,7 +164,8 @@ function installBrowser(win, readHome) {
     if (!tab || win.isDestroyed()) return;
     const [width, height] = win.getContentSize();
     const top = Math.max(88, Math.min(220, chromeHeight));
-    tab.view.setBounds({ x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top) });
+    const bottom = Math.max(0, Math.min(420, dockHeight));
+    tab.view.setBounds({ x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top - bottom) });
   }
 
   function selectTab(id) {
@@ -276,9 +278,11 @@ function installBrowser(win, readHome) {
     },
     handlers: {
       state: () => snapshot(),
-      chrome(_event, height) {
+      chrome(_event, height, dock) {
         const next = Number(height);
+        const lower = Number(dock);
         if (Number.isFinite(next)) chromeHeight = next;
+        if (Number.isFinite(lower)) dockHeight = lower;
         layout();
         return { ok: true };
       },
@@ -353,6 +357,14 @@ function installBrowser(win, readHome) {
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : "沒有保存。" };
         }
+      },
+      cancelDock(_event, id) {
+        const phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
+        if (!phoenix) return { ok: false };
+        const cardId = Number(id);
+        if (!Number.isFinite(cardId)) return { ok: false };
+        void phoenix.view.webContents.executeJavaScript(`window.__mythicalCancel && window.__mythicalCancel(${cardId})`).catch(() => undefined);
+        return { ok: true };
       },
     },
   };
