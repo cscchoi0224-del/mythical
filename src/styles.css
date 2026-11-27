@@ -276,7 +276,7 @@ html[data-theme="light"] {
 
 @media (prefers-reduced-motion: reduce) {
   .rise-in, .film-card, .folder-card, .shelf-pane, .cover-in, button, [role="button"], select,
-  .fold-chevron, .nav-chevron, .fold-body, .nav-clip, .drawer-veil, .drawer-sheet {
+  .fold-chevron, .nav-chevron, .fold-body, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card {
     animation: none;
     transition: none;
   }
@@ -320,6 +320,20 @@ html[data-theme="light"] {
   .z-toast { z-index: 80; }
 }
 
+.dock-card {
+  animation: dock-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dock-card.is-out {
+  animation: dock-out 320ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes dock-in {
+  from { opacity: 0; transform: translateX(110%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes dock-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(110%); }
+}
 .magnet-link {
   color: #f5c542;
   font-weight: 650;

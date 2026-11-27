@@ -32,6 +32,7 @@ type Card = {
   known: string[];
   chatKey: string;
   messageId: number;
+  leaving?: boolean;
 };
 
 function phaseLabel(phase: string) {
@@ -59,7 +60,22 @@ export function MagnetDock() {
   const [cards, setCards] = useState<Card[]>([]);
   const cardsRef = useRef(cards);
   const seen = useRef(0);
+  const armed = useRef(new Set<number>());
   cardsRef.current = cards;
+
+  function dismiss(id: number) {
+    setCards((list) => list.map((item) => (item.id === id ? { ...item, leaving: true } : item)));
+    window.setTimeout(() => setCards((list) => list.filter((item) => item.id !== id)), 320);
+  }
+
+  useEffect(() => {
+    for (const card of cards) {
+      if (card.phase !== "PHASE_TYPE_COMPLETE" || card.leaving || armed.current.has(card.id)) continue;
+      armed.current.add(card.id);
+      const id = card.id;
+      window.setTimeout(() => dismiss(id), 1200);
+    }
+  }, [cards]);
 
   function patch(id: number, next: Partial<Card>) {
     setCards((list) => list.map((card) => (card.id === id ? { ...card, ...next } : card)));
@@ -248,15 +264,16 @@ export function MagnetDock() {
 
   if (!cards.length) return null;
   return (
-    <div className="fixed right-4 bottom-4 z-[120] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div className="pointer-events-none fixed right-0 bottom-0 z-[120] overflow-hidden p-4">
+      <div className="pointer-events-auto flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {cards.map((card) => (
-        <section key={card.id} className="rounded-2xl border border-line bg-panel p-3 text-ivory shadow-lg">
+        <section key={card.id} className={`dock-card rounded-2xl border border-line bg-panel p-3 text-ivory shadow-lg ${card.leaving ? "is-out" : ""}`}>
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : card.kind === "torrent" ? "Torrent" : "磁力"}</p>
               <p className="truncate text-sm font-medium">{card.name}</p>
             </div>
-            <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-mist" aria-label="關閉" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
+            <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-mist" aria-label="關閉" onClick={() => dismiss(card.id)}>
               <X className="size-4" />
             </button>
           </div>
@@ -272,7 +289,7 @@ export function MagnetDock() {
               >
                 保存
               </button>
-              <button type="button" className="h-9 flex-1 rounded-lg border border-line text-sm text-ivory" onClick={() => setCards((list) => list.filter((item) => item.id !== card.id))}>
+              <button type="button" className="h-9 flex-1 rounded-lg border border-line text-sm text-ivory" onClick={() => dismiss(card.id)}>
                 先不要
               </button>
             </div>
@@ -299,6 +316,7 @@ export function MagnetDock() {
           ) : null}
         </section>
       ))}
+      </div>
     </div>
   );
 }
