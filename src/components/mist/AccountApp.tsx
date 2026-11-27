@@ -4,11 +4,13 @@ import {
   Bell,
   BellOff,
   ChevronLeft,
+  ChevronDown,
   CloudUpload,
   Copy,
   Forward,
   Loader2,
   LogOut,
+  MessageCircle,
   Moon,
   MoreHorizontal,
   Paperclip,
@@ -2105,24 +2107,36 @@ function CommentThread({
   onTag: (name: string) => void;
 }) {
   return (
-    <span className="mt-2 block">
-      <button type="button" className="text-xs text-brass underline decoration-brass/40 underline-offset-2" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggle(); }}>
-        {open ? "收起留言" : count > 0 ? `留言 ${count}` : "留言"}
+    <span className="mt-2 block" onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-left text-sm text-ivory"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onToggle();
+        }}
+      >
+        <MessageCircle className="size-4 shrink-0 text-brass" />
+        <span className="min-w-0 flex-1">{open ? "收起留言" : count > 0 ? `${count} 則留言` : "留言"}</span>
+        <ChevronDown className={cn("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open ? (
-        <span className="mt-2 block space-y-2 rounded-xl bg-panel p-2" onClick={(event) => event.stopPropagation()}>
-          {busy ? <span className="block text-xs text-muted">正在載入留言…</span> : null}
-          {!busy && items.length === 0 ? <span className="block text-xs text-muted">還沒有留言。</span> : null}
+        <span className="mt-1.5 block space-y-1.5">
+          {busy ? <span className="block px-1 text-xs text-muted">正在載入留言…</span> : null}
+          {!busy && items.length === 0 ? <span className="block px-1 text-xs text-muted">還沒有留言。</span> : null}
           {items.map((item) => (
-            <span key={item.id} className="block rounded-lg bg-soft px-2 py-1.5 text-left">
-              <span className="block text-xs text-brass">{item.from || "留言"}</span>
+            <span key={item.id} className="block rounded-xl bg-panel px-3 py-2 text-left">
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-xs font-medium text-brass">{item.from || "留言"}</span>
+                {item.date ? <span className="shrink-0 text-[11px] tabular-nums text-faint">{clock(item.date)}</span> : null}
+              </span>
               {item.text ? (
-                <span className="mt-0.5 block text-sm break-words whitespace-pre-wrap text-ivory">
+                <span className="mt-0.5 block text-sm leading-relaxed break-words whitespace-pre-wrap text-ivory">
                   <MessageText text={item.text} links={item.links} onTag={onTag} onMagnet={onLink} onShare={onLink} onLink={onLink} />
                 </span>
               ) : null}
               {item.media ? <span className="mt-0.5 block text-xs text-muted">{item.media}</span> : null}
-              {item.date ? <span className="mt-0.5 block text-right text-[11px] tabular-nums text-faint">{clock(item.date)}</span> : null}
             </span>
           ))}
         </span>
