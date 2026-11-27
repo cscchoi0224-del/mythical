@@ -86,6 +86,80 @@ const PROBE = `(() => {
   return { url };
 })()`;
 
+const PAGE = `(async () => {
+  const heightOf = (url, quality) => {
+    const named = Number(quality);
+    if (named) return named;
+    const size = String(url).match(/(?:^|[\\\\/_])(\\d{3,4})[pP]/);
+    return size ? Number(size[1]) : 0;
+  };
+  const direct = (url) => /^https?:\\/\\//i.test(String(url || "")) && /\\.mp4(\\?|$)/i.test(url);
+  const found = [];
+  const add = (url, quality) => {
+    if (!direct(url)) return;
+    found.push({ url: String(url), quality: heightOf(url, quality) });
+  };
+  const lists = [];
+  const take = (value) => {
+    if (!value) return;
+    if (Array.isArray(value)) lists.push(value);
+    else if (Array.isArray(value.mediaDefinitions)) lists.push(value.mediaDefinitions);
+  };
+  for (const key of Object.keys(window)) if (/^flashvars_\\d+$/.test(key)) take(window[key]);
+  const source = [...document.scripts].map((node) => node.textContent || "").join("\\n");
+  const key = 'mediaDefinitions"';
+  let from = 0;
+  while (from < source.length) {
+    const at = source.indexOf(key, from);
+    if (at < 0) break;
+    const start = source.indexOf("[", at);
+    if (start < 0 || start - at > 40) { from = at + key.length; continue; }
+    let depth = 0;
+    let text = false;
+    let esc = false;
+    for (let i = start; i < source.length && i < start + 300000; i++) {
+      const ch = source[i];
+      if (text) {
+        if (esc) esc = false;
+        else if (ch === "\\\\") esc = true;
+        else if (ch === '"') text = false;
+        continue;
+      }
+      if (ch === '"') text = true;
+      else if (ch === "[") depth += 1;
+      else if (ch === "]" && (depth -= 1) === 0) {
+        try {
+          const data = JSON.parse(source.slice(start, i + 1));
+          if (Array.isArray(data)) lists.push(data);
+        } catch { /* the next copy */ }
+        from = i + 1;
+        break;
+      }
+    }
+    if (from <= at) break;
+  }
+  for (const link of document.querySelectorAll("a.downloadBtn[href]")) add(link.href, 0);
+  const pending = [];
+  for (const list of lists) {
+    for (const item of list) {
+      const video = String(item && (item.videoUrl || item.url) || "");
+      if (!video || item.format === "hls" || /\\.m3u8(\\?|$)/i.test(video)) continue;
+      if (direct(video)) add(video, item.quality);
+      else if (/\\/video\\/get_media/i.test(video)) pending.push(video);
+    }
+  }
+  for (const video of pending) {
+    try {
+      const response = await fetch(new URL(video, location.href).href, { credentials: "include", signal: AbortSignal.timeout(8000) });
+      const data = await response.json();
+      if (!Array.isArray(data)) continue;
+      for (const item of data) add(item && item.videoUrl, item && item.quality);
+    } catch { /* this quality list did not open */ }
+  }
+  found.sort((a, b) => b.quality - a.quality);
+  return { url: found[0] ? found[0].url : "" };
+})()`;
+
 function waitForSaver(contents) {
   return waitForName(contents, "__mythicalSave");
 }
@@ -127,9 +201,10 @@ function videoKey(url) {
 }
 
 function isSavableMedia(url) {
+  if (/\.m4s(\?|$)/i.test(url) || /\.m3u8(\?|$)/i.test(url)) return false;
+  if (/phncdn\.com/i.test(url) && /\.mp4(\?|$)/i.test(url)) return true;
   if (!/^https?:\/\/(?:video(?:-s)?\.twimg\.com|pbs\.twimg\.com)\//i.test(url)) return false;
-  if (/\.m4s(\?|$)/i.test(url)) return false;
-  if (/\.(mp4|m3u8)(\?|$)/i.test(url)) return true;
+  if (/\.mp4(\?|$)/i.test(url)) return true;
   return /\/(?:ext_tw_video|amplify_video|tweet_video)\//i.test(url);
 }
 
@@ -235,7 +310,7 @@ function installBrowser(win, readHome) {
     item.setSavePath(path.join(app.getPath("downloads"), name));
   });
   const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
-  sess.webRequest.onCompleted({ urls: ["*://*.twimg.com/*"] }, noteMedia);
+  sess.webRequest.onCompleted({ urls: ["*://*.twimg.com/*", "*://*.phncdn.com/*"] }, noteMedia);
 
   function appUrl(realm) {
     const home = readHome();
@@ -569,8 +644,17 @@ function installBrowser(win, readHome) {
       async save() {
         const tab = current();
         if (!tab || tab.kind === "phoenix" || tab.kind === "chimera") return { ok: false, message: "請先在瀏覽器分頁點選要保存的影片。" };
+        const page = tab.view.webContents.getURL();
         const captured = bestMedia(tab.view.webContents.id);
-        let raw = captured;
+        let fromPage = "";
+        if (/pornhub\.com/i.test(page)) {
+          try {
+            const found = await tab.view.webContents.executeJavaScript(PAGE);
+            fromPage = found?.url || "";
+          } catch { /* the page did not list a file */ }
+          if (!fromPage) return { ok: false, message: "沒有找到真正的 mp4。" };
+        }
+        let raw = fromPage || captured;
         if (!raw) {
           try {
             const found = await tab.view.webContents.executeJavaScript(PROBE);
