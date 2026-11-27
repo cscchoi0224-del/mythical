@@ -57,8 +57,6 @@ type DesktopBridge = {
   thumbs?: (body: { directory: string; files: { path: string; size?: number; modifiedTime?: string }[] }) => Promise<{ ok?: boolean; items?: { path: string; thumbnail: string }[] }>;
   onThumb?: (callback: (payload: { path: string; thumbnail: string }) => void) => () => void;
   onDownload?: (callback: (payload: DesktopDownloadProgress) => void) => () => void;
-  grabChunk?: (id: string, offset: number, length: number) => Promise<{ bytes?: Uint8Array; size?: number; name?: string } | null>;
-  grabDrop?: (id: string) => Promise<{ ok?: boolean }>;
 };
 
 export function desktopBridge(): DesktopBridge | null {

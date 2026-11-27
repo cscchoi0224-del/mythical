@@ -28,8 +28,6 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserAdblock: (enabled) => ipcRenderer.invoke("browser:adblock", enabled),
   reportDock: (cards) => ipcRenderer.send("browser:dock-report", cards),
   dockCancel: (id) => ipcRenderer.invoke("browser:cancelDock", id),
-  grabChunk: (id, offset, length) => ipcRenderer.invoke("pianxia:grab-chunk", id, offset, length),
-  grabDrop: (id) => ipcRenderer.invoke("pianxia:grab-drop", id),
   onDock: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("browser:dock", listener);

@@ -1,6 +1,5 @@
-const { app, BrowserView, session, shell, ipcMain } = require("electron");
+const { app, BrowserView, session, shell } = require("electron");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { installAdblock, COSMETIC } = require("./adblock.cjs");
@@ -220,53 +219,6 @@ async function resolveMedia(raw, pageUrl) {
   return url;
 }
 
-const grabbed = new Map();
-
-async function downloadMp4(url) {
-  const headers = {
-    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    accept: "*/*",
-  };
-  let response = await fetch(url, { headers: { ...headers, referer: "https://x.com/" }, signal: AbortSignal.timeout(120000) });
-  if (response.status === 403) response = await fetch(url, { headers, signal: AbortSignal.timeout(120000) });
-  if (!response.ok) return null;
-  const type = response.headers.get("content-type") || "";
-  if (/text\/html|xml/i.test(type)) return null;
-  const buf = Buffer.from(await response.arrayBuffer());
-  if (buf.length < 12 || buf.length > 800 * 1024 * 1024 || buf.subarray(4, 8).toString() !== "ftyp") return null;
-  const dir = path.join(os.tmpdir(), "mythical-x");
-  fs.mkdirSync(dir, { recursive: true });
-  const id = `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
-  const dest = path.join(dir, `${id}.mp4`);
-  fs.writeFileSync(dest, buf);
-  grabbed.set(id, { path: dest, name: `${id}.mp4`, size: buf.length });
-  return { id, name: `${id}.mp4`, size: buf.length };
-}
-
-function readGrab(id, offset, length) {
-  const item = grabbed.get(String(id || ""));
-  if (!item) return null;
-  const start = Math.max(0, Number(offset) || 0);
-  const count = Math.min(1024 * 1024, Math.max(0, Number(length) || 0));
-  if (!count || start >= item.size) return { bytes: Buffer.alloc(0), size: item.size, name: item.name };
-  const fd = fs.openSync(item.path, "r");
-  try {
-    const bytes = Buffer.alloc(Math.min(count, item.size - start));
-    fs.readSync(fd, bytes, 0, bytes.length, start);
-    return { bytes, size: item.size, name: item.name };
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function dropGrab(id) {
-  const item = grabbed.get(String(id || ""));
-  if (!item) return { ok: true };
-  grabbed.delete(String(id));
-  fs.rmSync(item.path, { force: true });
-  return { ok: true };
-}
-
 function installBrowser(win, readHome) {
   const tabs = new Map();
   let seq = 0;
@@ -282,10 +234,6 @@ function installBrowser(win, readHome) {
   });
   const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
   sess.webRequest.onCompleted({ urls: ["*://*.twimg.com/*"] }, noteMedia);
-  ipcMain.removeHandler("pianxia:grab-chunk");
-  ipcMain.removeHandler("pianxia:grab-drop");
-  ipcMain.handle("pianxia:grab-chunk", (_event, id, offset, length) => readGrab(id, offset, length));
-  ipcMain.handle("pianxia:grab-drop", (_event, id) => dropGrab(id));
 
   function appUrl(realm) {
     const home = readHome();
@@ -585,8 +533,6 @@ function installBrowser(win, readHome) {
         }
         const media = await resolveMedia(raw, tab.view.webContents.getURL());
         if (!media) return { ok: false, message: "沒有找到可播放的影片檔。先讓影片播一下再保存。" };
-        const local = /twimg\.com/i.test(media) ? await downloadMp4(media) : null;
-        if (/twimg\.com/i.test(media) && !local) return { ok: false, message: "X 沒有給出可播放的影片。" };
         const url = appUrl("phoenix");
         if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
         let phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
@@ -595,13 +541,10 @@ function installBrowser(win, readHome) {
           phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
         }
         if (!phoenix) return { ok: false, message: "Phoenix 沒有打開。" };
-        const ready = await waitForName(phoenix.view.webContents, local ? "__mythicalSaveFile" : "__mythicalSave");
+        const ready = await waitForSaver(phoenix.view.webContents);
         if (!ready) return { ok: false, message: "請先打開 Phoenix 並登入 PikPak。" };
         try {
-          const script = local
-            ? `window.__mythicalSaveFile(${JSON.stringify(local)})`
-            : `window.__mythicalSave(${JSON.stringify(media)})`;
-          return await phoenix.view.webContents.executeJavaScript(script);
+          return await phoenix.view.webContents.executeJavaScript(`window.__mythicalSave(${JSON.stringify(media)})`);
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : "沒有保存。" };
         }

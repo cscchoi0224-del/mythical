@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Gate } from "@/components/gate";
 import { Library } from "@/components/library";
-import { desktopBridge } from "@/lib/desktop";
-import { gcidOf } from "@/lib/gcid";
-import { pikpakBeginUpload, pikpakLogin } from "@/lib/pikpak/fns";
-import { putOss } from "@/lib/oss-upload";
+import { pikpakLogin } from "@/lib/pikpak/fns";
 import { useMagnetQueue } from "@/lib/magnet-queue";
-import { preferredFolder, readLogin, useShelf } from "@/lib/shelf";
+import { readLogin, useShelf } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
 function makeDeviceId() {
@@ -63,44 +60,14 @@ export function ShelfApp() {
   }, [creds, hydrated]);
 
   useEffect(() => {
-    const page = window as Window & {
-      __mythicalSave?: (url: string) => Promise<{ ok: boolean; message: string }>;
-      __mythicalSaveFile?: (file: { id: string; name: string; size: number }) => Promise<{ ok: boolean; message: string }>;
-    };
+    const page = window as Window & { __mythicalSave?: (url: string) => Promise<{ ok: boolean; message: string }> };
     page.__mythicalSave = async (url: string) => {
       if (!useShelf.getState().creds) return { ok: false, message: "請先在 Phoenix 登入 PikPak" };
       useMagnetQueue.getState().push(url);
       return { ok: true, message: "正在保存…" };
     };
-    page.__mythicalSaveFile = async (file) => {
-      const bridge = desktopBridge();
-      if (!bridge?.grabChunk || !file?.id || !file.size) return { ok: false, message: "影片沒有讀到。" };
-      if (!useShelf.getState().creds) return { ok: false, message: "請先在 Phoenix 登入 PikPak" };
-      const parts: BlobPart[] = [];
-      const step = 1024 * 1024;
-      for (let offset = 0; offset < file.size; offset += step) {
-        const chunk = await bridge.grabChunk(file.id, offset, Math.min(step, file.size - offset));
-        const bytes = chunk?.bytes;
-        if (!bytes?.byteLength) return { ok: false, message: "影片沒有讀完。" };
-        parts.push(bytes.slice());
-      }
-      const body = new File(parts, file.name?.endsWith(".mp4") ? file.name : "x.mp4", { type: "video/mp4" });
-      const gcid = (await gcidOf(body)).toUpperCase();
-      const started = await pikpakBeginUpload({
-        data: { creds: useShelf.getState().creds, parentId: preferredFolder(""), name: body.name, size: body.size, gcid },
-      });
-      if (started.creds) useShelf.getState().setCreds(started.creds);
-      if (!started.ok) return { ok: false, message: started.message || "沒有上傳。" };
-      if (!started.instant) {
-        if (!started.oss) return { ok: false, message: "PikPak 沒有給出上傳位址。" };
-        await putOss(body, started.oss);
-      }
-      await bridge.grabDrop?.(file.id);
-      return { ok: true, message: "已保存可播放的影片。" };
-    };
     return () => {
       delete page.__mythicalSave;
-      delete page.__mythicalSaveFile;
     };
   }, []);
 
