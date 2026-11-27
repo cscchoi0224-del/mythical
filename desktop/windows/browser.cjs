@@ -80,7 +80,7 @@ const PROBE = `(() => {
   }
   if (!url) {
     const names = performance.getEntriesByType("resource").map((item) => item.name);
-    url = names.filter((name) => /^https?:\\/\\//i.test(name) && /\\.(mp4|mkv|webm|mov|m4v|m3u8)(\\?|$)/i.test(name)).pop() || "";
+    url = names.filter((name) => /^https?:\\/\\//i.test(name) && (/video\\.twimg\\.com|pbs\\.twimg\\.com\\/tweet_video/i.test(name) || /\\.(mp4|mkv|webm|mov|m4v|m3u8)(\\?|$)/i.test(name))).pop() || "";
   }
   if (!url && /\\.(mp4|mkv|webm|mov|m4v|avi|flv|m3u8)(\\?|$)/i.test(location.href)) url = location.href;
   return { url };
@@ -116,6 +116,92 @@ function readSearch() {
   return "bing";
 }
 
+function pixels(url) {
+  const size = String(url).match(/(\d{2,4})x(\d{2,4})/);
+  return size ? Number(size[1]) * Number(size[2]) : 0;
+}
+
+function videoKey(url) {
+  const id = String(url).match(/\/(?:ext_tw_video|amplify_video|tweet_video)\/([^/?]+)/i);
+  return id ? id[1] : String(url).split("?")[0];
+}
+
+function toMp4(url) {
+  const bare = String(url).split("?")[0];
+  if (/\.mp4$/i.test(bare)) return url;
+  if (!/\.m3u8$/i.test(bare) || !/\/\d{2,4}x\d{2,4}\//.test(bare)) return "";
+  return bare.replace("/pl/", "/vid/").replace(/\.m3u8$/i, ".mp4");
+}
+
+function isSavableMedia(url) {
+  if (!/^https?:\/\/(?:video\.twimg\.com|pbs\.twimg\.com)\//i.test(url)) return false;
+  if (/\.m4s(\?|$)/i.test(url)) return false;
+  if (/\.(mp4|m3u8)(\?|$)/i.test(url)) return true;
+  return /\/(?:ext_tw_video|amplify_video|tweet_video)\//i.test(url);
+}
+
+const mediaSeen = new Map();
+
+function noteMedia(details) {
+  const url = String(details.url || "");
+  if (!isSavableMedia(url)) return;
+  const id = details.webContentsId;
+  if (!id) return;
+  const list = mediaSeen.get(id) || [];
+  list.push({ url, at: Date.now() });
+  mediaSeen.set(id, list.slice(-40));
+}
+
+function bestMedia(id) {
+  const pool = (mediaSeen.get(id) || []).filter((item) => Date.now() - item.at < 30 * 60 * 1000);
+  if (!pool.length) return "";
+  const groups = new Map();
+  for (const item of pool) {
+    const key = videoKey(item.url);
+    const group = groups.get(key) || [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  let bestGroup = [];
+  let newest = 0;
+  for (const group of groups.values()) {
+    const at = Math.max(...group.map((item) => item.at));
+    if (at < newest) continue;
+    newest = at;
+    bestGroup = group;
+  }
+  const mp4s = bestGroup.filter((item) => /\.mp4(\?|$)/i.test(item.url));
+  const ranked = (mp4s.length ? mp4s : bestGroup).slice().sort((a, b) => pixels(b.url) - pixels(a.url) || b.at - a.at);
+  return ranked[0] ? ranked[0].url : "";
+}
+
+async function highestVariant(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { "user-agent": "Mozilla/5.0" } });
+    if (!response.ok) return url;
+    const text = await response.text();
+    const variants = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#")).map((line) => {
+      try { return new URL(line, url).href; } catch { return ""; }
+    }).filter((href) => /\.(m3u8|mp4)(\?|$)/i.test(href));
+    if (!variants.length) return url;
+    variants.sort((a, b) => pixels(b) - pixels(a));
+    return variants[0];
+  } catch {
+    return url;
+  }
+}
+
+async function resolveMedia(raw) {
+  const url = String(raw || "");
+  if (!/^https?:\/\//i.test(url)) return "";
+  if (!/twimg\.com/i.test(url)) return url;
+  if (/\.mp4(\?|$)/i.test(url)) return url;
+  if (!/\.m3u8(\?|$)/i.test(url)) return url;
+  const variant = await highestVariant(url);
+  if (/\.mp4(\?|$)/i.test(variant)) return variant;
+  return toMp4(variant) || variant;
+}
+
 function installBrowser(win, readHome) {
   const tabs = new Map();
   let seq = 0;
@@ -130,6 +216,7 @@ function installBrowser(win, readHome) {
     item.setSavePath(path.join(app.getPath("downloads"), name));
   });
   const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
+  sess.webRequest.onCompleted({ urls: ["*://video.twimg.com/*", "*://pbs.twimg.com/*"] }, noteMedia);
 
   function appUrl(realm) {
     const home = readHome();
@@ -324,6 +411,7 @@ function installBrowser(win, readHome) {
     const tab = tabs.get(id);
     if (!tab) return;
     try { win.removeBrowserView(tab.view); } catch { /* already detached */ }
+    mediaSeen.delete(tab.view.webContents.id);
     tab.view.webContents.destroy();
     tabs.delete(id);
     if (activeId !== id) {
@@ -416,13 +504,18 @@ function installBrowser(win, readHome) {
       async save() {
         const tab = current();
         if (!tab || tab.kind === "phoenix" || tab.kind === "chimera") return { ok: false, message: "請先在瀏覽器分頁點選要保存的影片。" };
-        let found = { url: "" };
-        try {
-          found = await tab.view.webContents.executeJavaScript(PROBE);
-        } catch {
-          return { ok: false, message: "讀不到這個分頁的影片。" };
+        const captured = bestMedia(tab.view.webContents.id);
+        let raw = captured;
+        if (!raw) {
+          try {
+            const found = await tab.view.webContents.executeJavaScript(PROBE);
+            raw = found?.url || "";
+          } catch {
+            return { ok: false, message: "讀不到這個分頁的影片。" };
+          }
         }
-        if (!found?.url) return { ok: false, message: "沒有找到可保存的影片連結。先點一下影片。" };
+        const media = await resolveMedia(raw);
+        if (!media) return { ok: false, message: "沒有找到可保存的影片連結。先點一下影片。" };
         const url = appUrl("phoenix");
         if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
         let phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
@@ -434,7 +527,7 @@ function installBrowser(win, readHome) {
         const ready = await waitForSaver(phoenix.view.webContents);
         if (!ready) return { ok: false, message: "請先打開 Phoenix 並登入 PikPak。" };
         try {
-          return await phoenix.view.webContents.executeJavaScript(`window.__mythicalSave(${JSON.stringify(found.url)})`);
+          return await phoenix.view.webContents.executeJavaScript(`window.__mythicalSave(${JSON.stringify(media)})`);
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : "沒有保存。" };
         }
