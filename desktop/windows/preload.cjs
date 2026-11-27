@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserBack: () => ipcRenderer.invoke("browser:back"),
   browserForward: () => ipcRenderer.invoke("browser:forward"),
   browserReload: () => ipcRenderer.invoke("browser:reload"),
+  browserSave: () => ipcRenderer.invoke("browser:save"),
   onBrowserState: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("browser:state", listener);

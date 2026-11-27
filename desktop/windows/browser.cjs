@@ -48,6 +48,57 @@ function slim(item) {
   return null;
 }
 
+const WATCH = `(() => {
+  if (window.__mythicalWatch) return;
+  window.__mythicalWatch = true;
+  const mark = (event) => {
+    const node = event.target;
+    const video = node && node.closest ? node.closest("video") : null;
+    if (!video) return;
+    document.querySelectorAll("video.mythical-picked").forEach((item) => item.classList.remove("mythical-picked"));
+    video.classList.add("mythical-picked");
+  };
+  document.addEventListener("click", mark, true);
+  document.addEventListener("play", mark, true);
+})()`;
+
+const PROBE = `(() => {
+  const usable = (value) => /^https?:\\/\\//i.test(String(value || "")) ? String(value) : "";
+  const fromVideo = (video) => {
+    if (!video) return "";
+    const source = video.querySelector("source[src]");
+    return usable(video.currentSrc) || usable(video.src) || usable(source && source.src);
+  };
+  const videos = [...document.querySelectorAll("video")];
+  const picked = document.querySelector("video.mythical-picked");
+  let url = fromVideo(picked);
+  if (!url) url = fromVideo(videos.find((video) => !video.paused && video.readyState > 0));
+  if (!url) {
+    const largest = videos.slice().sort((a, b) => b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight)[0];
+    url = fromVideo(largest);
+  }
+  if (!url) {
+    const names = performance.getEntriesByType("resource").map((item) => item.name);
+    url = names.filter((name) => /^https?:\\/\\//i.test(name) && /\\.(mp4|mkv|webm|mov|m4v|m3u8)(\\?|$)/i.test(name)).pop() || "";
+  }
+  if (!url && /\\.(mp4|mkv|webm|mov|m4v|avi|flv|m3u8)(\\?|$)/i.test(location.href)) url = location.href;
+  return { url };
+})()`;
+
+function waitForSaver(contents) {
+  return new Promise((resolve) => {
+    let tries = 0;
+    const tick = () => {
+      contents.executeJavaScript("typeof window.__mythicalSave === 'function'").then((ready) => {
+        if (ready) resolve(true);
+        else if (tries++ > 40) resolve(false);
+        else setTimeout(tick, 250);
+      }).catch(() => resolve(false));
+    };
+    tick();
+  });
+}
+
 function installBrowser(win, readHome) {
   const tabs = new Map();
   let seq = 0;
@@ -142,6 +193,10 @@ function installBrowser(win, readHome) {
     contents.on("did-stop-loading", touch);
     contents.on("did-navigate", touch);
     contents.on("did-navigate-in-page", touch);
+    contents.on("dom-ready", () => {
+      if (tab.kind === "phoenix" || tab.kind === "chimera") return;
+      contents.executeJavaScript(WATCH).catch(() => undefined);
+    });
     contents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) createTab(url, "web");
       else if (/^[a-z][a-z0-9+.-]*:/i.test(url)) void shell.openExternal(url);
@@ -149,7 +204,7 @@ function installBrowser(win, readHome) {
     });
   }
 
-  function createTab(url, kind) {
+  function createTab(url, kind, focus = true) {
     const id = ++seq;
     const view = new BrowserView({
       webPreferences: {
@@ -165,7 +220,8 @@ function installBrowser(win, readHome) {
     tabs.set(id, tab);
     wire(tab);
     void view.webContents.loadURL(url);
-    selectTab(id);
+    if (focus) selectTab(id);
+    else push();
     return id;
   }
 
@@ -271,6 +327,32 @@ function installBrowser(win, readHome) {
       reload() {
         current()?.view.webContents.reload();
         return { ok: true };
+      },
+      async save() {
+        const tab = current();
+        if (!tab || tab.kind === "phoenix" || tab.kind === "chimera") return { ok: false, message: "請先在瀏覽器分頁點選要保存的影片。" };
+        let found = { url: "" };
+        try {
+          found = await tab.view.webContents.executeJavaScript(PROBE);
+        } catch {
+          return { ok: false, message: "讀不到這個分頁的影片。" };
+        }
+        if (!found?.url) return { ok: false, message: "沒有找到可保存的影片連結。先點一下影片。" };
+        const url = appUrl("phoenix");
+        if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
+        let phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
+        if (!phoenix) {
+          createTab(url, "phoenix", false);
+          phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
+        }
+        if (!phoenix) return { ok: false, message: "Phoenix 沒有打開。" };
+        const ready = await waitForSaver(phoenix.view.webContents);
+        if (!ready) return { ok: false, message: "請先打開 Phoenix 並登入 PikPak。" };
+        try {
+          return await phoenix.view.webContents.executeJavaScript(`window.__mythicalSave(${JSON.stringify(found.url)})`);
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : "沒有保存。" };
+        }
       },
     },
   };

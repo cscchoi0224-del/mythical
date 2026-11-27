@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Gate } from "@/components/gate";
 import { Library } from "@/components/library";
-import { pikpakLogin } from "@/lib/pikpak/fns";
-import { readLogin, useShelf } from "@/lib/shelf";
+import { pikpakLogin, pikpakOfflineSave } from "@/lib/pikpak/fns";
+import { preferredFolder, readLogin, useShelf } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
 function makeDeviceId() {
@@ -57,6 +57,22 @@ export function ShelfApp() {
     tried.current = true;
     void restoreSession();
   }, [creds, hydrated]);
+
+  useEffect(() => {
+    const page = window as Window & { __mythicalSave?: (url: string) => Promise<{ ok: boolean; message: string }> };
+    page.__mythicalSave = async (url: string) => {
+      const current = useShelf.getState().creds;
+      if (!current) return { ok: false, message: "請先在 Phoenix 登入 PikPak" };
+      const saved = await pikpakOfflineSave({ data: { creds: current, url, parentId: preferredFolder("") } });
+      if (saved.creds) useShelf.getState().setCreds(saved.creds);
+      if (!saved.ok) return { ok: false, message: saved.message || "沒有保存。" };
+      const name = useShelf.getState().saveFolder?.name;
+      return { ok: true, message: name ? `已保存到 ${name}` : "已保存到 PikPak" };
+    };
+    return () => {
+      delete page.__mythicalSave;
+    };
+  }, []);
 
   if (!hydrated || !creds) return <Gate />;
   return <Library />;

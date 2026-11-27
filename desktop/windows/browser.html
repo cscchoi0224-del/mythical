@@ -32,6 +32,8 @@
       .plus, .icon { width: 30px; justify-content: center; padding: 0; }
       .address { flex: 1; height: 32px; border-radius: 999px; border: 1px solid #3c342c; background: #1c1814; padding: 0 14px; outline: none; }
       .address:focus { border-color: #d4a15a; }
+      .save { height: 32px; border-radius: 999px; padding: 0 12px; background: #d4a15a; color: #110e0b; font-weight: 700; }
+      .save:disabled { opacity: 0.55; }
       .fav, .folder > summary { color: #d7cbbd; max-width: 160px; }
       .fav span, .folder > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .folder { position: relative; }
@@ -59,6 +61,7 @@
         <button class="icon" id="forward" type="button" aria-label="下一頁">→</button>
         <button class="icon" id="reload" type="button" aria-label="重新整理">↻</button>
         <input class="address" id="address" placeholder="搜尋，或輸入網址" spellcheck="false" />
+        <button class="save" id="save" type="button">保存</button>
       </div>
       <div class="favs" id="favs"></div>
     </div>
@@ -201,6 +204,18 @@
       document.getElementById("back").addEventListener("click", () => void bridge.browserBack());
       document.getElementById("forward").addEventListener("click", () => void bridge.browserForward());
       document.getElementById("reload").addEventListener("click", () => void bridge.browserReload());
+      document.getElementById("save").addEventListener("click", async () => {
+        const button = document.getElementById("save");
+        button.disabled = true;
+        address.placeholder = "正在保存到 PikPak…";
+        try {
+          const result = await bridge.browserSave();
+          address.placeholder = result?.message || (result?.ok ? "已保存到 PikPak" : "沒有保存。");
+        } catch {
+          address.placeholder = "沒有保存。";
+        }
+        button.disabled = false;
+      });
       address.addEventListener("keydown", (event) => {
         if (event.key !== "Enter") return;
         void bridge.browserGo(address.value);
