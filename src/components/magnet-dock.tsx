@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave, pikpakTorrentSave } from "@/lib/pikpak/fns";
+import { pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
 import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
 import { useShelf, preferredFolder } from "@/lib/shelf";
 import { formatBytes, parseShare } from "@/lib/files";
 import { originalFile } from "@/lib/mist/tg";
+import { magnetFromTorrent } from "@/lib/torrent";
 
 type Task = {
   id: string;
@@ -178,25 +179,14 @@ export function MagnetDock() {
       patch(id, { phase: "PHASE_TYPE_ERROR", message: "torrent 檔是空的，或超過 8MB。" });
       return;
     }
-    let binary = "";
-    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-    patch(id, { progress: 55, message: "正在保存…" });
-    const saved = (await pikpakTorrentSave({
-      data: { creds, parentId: preferredFolder(""), name: file.name || name, content: btoa(binary) },
-    })) as { ok?: boolean; code?: string; message?: string; captchaUrl?: string; creds?: typeof creds; task?: Task; name?: string };
-    if (saved.creds) useShelf.getState().setCreds(saved.creds);
-    const task = saved.task;
-    patch(id, saved.ok
-      ? {
-          name: task?.name && !task.name.endsWith(".torrent") ? task.name : file.name || name,
-          size: task?.size || file.size,
-          taskId: task?.id || "",
-          phase: task?.phase || "PHASE_TYPE_COMPLETE",
-          progress: task?.phase === "PHASE_TYPE_COMPLETE" || !task?.id ? 100 : Math.max(12, task?.progress || 0),
-          message: saved.message || "已保存到預設資料夾",
-          captchaUrl: "",
-        }
-      : { phase: "PHASE_TYPE_ERROR", message: saved.code === "captcha" ? "請先完成驗證，再按重試。" : saved.message || "沒有保存。", captchaUrl: saved.captchaUrl || "" });
+    const parsed = await magnetFromTorrent(bytes);
+    if (!parsed) {
+      patch(id, { phase: "PHASE_TYPE_ERROR", message: "這個 torrent 讀不出磁力連結。" });
+      return;
+    }
+    patch(id, { url: parsed.magnet, name: parsed.name || name, progress: 40, message: "正在保存…" });
+    await saveMagnet(id, parsed.magnet);
+    setCards((list) => list.map((card) => (card.id === id && card.name.startsWith("magnet:") ? { ...card, name: parsed.name } : card)));
   }
 
   useEffect(() => {

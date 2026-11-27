@@ -644,7 +644,18 @@ function bytesCopy(data: unknown) {
 }
 
 export async function originalFile(key: string, id: number) {
-  const raw = rawMessages.get(`${key}:${id}`);
+  let raw = rawMessages.get(`${key}:${id}`);
+  if (!raw && client) {
+    const dialog = dialogs.get(key);
+    if (dialog) {
+      const got = await client.getMessages(dialog.inputEntity as never, { ids: [id] });
+      const msg = Array.isArray(got) ? got.find((item) => item && (item as { id?: number }).id === id) : got;
+      if (msg) {
+        raw = msg as unknown as AnyMsg;
+        rawMessages.set(`${key}:${id}`, raw);
+      }
+    }
+  }
   if (!client || !raw?.media) return null;
   const bytes = await client.downloadMedia(raw as never, {});
   const copy = bytesCopy(bytes);
