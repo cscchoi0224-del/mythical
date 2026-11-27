@@ -21,8 +21,17 @@ function readEdgeFavorites() {
   }
   try {
     const data = JSON.parse(fs.readFileSync(path.join(root, profile, "Bookmarks"), "utf8"));
-    const children = data?.roots?.bookmark_bar?.children;
-    return Array.isArray(children) ? children.map(slim).filter(Boolean) : [];
+    const roots = data?.roots || {};
+    const bar = Array.isArray(roots.bookmark_bar?.children) ? roots.bookmark_bar.children.map(slim).filter(Boolean) : [];
+    const extra = [
+      ["其他收藏夾", roots.other],
+      ["其他裝置", roots.synced],
+    ];
+    for (const [name, node] of extra) {
+      const children = Array.isArray(node?.children) ? node.children.map(slim).filter(Boolean) : [];
+      if (children.length) bar.push({ type: "folder", name, children });
+    }
+    return bar;
   } catch {
     return [];
   }
@@ -30,11 +39,11 @@ function readEdgeFavorites() {
 
 function slim(item) {
   if (!item || typeof item !== "object") return null;
-  if (item.type === "url" && typeof item.url === "string") return { type: "url", name: String(item.name || item.url), url: item.url };
-  if (item.type === "folder") {
+  const name = String(item.name || item.url || "未命名");
+  if (typeof item.url === "string" && item.url) return { type: "url", name, url: item.url };
+  if (Array.isArray(item.children) || item.type === "folder") {
     const children = Array.isArray(item.children) ? item.children.map(slim).filter(Boolean) : [];
-    if (!children.length) return null;
-    return { type: "folder", name: String(item.name || "資料夾"), children };
+    return { type: "folder", name, children };
   }
   return null;
 }

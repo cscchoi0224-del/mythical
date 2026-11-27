@@ -69,6 +69,7 @@
       const favs = document.getElementById("favs");
       const address = document.getElementById("address");
       let state = { tabs: [], activeId: 0, favorites: [], home: "" };
+      let crumb = [];
 
       function report() {
         bridge?.browserChrome?.(chrome.offsetHeight);
@@ -115,14 +116,29 @@
           });
           favs.append(save);
         }
-        for (const item of state.favorites) {
-          if (item.type === "url") favs.append(linkButton(item.name, item.url));
-          else favs.append(folder(item));
+        const opened = folderAt(crumb);
+        if (!opened) crumb = [];
+        const here = opened ? opened.children : state.favorites;
+        if (opened) {
+          const back = document.createElement("button");
+          back.type = "button";
+          back.className = "fav";
+          back.textContent = `← ${opened.name}`;
+          back.addEventListener("click", () => {
+            crumb = crumb.slice(0, -1);
+            draw();
+          });
+          favs.append(back);
         }
-        if (!state.favorites.length) {
+        for (let index = 0; index < here.length; index += 1) {
+          const item = here[index];
+          if (item.type === "url") favs.append(linkButton(item.name, item.url));
+          else favs.append(folderButton(item, index));
+        }
+        if (!here.length) {
           const empty = document.createElement("span");
           empty.className = "empty";
-          empty.textContent = "沒有讀到 Edge 最愛列";
+          empty.textContent = opened ? "這個資料夾是空的" : "沒有讀到 Edge 最愛列";
           favs.append(empty);
         }
       }
@@ -139,26 +155,31 @@
         return button;
       }
 
-      function folder(item) {
-        const details = document.createElement("details");
-        details.className = "folder";
-        const summary = document.createElement("summary");
+      function folderAt(path) {
+        let nodes = state.favorites;
+        let current = null;
+        for (const index of path) {
+          const node = nodes?.[index];
+          if (!node || node.type !== "folder") return null;
+          current = node;
+          nodes = node.children || [];
+        }
+        return current;
+      }
+
+      function folderButton(item, index) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "fav";
         const label = document.createElement("span");
-        label.textContent = item.name;
-        summary.append(label);
-        const menu = document.createElement("div");
-        menu.className = "menu";
-        const urls = [];
-        const walk = (nodes) => {
-          for (const node of nodes || []) {
-            if (node.type === "url") urls.push(node);
-            else walk(node.children);
-          }
-        };
-        walk(item.children);
-        for (const node of urls) menu.append(linkButton(node.name, node.url));
-        details.append(summary, menu);
-        return details;
+        const count = (item.children || []).length;
+        label.textContent = count ? `${item.name} (${count})` : item.name;
+        button.append(label);
+        button.addEventListener("click", () => {
+          crumb = [...crumb, index];
+          draw();
+        });
+        return button;
       }
 
       bridge?.onBrowserState?.((next) => {
