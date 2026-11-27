@@ -35,6 +35,7 @@ export type LiveMsg = {
   fileSize: string;
   links: { start: number; end: number; url: string }[];
   buttons: { text: string; url: string; data: string }[];
+  comments: number;
   page?: { url: string; title: string; description: string; site: string };
 };
 
@@ -101,6 +102,8 @@ type AnyMsg = {
     document?: { mimeType?: string; size?: { toString(): string } | number; attributes?: DocAttr[]; thumbs?: Thumb[] };
     webpage?: { className?: string; url?: string; displayUrl?: string; title?: string; description?: string; siteName?: string };
   };
+  className?: string;
+  replies?: { replies?: number; comments?: boolean };
   action?: unknown;
   groupedId?: { toString(): string } | string | number;
   entities?: { className?: string; offset?: number; length?: number; url?: string }[];
@@ -231,8 +234,17 @@ export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
       return [{ start, end, url: link.url }];
     }),
     buttons: buttonsOf(m),
+    comments: commentCount(m),
     page: pageOf(m),
   };
+}
+
+function commentCount(m: AnyMsg) {
+  const replies = m.replies;
+  if (!replies) return -1;
+  const count = Number(replies.replies) || 0;
+  if (replies.comments || count > 0) return count;
+  return -1;
 }
 
 function linksOf(m: AnyMsg, text: string) {
@@ -661,6 +673,41 @@ export async function sendToPikPak(fromKey: string, messageId: number, text?: st
     }
   }
   persistSession();
+}
+
+export async function loadComments(key: string, id: number): Promise<LiveMsg[]> {
+  const dialog = dialogs.get(key);
+  if (!client || !dialog) return [];
+  const { Api } = await import("teleproto");
+  const result = (await client.invoke(new Api.messages.GetReplies({
+    peer: dialog.inputEntity as never,
+    msgId: id,
+    offsetId: 0,
+    offsetDate: 0,
+    addOffset: 0,
+    limit: 40,
+    maxId: 0,
+    minId: 0,
+    hash: BigInt(0) as never,
+  }))) as {
+    messages?: AnyMsg[];
+    users?: { id?: unknown; firstName?: string; lastName?: string; username?: string }[];
+  };
+  const names = new Map<string, string>();
+  for (const user of result.users ?? []) {
+    const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || "";
+    const userId = user.id == null ? "" : String(user.id);
+    if (userId && name) names.set(userId, name);
+  }
+  return (result.messages ?? [])
+    .filter((item) => item && item.className !== "MessageEmpty" && item.id && item.id !== id)
+    .map((item) => {
+      const fromId = (item as AnyMsg & { fromId?: { userId?: unknown } }).fromId?.userId;
+      const named = fromId != null ? names.get(String(fromId)) : "";
+      if (named && !item.sender) item.sender = { firstName: named };
+      return mapMessage(item, named || "");
+    })
+    .sort((a, b) => a.date - b.date || a.id - b.id);
 }
 
 export async function pressButton(key: string, id: number, data: string) {

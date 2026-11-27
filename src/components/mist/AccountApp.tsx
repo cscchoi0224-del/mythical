@@ -42,6 +42,7 @@ import {
   loadDialogs,
   loadFolders,
   loadMessages,
+  loadComments,
   listen,
   login,
   logout,
@@ -1215,6 +1216,9 @@ function Conversation({
   const [tagHits, setTagHits] = useState<LiveMsg[] | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
   const [pictureId, setPictureId] = useState<number | null>(null);
+  const [threadId, setThreadId] = useState<number | null>(null);
+  const [threadMsgs, setThreadMsgs] = useState<LiveMsg[]>([]);
+  const [threadBusy, setThreadBusy] = useState(false);
   const loadingRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1227,6 +1231,8 @@ function Conversation({
     setTagQuery("");
     setTagHits(null);
     setPictureId(null);
+    setThreadId(null);
+    setThreadMsgs([]);
   }, [row.key]);
 
   useLayoutEffect(() => {
@@ -1499,6 +1505,31 @@ function Conversation({
                   <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", (album.length > 1 || msg.visual) && "px-2.5 pb-1")}>
                     {stamp.date ? clock(stamp.date) : ""}
                   </span>
+                  {album.some((item) => item.comments >= 0) ? (
+                    <CommentThread
+                      open={threadId === msg.id}
+                      count={Math.max(...album.map((item) => item.comments))}
+                      busy={threadBusy && threadId === msg.id}
+                      items={threadId === msg.id ? threadMsgs : []}
+                      onToggle={() => {
+                        const target = album.find((item) => item.comments >= 0);
+                        if (!target) return;
+                        if (threadId === msg.id) {
+                          setThreadId(null);
+                          return;
+                        }
+                        setThreadId(msg.id);
+                        setThreadMsgs([]);
+                        setThreadBusy(true);
+                        void loadComments(row.key, target.id)
+                          .then((list) => setThreadMsgs(list))
+                          .catch((err) => onToast(humanize(err)))
+                          .finally(() => setThreadBusy(false));
+                      }}
+                      onLink={(url) => openLink(url, onToast)}
+                      onTag={findTag}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -2053,6 +2084,50 @@ function PicturePage({
         <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-ivory">載入圖片…</p>
       )}
     </div>
+  );
+}
+
+function CommentThread({
+  open,
+  count,
+  busy,
+  items,
+  onToggle,
+  onLink,
+  onTag,
+}: {
+  open: boolean;
+  count: number;
+  busy: boolean;
+  items: LiveMsg[];
+  onToggle: () => void;
+  onLink: (url: string) => void;
+  onTag: (name: string) => void;
+}) {
+  return (
+    <span className="mt-2 block">
+      <button type="button" className="text-xs text-brass underline decoration-brass/40 underline-offset-2" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggle(); }}>
+        {open ? "收起留言" : count > 0 ? `留言 ${count}` : "留言"}
+      </button>
+      {open ? (
+        <span className="mt-2 block space-y-2 rounded-xl bg-panel p-2" onClick={(event) => event.stopPropagation()}>
+          {busy ? <span className="block text-xs text-muted">正在載入留言…</span> : null}
+          {!busy && items.length === 0 ? <span className="block text-xs text-muted">還沒有留言。</span> : null}
+          {items.map((item) => (
+            <span key={item.id} className="block rounded-lg bg-soft px-2 py-1.5 text-left">
+              <span className="block text-xs text-brass">{item.from || "留言"}</span>
+              {item.text ? (
+                <span className="mt-0.5 block text-sm break-words whitespace-pre-wrap text-ivory">
+                  <MessageText text={item.text} links={item.links} onTag={onTag} onMagnet={onLink} onShare={onLink} onLink={onLink} />
+                </span>
+              ) : null}
+              {item.media ? <span className="mt-0.5 block text-xs text-muted">{item.media}</span> : null}
+              {item.date ? <span className="mt-0.5 block text-right text-[11px] tabular-nums text-faint">{clock(item.date)}</span> : null}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
