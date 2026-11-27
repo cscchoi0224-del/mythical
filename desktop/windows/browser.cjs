@@ -224,8 +224,10 @@ function installBrowser(win, readHome) {
   let seq = 0;
   let activeId = 0;
   let chromeHeight = 126;
-  let dockHeight = 0;
-  let started = false;
+  let dockWanted = false;
+  let dockCardHeight = 0;
+  let settingsView = null;
+  let dockView = null;
   let engine = readSearch();
   const sess = session.fromPartition(PARTITION);
   sess.on("will-download", (_event, item) => {
@@ -283,13 +285,33 @@ function installBrowser(win, readHome) {
     send("browser:state", snapshot());
   }
 
-  let settingsView = null;
+  let started = false;
 
   function contentBounds() {
     const [width, height] = win.getContentSize();
     const top = Math.max(88, Math.min(220, chromeHeight));
-    const bottom = Math.max(0, Math.min(420, dockHeight));
-    return { x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top - bottom) };
+    return { x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top) };
+  }
+
+  function placeDock() {
+    if (!dockView || dockView.webContents.isDestroyed() || win.isDestroyed()) return;
+    const show = dockWanted && dockCardHeight > 8;
+    const listed = win.getBrowserViews().includes(dockView);
+    if (!show) {
+      if (listed) win.removeBrowserView(dockView);
+      return;
+    }
+    const [width, height] = win.getContentSize();
+    const dockW = 320;
+    const dockH = dockCardHeight;
+    dockView.setBounds({
+      x: Math.max(0, width - dockW - 16),
+      y: Math.max(0, height - dockH - 12),
+      width: dockW,
+      height: dockH,
+    });
+    if (!listed) win.addBrowserView(dockView);
+    if (typeof win.setTopBrowserView === "function") win.setTopBrowserView(dockView);
   }
 
   function layout() {
@@ -300,6 +322,7 @@ function installBrowser(win, readHome) {
     if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
       settingsView.setBounds(bounds);
     }
+    placeDock();
   }
 
   function hideSettings() {
@@ -456,19 +479,44 @@ function installBrowser(win, readHome) {
   win.on("resize", layout);
   win.on("focus", push);
 
+  dockView = new BrowserView({
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  dockView.setBackgroundColor("#1c1814");
+  void dockView.webContents.loadFile(path.join(__dirname, "browser.html"), { hash: "dock" });
+
   return {
     openStart() {
       if (started) return;
       started = true;
       createTab(startPage(), "start");
     },
+    isDock(sender) {
+      return Boolean(dockView && sender && sender.id === dockView.webContents.id);
+    },
+    relayDock(cards) {
+      const list = Array.isArray(cards) ? cards.slice(0, 4) : [];
+      if (!win.isDestroyed()) win.webContents.send("browser:dock", list);
+      if (dockView && !dockView.webContents.isDestroyed()) dockView.webContents.send("browser:dock", list);
+    },
     handlers: {
       state: () => snapshot(),
       chrome(_event, height, dock) {
         const next = Number(height);
         const lower = Number(dock);
-        if (Number.isFinite(next)) chromeHeight = next;
-        if (Number.isFinite(lower)) dockHeight = lower;
+        if (next > 40) {
+          chromeHeight = next;
+          dockWanted = lower === 1;
+        } else if (Number.isFinite(lower)) {
+          const nextHeight = Math.max(0, Math.min(360, lower));
+          if (Math.abs(nextHeight - dockCardHeight) < 2) return { ok: true };
+          dockCardHeight = nextHeight;
+        }
         layout();
         return { ok: true };
       },

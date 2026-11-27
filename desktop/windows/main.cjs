@@ -62,16 +62,15 @@ function createWindow() {
   }
   const fromShell = (event) => event.sender.id === win.webContents.id;
   const fromPage = new Set(["settingsClose", "search", "searchGet"]);
+  const fromDock = (event, name) => browser.isDock?.(event.sender) && (name === "chrome" || name === "cancelDock");
   for (const [name, handler] of Object.entries(browser.handlers)) {
     ipcMain.handle(`browser:${name}`, (event, ...args) => {
-      if (!fromShell(event) && !fromPage.has(name)) return { ok: false };
+      if (!fromShell(event) && !fromPage.has(name) && !fromDock(event, name)) return { ok: false };
       return handler(event, ...args);
     });
   }
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  ipcMain.on("browser:dock-report", (_event, cards) => {
-    if (!win.isDestroyed()) win.webContents.send("browser:dock", Array.isArray(cards) ? cards.slice(0, 4) : []);
-  });
+  ipcMain.on("browser:dock-report", (_event, cards) => browser.relayDock(cards));
   void win.loadFile(path.join(__dirname, "browser.html")).then(() => browser.openStart());
   return win;
 }
