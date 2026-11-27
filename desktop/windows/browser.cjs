@@ -126,15 +126,8 @@ function videoKey(url) {
   return id ? id[1] : String(url).split("?")[0];
 }
 
-function toMp4(url) {
-  const bare = String(url).split("?")[0];
-  if (/\.mp4$/i.test(bare)) return url;
-  if (!/\.m3u8$/i.test(bare) || !/\/\d{2,4}x\d{2,4}\//.test(bare)) return "";
-  return bare.replace("/pl/", "/vid/").replace(/\.m3u8$/i, ".mp4");
-}
-
 function isSavableMedia(url) {
-  if (!/^https?:\/\/(?:video\.twimg\.com|pbs\.twimg\.com)\//i.test(url)) return false;
+  if (!/^https?:\/\/(?:video(?:-s)?\.twimg\.com|pbs\.twimg\.com)\//i.test(url)) return false;
   if (/\.m4s(\?|$)/i.test(url)) return false;
   if (/\.(mp4|m3u8)(\?|$)/i.test(url)) return true;
   return /\/(?:ext_tw_video|amplify_video|tweet_video)\//i.test(url);
@@ -175,31 +168,55 @@ function bestMedia(id) {
   return ranked[0] ? ranked[0].url : "";
 }
 
-async function highestVariant(url) {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { "user-agent": "Mozilla/5.0" } });
-    if (!response.ok) return url;
-    const text = await response.text();
-    const variants = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#")).map((line) => {
-      try { return new URL(line, url).href; } catch { return ""; }
-    }).filter((href) => /\.(m3u8|mp4)(\?|$)/i.test(href));
-    if (!variants.length) return url;
-    variants.sort((a, b) => pixels(b) - pixels(a));
-    return variants[0];
-  } catch {
-    return url;
+function tweetId(pageUrl) {
+  const page = String(pageUrl || "");
+  if (!/(^https?:\/\/)?([^/]+\.)?(x|twitter)\.com\//i.test(page)) return "";
+  const match = page.match(/\/status(?:es)?\/(\d{5,})/);
+  return match ? match[1] : "";
+}
+
+function collectMp4(node, out, depth) {
+  if (!node || typeof node !== "object" || depth > 8) return;
+  const list = node.video_info?.variants || (Array.isArray(node.variants) ? node.variants : null);
+  if (Array.isArray(list)) {
+    for (const variant of list) {
+      const type = String(variant?.content_type || variant?.type || "");
+      const url = String(variant?.url || "");
+      if (/video\/mp4/i.test(type) && /^https?:\/\//i.test(url)) out.push({ url, bitrate: Number(variant.bitrate) || 0 });
+    }
+  }
+  for (const value of Object.values(node)) {
+    if (value && typeof value === "object") collectMp4(value, out, depth + 1);
   }
 }
 
-async function resolveMedia(raw) {
+async function tweetMp4(pageUrl) {
+  const id = tweetId(pageUrl);
+  if (!id) return "";
+  const token = ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
+  const endpoint = `https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=${encodeURIComponent(token)}`;
+  try {
+    const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(8000),
+      headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+    });
+    if (!response.ok) return "";
+    const found = [];
+    collectMp4(await response.json(), found, 0);
+    found.sort((a, b) => b.bitrate - a.bitrate || pixels(b.url) - pixels(a.url));
+    return found[0]?.url || "";
+  } catch {
+    return "";
+  }
+}
+
+async function resolveMedia(raw, pageUrl) {
+  const fromTweet = await tweetMp4(pageUrl);
+  if (fromTweet) return fromTweet;
   const url = String(raw || "");
   if (!/^https?:\/\//i.test(url)) return "";
-  if (!/twimg\.com/i.test(url)) return url;
-  if (/\.mp4(\?|$)/i.test(url)) return url;
-  if (!/\.m3u8(\?|$)/i.test(url)) return url;
-  const variant = await highestVariant(url);
-  if (/\.mp4(\?|$)/i.test(variant)) return variant;
-  return toMp4(variant) || variant;
+  if (/twimg\.com/i.test(url)) return /\.mp4(\?|$)/i.test(url) ? url : "";
+  return url;
 }
 
 function installBrowser(win, readHome) {
@@ -216,7 +233,7 @@ function installBrowser(win, readHome) {
     item.setSavePath(path.join(app.getPath("downloads"), name));
   });
   const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
-  sess.webRequest.onCompleted({ urls: ["*://video.twimg.com/*", "*://pbs.twimg.com/*"] }, noteMedia);
+  sess.webRequest.onCompleted({ urls: ["*://*.twimg.com/*"] }, noteMedia);
 
   function appUrl(realm) {
     const home = readHome();
@@ -514,8 +531,8 @@ function installBrowser(win, readHome) {
             return { ok: false, message: "讀不到這個分頁的影片。" };
           }
         }
-        const media = await resolveMedia(raw);
-        if (!media) return { ok: false, message: "沒有找到可保存的影片連結。先點一下影片。" };
+        const media = await resolveMedia(raw, tab.view.webContents.getURL());
+        if (!media) return { ok: false, message: "沒有找到可播放的影片檔。先讓影片播一下再保存。" };
         const url = appUrl("phoenix");
         if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
         let phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
