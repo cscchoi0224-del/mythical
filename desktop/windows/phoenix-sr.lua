@@ -42,8 +42,16 @@ local function svp_ready()
   return raw:lower():find("vapour", 1, true) ~= nil
 end
 
+local function remove_filter(label)
+  if has_label(label) then mp.commandv("vf", "remove", label) end
+end
+
 local function apply_shaders()
-  if #shaders == 0 then return end
+  if #shaders == 0 then
+    local current = mp.get_property("glsl-shaders") or ""
+    if current ~= "" then mp.commandv("change-list", "glsl-shaders", "clr", "") end
+    return
+  end
   local current = mp.get_property("glsl-shaders") or ""
   if current ~= "" then return end
   mp.commandv("change-list", "glsl-shaders", "clr", "")
@@ -58,6 +66,7 @@ local function add_filter(label, body)
 end
 
 local function apply()
+  mp.set_property("framedrop", "vo")
   if o.hdr == "yes" then
     mp.set_property("target-colorspace-hint", "no")
     mp.set_property("inverse-tone-mapping", "no")
@@ -67,19 +76,21 @@ local function apply()
   end
   apply_shaders()
   if o.svp ~= "yes" then return end
-  if noise == "" and sharp == "" and nvidia == "" then return end
-  if not svp_ready() then return end
+  if (noise ~= "" or sharp ~= "" or nvidia ~= "") and not svp_ready() then return end
   if tries > 8 then return end
-  if (noise == "" or has_label("@phoenix-denoise"))
-    and (sharp == "" or has_label("@phoenix-sharp"))
-    and (nvidia == "" or has_label("@phoenix-nv")) then
-    return
-  end
+  local missing = (noise ~= "" and not has_label("@phoenix-denoise"))
+    or (sharp ~= "" and not has_label("@phoenix-sharp"))
+    or (nvidia ~= "" and not has_label("@phoenix-nv"))
+  local stale = (noise == "" and has_label("@phoenix-denoise"))
+    or (sharp == "" and has_label("@phoenix-sharp"))
+    or (nvidia == "" and has_label("@phoenix-nv"))
+  if not missing and not stale then return end
   tries = tries + 1
   applying = true
-  add_filter("@phoenix-denoise:", noise)
-  add_filter("@phoenix-sharp:", sharp)
-  if nvidia ~= "" and not has_label("@phoenix-nv") then
+  if noise == "" then remove_filter("@phoenix-denoise") else add_filter("@phoenix-denoise:", noise) end
+  if sharp == "" then remove_filter("@phoenix-sharp") else add_filter("@phoenix-sharp:", sharp) end
+  if nvidia == "" then remove_filter("@phoenix-nv")
+  elseif not has_label("@phoenix-nv") then
     if not add_filter("@phoenix-nv:", nvidia) and o.hdr == "yes" then
       add_filter("@phoenix-nv:", "d3d11vpp=nvidia-true-hdr=yes")
     end
@@ -102,6 +113,7 @@ mp.register_script_message("phoenix-sr", function(on, hdr)
   o.on = on == "yes" and "yes" or "no"
   o.hdr = hdr == "yes" and "yes" or "no"
   if o.hdr == "yes" then o.hold = "yes" end
+  if o.on ~= "yes" and o.hdr ~= "yes" then nvidia = "" end
   if o.on == "yes" and not nvidia:find("scaling%-mode=nvidia", 1, false) then
     local parts = { "d3d11vpp=scale=2:scaling-mode=nvidia" }
     if o.hdr == "yes" then parts[1] = parts[1] .. ":nvidia-true-hdr=yes" end
@@ -110,7 +122,7 @@ mp.register_script_message("phoenix-sr", function(on, hdr)
     nvidia = "d3d11vpp=nvidia-true-hdr=yes"
   end
   apply()
-  if o.on == "yes" or o.hdr == "yes" then schedule() end
+  if o.on == "yes" or o.hdr == "yes" or o.svp == "yes" then schedule() end
 end)
 
 mp.register_script_message("phoenix-picture", function(raw)
@@ -128,16 +140,15 @@ end)
 
 mp.observe_property("vf", "string", function()
   if applying then return end
-  if noise == "" and sharp == "" and nvidia == "" then return end
+  if o.svp ~= "yes" then return end
   apply()
 end)
 
 mp.register_event("file-loaded", function()
   tries = 0
-  if o.hdr == "yes" or o.on == "yes" or noise ~= "" or sharp ~= "" or #shaders > 0 then
-    apply()
-    schedule()
-  end
+  mp.set_property("framedrop", "vo")
+  apply()
+  schedule()
 end)
 
 mp.register_event("end-file", function()

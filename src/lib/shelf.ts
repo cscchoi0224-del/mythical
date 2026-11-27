@@ -52,6 +52,7 @@ export type PictureProfile = {
   denoiseLevel: Level;
   deband: "off" | Level;
   closeOnEnd: boolean;
+  interpolate: boolean;
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
   scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
@@ -85,6 +86,7 @@ type Shelf = {
   denoiseLevel: Level;
   deband: "off" | Level;
   closeOnEnd: boolean;
+  interpolate: boolean;
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
   scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
@@ -118,6 +120,7 @@ type Shelf = {
   setDenoiseLevel: (denoiseLevel: Level) => void;
   setDeband: (deband: Shelf["deband"]) => void;
   setCloseOnEnd: (closeOnEnd: boolean) => void;
+  setInterpolate: (interpolate: boolean) => void;
   setRenderer: (renderer: Shelf["renderer"]) => void;
   setGpuApi: (gpuApi: Shelf["gpuApi"]) => void;
   setScale: (scale: Shelf["scale"]) => void;
@@ -161,6 +164,7 @@ export const useShelf = create<Shelf>()(
       denoiseLevel: "mid",
       deband: "mid",
       closeOnEnd: false,
+      interpolate: false,
       renderer: "gpu-next",
       gpuApi: "d3d11",
       scale: "sharp",
@@ -194,6 +198,7 @@ export const useShelf = create<Shelf>()(
       setDenoiseLevel: (denoiseLevel) => set({ denoiseLevel }),
       setDeband: (deband) => set({ deband }),
       setCloseOnEnd: (closeOnEnd) => set({ closeOnEnd }),
+      setInterpolate: (interpolate) => set({ interpolate }),
       setRenderer: (renderer) => set({ renderer }),
       setGpuApi: (gpuApi) => set({ gpuApi }),
       setScale: (scale) => set({ scale }),
@@ -276,6 +281,7 @@ export const useShelf = create<Shelf>()(
         denoiseLevel: state.denoiseLevel,
         deband: state.deband,
         closeOnEnd: state.closeOnEnd,
+        interpolate: state.interpolate,
         renderer: state.renderer,
         gpuApi: state.gpuApi,
         scale: state.scale,
@@ -312,6 +318,7 @@ export function pictureSnapshot(state: {
   denoiseLevel: Level;
   deband: PictureProfile["deband"];
   closeOnEnd: boolean;
+  interpolate: boolean;
   renderer: PictureProfile["renderer"];
   gpuApi: PictureProfile["gpuApi"];
   scale: PictureProfile["scale"];
@@ -336,6 +343,7 @@ export function pictureSnapshot(state: {
     denoiseLevel: state.denoiseLevel,
     deband: state.deband,
     closeOnEnd: state.closeOnEnd,
+    interpolate: Boolean(state.interpolate),
     renderer: state.renderer,
     gpuApi: state.gpuApi,
     scale: state.scale,

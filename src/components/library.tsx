@@ -3806,6 +3806,7 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 	const dlssMask = useShelf((s) => s.dlssMask);
 	const fullscreen = useShelf((s) => s.fullscreen);
 	const closeOnEnd = useShelf((s) => s.closeOnEnd);
+	const interpolate = useShelf((s) => s.interpolate);
 	const sharpen = useShelf((s) => s.sharpen);
 	const sharpenLevel = useShelf((s) => s.sharpenLevel);
 	const denoise = useShelf((s) => s.denoise);
@@ -4135,6 +4136,11 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 						label: "播完關閉",
 						on: closeOnEnd,
 						set: (value) => set.getState().setCloseOnEnd(value)
+					}),
+					/* @__PURE__ */ jsx(Toggle, {
+						label: "補幀（SVP）",
+						on: Boolean(interpolate),
+						set: (value) => set.getState().setInterpolate(value)
 					}),
 					/* @__PURE__ */ jsx(Select, {
 						label: "渲染器",
