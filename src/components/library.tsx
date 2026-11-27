@@ -2050,16 +2050,6 @@ function Library() {
 										type: "button",
 										className: "h-10 rounded-lg border border-line px-3 text-sm",
 										onClick: () => {
-											const open = window.__mythicalOpenSettings;
-											if (open) open("phoenix");
-											setMenuOpen(false);
-										},
-										children: "設定"
-									}),
-									/* @__PURE__ */ jsx("button", {
-										type: "button",
-										className: "h-10 rounded-lg border border-line px-3 text-sm",
-										onClick: () => {
 											setMenu("mcp");
 											setMenuOpen(false);
 										},

@@ -17,7 +17,6 @@ import {
   Reply,
   Search,
   Send,
-  Settings,
   Tag,
   Trash2,
   X,
@@ -575,10 +574,6 @@ export function AccountApp() {
               onMode={setMode}
               onOpen={openRow}
               onMenu={setMenuKey}
-              onSettings={() => {
-                const open = (window as Window & { __mythicalOpenSettings?: (next?: string) => void }).__mythicalOpenSettings;
-                if (open) open("chimera");
-              }}
               onRetry={() => {
                 setListError("");
                 void reload().catch((err) => setListError(humanize(err)));
@@ -907,7 +902,6 @@ function ListPane(props: {
   onMode: (mode: "inbox" | "archived") => void;
   onOpen: (key: string) => void;
   onMenu: (key: string) => void;
-  onSettings: () => void;
   onRetry: () => void;
 }) {
   const showSections = props.mode === "inbox" && !props.query.trim() && props.rows.some((row) => row.pinned);
@@ -923,11 +917,6 @@ function ListPane(props: {
           <div className="min-w-0 flex-1">
             <RealmSwitch />
           </div>
-          {props.mode === "inbox" ? (
-            <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg" aria-label="設定" onClick={props.onSettings}>
-              <Settings className="size-5" />
-            </button>
-          ) : null}
         </div>
         <label className="relative mb-3 block">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />

@@ -34,10 +34,19 @@ export function SettingsHub() {
     };
   }, []);
 
+  const shut = () => {
+    const close = desktopBridge()?.closeSettings;
+    if (close) {
+      void close();
+      return;
+    }
+    setOpen(false);
+  };
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") shut();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -58,13 +67,13 @@ export function SettingsHub() {
             {item.label}
           </button>
         ))}
-        <button type="button" onClick={() => setOpen(false)} className="mt-auto h-10 rounded-lg px-3 text-left text-sm text-[#b7ab9d] hover:bg-[#26201b]">
+        <button type="button" onClick={shut} className="mt-auto h-10 rounded-lg px-3 text-left text-sm text-[#b7ab9d] hover:bg-[#26201b]">
           關閉
         </button>
       </aside>
       <div className="min-w-0 flex-1 overflow-y-auto p-6">
-        {tab === "phoenix" ? <Settings quota={null} startOpen onLogout={() => setOpen(false)} /> : null}
-        {tab === "chimera" ? <ChimeraSetting onLogout={() => setOpen(false)} /> : null}
+        {tab === "phoenix" ? <Settings quota={null} startOpen onLogout={shut} /> : null}
+        {tab === "chimera" ? <ChimeraSetting onLogout={shut} /> : null}
         {tab === "browser" ? <BrowserSetting /> : null}
         {tab === "app" ? <AppSetting /> : null}
       </div>

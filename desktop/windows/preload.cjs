@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserReload: () => ipcRenderer.invoke("browser:reload"),
   browserSave: () => ipcRenderer.invoke("browser:save"),
   browserSettings: () => ipcRenderer.invoke("browser:settings"),
+  closeSettings: () => ipcRenderer.invoke("browser:settingsClose"),
   search: () => ipcRenderer.invoke("browser:searchGet"),
   setSearch: (engine) => ipcRenderer.invoke("browser:search", engine),
   browserAdblock: (enabled) => ipcRenderer.invoke("browser:adblock", enabled),

@@ -1,4 +1,4 @@
-import { Archive, BellOff, MessageCircle, Pencil, Pin, Search, Settings } from "lucide-react";
+import { Archive, BellOff, MessageCircle, Pencil, Pin, Search } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { Avatar } from "@/components/mist/Avatar";
 import { listTime, matchFilter, snippet, sortChats, type Chat, type Filter, type Message } from "@/lib/mist/model";
@@ -83,17 +83,6 @@ export function ChatList() {
                 onClick={() => setNewOpen(true)}
               >
                 <Pencil className="size-5" />
-              </button>
-              <button
-                type="button"
-                className="grid size-11 place-items-center rounded-full text-ink"
-                aria-label="設定"
-                onClick={() => {
-                  const open = (window as Window & { __mythicalOpenSettings?: (next?: string) => void }).__mythicalOpenSettings;
-                  if (open) open("chimera");
-                }}
-              >
-                <Settings className="size-5" />
               </button>
             </div>
           ) : null}

@@ -1,6 +1,7 @@
 const { app, BrowserView, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { installAdblock, COSMETIC } = require("./adblock.cjs");
 
 const PARTITION = "persist:mythical-browser";
@@ -178,13 +179,28 @@ function installBrowser(win, readHome) {
     send("browser:state", snapshot());
   }
 
-  function layout() {
-    const tab = tabs.get(activeId);
-    if (!tab || win.isDestroyed()) return;
+  let settingsView = null;
+
+  function contentBounds() {
     const [width, height] = win.getContentSize();
     const top = Math.max(88, Math.min(220, chromeHeight));
     const bottom = Math.max(0, Math.min(420, dockHeight));
-    tab.view.setBounds({ x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top - bottom) });
+    return { x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top - bottom) };
+  }
+
+  function layout() {
+    if (win.isDestroyed()) return;
+    const bounds = contentBounds();
+    const tab = tabs.get(activeId);
+    if (tab) tab.view.setBounds(bounds);
+    if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
+      settingsView.setBounds(bounds);
+    }
+  }
+
+  function hideSettings() {
+    if (!settingsView || settingsView.webContents.isDestroyed()) return;
+    try { win.removeBrowserView(settingsView); } catch { /* already detached */ }
   }
 
   function selectTab(id) {
@@ -195,6 +211,7 @@ function installBrowser(win, readHome) {
     }
     win.addBrowserView(tab.view);
     activeId = id;
+    hideSettings();
     layout();
     push();
   }
@@ -388,22 +405,39 @@ function installBrowser(win, readHome) {
         return { ok: true };
       },
       async settings() {
-        const url = appUrl("phoenix");
-        if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
-        let host = [...tabs.values()].find((item) => item.kind === "phoenix") || [...tabs.values()].find((item) => item.kind === "chimera");
-        if (!host) {
-          createTab(url, "phoenix", true);
-          host = [...tabs.values()].find((item) => item.kind === "phoenix");
-        } else selectTab(host.id);
-        if (!host) return { ok: false, message: "設定沒有打開。" };
-        const ready = await waitForName(host.view.webContents, "__mythicalOpenSettings");
-        if (!ready) return { ok: false, message: "請先打開 Phoenix 或 Chimera。" };
+        const home = appUrl("phoenix");
+        if (!home) return { ok: false, message: "還沒有 Mythical 網址。" };
+        const target = new URL(home);
+        target.searchParams.set("settings", "browser");
+        if (!settingsView || settingsView.webContents.isDestroyed()) {
+          settingsView = new BrowserView({
+            webPreferences: {
+              preload: path.join(__dirname, "preload.cjs"),
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+              partition: PARTITION,
+              backgroundThrottling: false,
+            },
+          });
+          settingsView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+          await settingsView.webContents.loadURL(target.href);
+        }
+        if (!win.getBrowserViews().includes(settingsView)) win.addBrowserView(settingsView);
+        layout();
+        const ready = await waitForName(settingsView.webContents, "__mythicalOpenSettings");
+        if (!ready) return { ok: false, message: "設定沒有打開。" };
         try {
-          await host.view.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');
+          await settingsView.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');
           return { ok: true };
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : "設定沒有打開。" };
         }
+      },
+      settingsClose() {
+        hideSettings();
+        layout();
+        return { ok: true };
       },
       search(_event, name) {
         engine = name === "google" ? "google" : "bing";
