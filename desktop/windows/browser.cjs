@@ -364,7 +364,7 @@ function installBrowser(win, readHome) {
 
   function contentBounds() {
     const [width, height] = win.getContentSize();
-    const top = Math.max(88, Math.min(220, chromeHeight));
+    const top = Math.max(48, Math.min(220, chromeHeight));
     return { x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top) };
   }
 
@@ -610,6 +610,15 @@ function installBrowser(win, readHome) {
       },
       close(_event, id) {
         closeTab(Number(id));
+        return { ok: true };
+      },
+      reorder(_event, ids) {
+        const order = (Array.isArray(ids) ? ids : []).map(Number).filter((id) => tabs.has(id));
+        if (order.length !== tabs.size) return { ok: false };
+        const kept = order.map((id) => [id, tabs.get(id)]);
+        tabs.clear();
+        for (const [id, tab] of kept) tabs.set(id, tab);
+        push();
         return { ok: true };
       },
       navigate(_event, input) {

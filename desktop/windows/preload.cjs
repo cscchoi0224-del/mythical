@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserApp: (realm) => ipcRenderer.invoke("browser:app", realm),
   browserSelect: (id) => ipcRenderer.invoke("browser:select", id),
   browserClose: (id) => ipcRenderer.invoke("browser:close", id),
+  browserReorder: (ids) => ipcRenderer.invoke("browser:reorder", ids),
   browserGo: (url) => ipcRenderer.invoke("browser:navigate", url),
   browserOpen: (url) => ipcRenderer.invoke("browser:open", url),
   browserBack: () => ipcRenderer.invoke("browser:back"),

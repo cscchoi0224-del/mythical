@@ -12,44 +12,40 @@
       html.dock #dock { position: static; display: flex; width: 100%; }
       button, input { font: inherit; color: inherit; }
       button { border: 0; background: transparent; cursor: pointer; }
-      .chrome { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 6px; }
-      .tabs, .nav, .favs { display: flex; align-items: center; gap: 6px; min-width: 0; }
-      .tabs { height: 34px; }
-      .nav { height: 36px; }
-      .favs { height: 30px; overflow-x: auto; }
-      .favs::-webkit-scrollbar { height: 0; }
+      .chrome { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 2px; }
+      .tabs, .nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
+      .tabs { height: 28px; }
+      .nav { height: 30px; }
       .apps { display: flex; gap: 4px; flex: 0 0 auto; }
-      .app, .icon, .plus, .fav, .folder > summary {
-        height: 30px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
-        padding: 0 8px; color: #f6f1e8;
+      .app, .icon, .plus {
+        height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+        width: 26px; padding: 0; color: #f6f1e8;
       }
       .app { background: #26201b; border: 1px solid #3c342c; }
       .app img, .tab img, .fav img { width: 16px; height: 16px; border-radius: 4px; }
       .strip { display: flex; gap: 4px; min-width: 0; flex: 1; overflow-x: auto; }
       .strip::-webkit-scrollbar { height: 0; }
-      .tab { height: 30px; max-width: 180px; min-width: 92px; border-radius: 8px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; color: #b7ab9d; }
+      .tab { height: 26px; max-width: 180px; min-width: 92px; border-radius: 8px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; color: #b7ab9d; cursor: grab; }
       .tab.on { background: #26201b; color: #f6f1e8; }
+      .tab.drop-before { box-shadow: inset 2px 0 0 #d4a15a; }
+      .tab.drop-after { box-shadow: inset -2px 0 0 #d4a15a; }
       .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }
       .x { width: 18px; height: 18px; border-radius: 99px; color: #8c7f72; }
       .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
-      .plus, .icon, .app { width: 30px; height: 30px; justify-content: center; padding: 0; }
-      .corner { display: flex; gap: 4px; flex: 0 0 auto; }
+      .corner { display: flex; gap: 4px; flex: 0 0 auto; align-items: center; }
+      .favbox { position: relative; }
+      .favpop { position: absolute; z-index: 8; top: 30px; left: 0; width: 220px; max-height: 360px; overflow: auto; padding: 6px; border-radius: 10px; background: #1c1814; border: 1px solid #3c342c; display: grid; gap: 2px; }
+      .favpop[hidden] { display: none; }
+      .fav { height: 30px; width: 100%; border-radius: 7px; display: flex; align-items: center; padding: 0 8px; color: #d7cbbd; text-align: left; }
+      .fav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .app img { width: 18px; height: 18px; border-radius: 4px; }
-      .shield { font-size: 11px; font-weight: 700; color: #8c7f72; }
+      .shield { width: auto; min-width: 26px; padding: 0 6px; font-size: 11px; font-weight: 700; color: #8c7f72; }
       .shield.on { color: #110e0b; background: #d4a15a; }
-      .address { flex: 1; height: 32px; border-radius: 999px; border: 1px solid #3c342c; background: #1c1814; padding: 0 14px; outline: none; }
+      .address { flex: 1; height: 28px; border-radius: 999px; border: 1px solid #3c342c; background: #1c1814; padding: 0 14px; outline: none; }
       .address:focus { border-color: #d4a15a; }
-      .save { height: 32px; border-radius: 999px; padding: 0 12px; background: #d4a15a; color: #110e0b; font-weight: 700; }
+      .save { height: 28px; border-radius: 999px; padding: 0 12px; background: #d4a15a; color: #110e0b; font-weight: 700; }
       .save:disabled { opacity: 0.55; }
-      .fav, .folder > summary { color: #d7cbbd; max-width: 160px; }
-      .fav span, .folder > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .folder { position: relative; }
-      .folder > summary { list-style: none; }
-      .folder > summary::-webkit-details-marker { display: none; }
-      .menu { position: absolute; z-index: 5; top: 32px; left: 0; min-width: 180px; max-width: 280px; padding: 6px; border-radius: 10px; background: #1c1814; border: 1px solid #3c342c; display: grid; gap: 2px; }
-      .menu button { height: 30px; border-radius: 7px; text-align: left; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .menu button:hover { background: #3a2e22; }
-      .empty { color: #8c7f72; padding-left: 4px; }
+      .empty { color: #8c7f72; padding: 6px; }
       .note { color: #e07a5f; }
       #dock { position: fixed; right: 16px; bottom: 12px; width: 320px; display: none; flex-direction: column; gap: 8px; }
       #dock.show { display: flex; }
@@ -68,6 +64,10 @@
       <div class="tabs">
         <div class="strip" id="tabs"></div>
         <div class="corner">
+          <div class="favbox">
+            <button class="app" id="favs-toggle" type="button" title="收藏" aria-label="收藏">★</button>
+            <div class="favpop" id="favs" hidden></div>
+          </div>
           <button class="app" id="phoenix" type="button" title="Phoenix" aria-label="Phoenix"><img src="phoenix.png" alt="" /></button>
           <button class="app" id="chimera" type="button" title="Chimera" aria-label="Chimera"><img src="chimera.png" alt="" /></button>
           <button class="plus" id="plus" type="button" aria-label="新分頁">+</button>
@@ -82,7 +82,6 @@
         <button class="icon" id="settings" type="button" aria-label="設定">⚙</button>
         <button class="icon shield" id="adblock" type="button" aria-label="廣告擋" title="廣告擋">AD</button>
       </div>
-      <div class="favs" id="favs"></div>
     </div>
     <div id="dock"></div>
     <script>
@@ -94,7 +93,10 @@
       const favs = document.getElementById("favs");
       const address = document.getElementById("address");
       const dock = document.getElementById("dock");
+      const favToggle = document.getElementById("favs-toggle");
       let state = { tabs: [], activeId: 0, favorites: [], home: "" };
+      let favOpen = false;
+      let dragId = 0;
       let crumb = [];
       let dockCards = [];
 
@@ -132,12 +134,46 @@
             event.stopPropagation();
             void bridge.browserClose(tab.id);
           });
+          button.draggable = true;
           button.append(label, close);
           button.addEventListener("click", () => void bridge.browserSelect(tab.id));
+          button.addEventListener("dragstart", (event) => {
+            if (event.target.classList.contains("x")) {
+              event.preventDefault();
+              return;
+            }
+            dragId = tab.id;
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", String(tab.id));
+          });
+          button.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            const rect = button.getBoundingClientRect();
+            const before = event.clientX < rect.left + rect.width / 2;
+            button.classList.toggle("drop-before", before);
+            button.classList.toggle("drop-after", !before);
+          });
+          button.addEventListener("dragleave", () => {
+            button.classList.remove("drop-before", "drop-after");
+          });
+          button.addEventListener("drop", (event) => {
+            event.preventDefault();
+            button.classList.remove("drop-before", "drop-after");
+            const from = Number(event.dataTransfer.getData("text/plain") || dragId);
+            if (!from || from === tab.id) return;
+            const rect = button.getBoundingClientRect();
+            const before = event.clientX < rect.left + rect.width / 2;
+            const ids = state.tabs.map((item) => item.id).filter((id) => id !== from);
+            const at = ids.indexOf(tab.id);
+            if (at < 0) return;
+            ids.splice(before ? at : at + 1, 0, from);
+            void bridge.browserReorder(ids);
+          });
           return button;
         }));
         const active = state.tabs.find((tab) => tab.id === state.activeId);
         if (document.activeElement !== address) address.value = active && !active.url.startsWith("file:") ? active.url : "";
+        favs.hidden = !favOpen;
         favs.replaceChildren();
         if (!state.home) {
           const save = document.createElement("button");
@@ -187,7 +223,11 @@
         const label = document.createElement("span");
         label.textContent = name;
         button.append(label);
-        button.addEventListener("click", () => void bridge.browserOpen(url));
+        button.addEventListener("click", () => {
+          favOpen = false;
+          draw();
+          void bridge.browserOpen(url);
+        });
         return button;
       }
 
@@ -285,6 +325,16 @@
         draw();
       });
       document.getElementById("plus").addEventListener("click", () => void bridge.browserNew(""));
+      favToggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        favOpen = !favOpen;
+        draw();
+      });
+      document.addEventListener("click", (event) => {
+        if (!favOpen || event.target.closest(".favbox")) return;
+        favOpen = false;
+        draw();
+      });
       for (const realm of ["phoenix", "chimera"]) {
         document.getElementById(realm).addEventListener("click", async () => {
           const result = await bridge.browserApp(realm);
