@@ -849,6 +849,14 @@ function installBrowser(win, readHome) {
           paint(settingsView);
           await settingsView.webContents.loadURL(target.href);
         }
+        const ready = await waitForName(settingsView.webContents, "__mythicalOpenSettings");
+        if (!ready) return { ok: false, message: "設定沒有打開。" };
+        try {
+          await settingsView.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');
+          await settingsView.webContents.executeJavaScript("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : "設定沒有打開。" };
+        }
         if (!win.getBrowserViews().includes(settingsView)) {
           const shown = await switchPage(topPage(), settingsView.webContents, () => {
             if (!win.getBrowserViews().includes(settingsView)) win.addBrowserView(settingsView);
@@ -858,14 +866,7 @@ function installBrowser(win, readHome) {
         } else {
           layout();
         }
-        const ready = await waitForName(settingsView.webContents, "__mythicalOpenSettings");
-        if (!ready) return { ok: false, message: "設定沒有打開。" };
-        try {
-          await settingsView.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');
-          return { ok: true };
-        } catch (error) {
-          return { ok: false, message: error instanceof Error ? error.message : "設定沒有打開。" };
-        }
+        return { ok: true };
       },
       settingsClose() {
         if (!settingsView || settingsView.webContents.isDestroyed() || !win.getBrowserViews().includes(settingsView)) {

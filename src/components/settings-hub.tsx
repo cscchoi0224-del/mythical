@@ -19,6 +19,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 export function SettingsHub() {
   const [open, setOpen] = useState(false);
+  const [on, setOn] = useState(false);
   const [tab, setTab] = useState<Tab>("browser");
 
   useEffect(() => {
@@ -34,10 +35,23 @@ export function SettingsHub() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!open) {
+      setOn(false);
+      return;
+    }
+    const id = requestAnimationFrame(() => setOn(true));
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+
   const shut = () => {
-    setOpen(false);
     const close = desktopBridge()?.closeSettings;
-    if (close) void close();
+    if (close) {
+      void close();
+      return;
+    }
+    setOn(false);
+    window.setTimeout(() => setOpen(false), 180);
   };
 
   useEffect(() => {
@@ -51,7 +65,8 @@ export function SettingsHub() {
 
   if (!open || typeof document === "undefined") return null;
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex bg-[#110e0b] text-[#f6f1e8]">
+    <div className="fixed inset-0 z-[200] flex bg-[#110e0b] text-[#f6f1e8]" style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}>
+      <style>{"@keyframes mythical-settings-in{from{opacity:0}to{opacity:1}}"}</style>
       <aside className="flex w-52 shrink-0 flex-col gap-1 border-r border-[#3c342c] bg-[#1c1814] p-3">
         <p className="px-2 pb-2 text-xs text-[#b7ab9d]">設定</p>
         {TABS.map((item) => (
@@ -68,7 +83,7 @@ export function SettingsHub() {
           關閉
         </button>
       </aside>
-      <div className="min-w-0 flex-1 overflow-y-auto p-6">
+      <div key={tab} className="min-w-0 flex-1 overflow-y-auto p-6" style={{ animation: "mythical-settings-in 200ms ease" }}>
         {tab === "phoenix" ? <Settings quota={null} startOpen onLogout={shut} /> : null}
         {tab === "chimera" ? <ChimeraSetting onLogout={shut} /> : null}
         {tab === "browser" ? <BrowserSetting /> : null}
