@@ -80,36 +80,46 @@ local function nvidia_filter()
   return "d3d11vpp=" .. table.concat(bits, ":")
 end
 
-local function nvidia_is_last()
+local function tail_ok(body, want_noise)
   local list = mp.get_property_native("vf")
-  if type(list) ~= "table" or #list == 0 then return false end
-  local last = list[#list]
-  local blob = ((last.label or "") .. " " .. (last.name or "")):lower()
-  return blob:find("phoenix-nv", 1, true) ~= nil
+  if type(list) ~= "table" then return false end
+  local start = nil
+  for i, filter in ipairs(list) do
+    local blob = ((filter.name or "") .. " " .. (filter.label or "")):lower()
+    if blob:find("vapour", 1, true) or blob:find("svp", 1, true) then
+      start = i
+      break
+    end
+  end
+  if not start then return false end
+  local expect = {}
+  if body ~= "" then expect[#expect + 1] = "phoenix-nv" end
+  if want_noise then expect[#expect + 1] = "phoenix-denoise" end
+  if #list ~= start + #expect then return false end
+  for n, name in ipairs(expect) do
+    local filter = list[start + n]
+    local blob = ((filter.label or "") .. " " .. (filter.name or "")):lower()
+    if not blob:find(name, 1, true) then return false end
+  end
+  local raw = mp.get_property("vf") or ""
+  if body:find("scale=2", 1, true) and not raw:find("scale=2", 1, true) then return false end
+  if o.hdr == "yes" and not raw:find("nvidia-true-hdr=yes", 1, true) then return false end
+  return true
 end
 
 local function append_nvidia_after_svp()
-  if o.on ~= "yes" and o.hdr ~= "yes" then
-    if has_label("@phoenix-nv") then
-      applying = true
-      remove_filter("@phoenix-nv")
-      applying = false
-    end
-    return true
-  end
   if not svp_ready() then return false end
   local vw = mp.get_property_number("width") or 0
-  if o.on == "yes" and vw < 64 then return false end
-  local body = nvidia_filter()
-  if body == "" then return false end
-  local raw = mp.get_property("vf") or ""
-  local want_scale = body:find("scale=2", 1, true) ~= nil
-  local has_scale = raw:find("scale=2", 1, true) ~= nil
-  local hdr_ok = o.hdr ~= "yes" or raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
-  if has_label("@phoenix-nv") and nvidia_is_last() and want_scale == has_scale and hdr_ok then return true end
+  if vw < 64 then return false end
+  local body = (o.on == "yes" or o.hdr == "yes") and nvidia_filter() or ""
+  local want_noise = noise ~= ""
+  if body == "" and not want_noise then return true end
+  if tail_ok(body, want_noise) then return true end
   applying = true
   remove_filter("@phoenix-nv")
-  mp.commandv("vf", "add", "@phoenix-nv:" .. body)
+  remove_filter("@phoenix-denoise")
+  if body ~= "" then mp.commandv("vf", "add", "@phoenix-nv:" .. body) end
+  if want_noise then mp.commandv("vf", "add", "@phoenix-denoise:" .. noise) end
   applying = false
   return true
 end

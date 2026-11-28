@@ -38,7 +38,14 @@ function svpInstalled() {
 
 function wantSvp(body) {
   if (!svpDir()) return false;
-  if (body && body.interpolate === false) return false;
+  if (Number(body?.pictureRev) >= 2 && body.interpolate === false) return false;
+  return true;
+}
+
+function wantNvidia(body) {
+  if (!body) return false;
+  if (body.superResolution === true || body.hdr === true) return true;
+  if (Number(body.pictureRev) >= 2) return false;
   return true;
 }
 
@@ -338,14 +345,13 @@ function cmdPaths() {
 function svpPictureScript(body) {
   const args = [];
   const opts = [];
-  if (!body?.superResolution && !body?.hdr) return { args, opts };
   const sr = path.join(__dirname, "phoenix-sr.lua").replace(/\\/g, "/");
   if (!fs.existsSync(sr)) return { args, opts };
   args.push(`--script=${sr}`);
   opts.push("phoenix-sr-svp=yes");
-  if (body.superResolution) opts.push("phoenix-sr-on=yes");
-  if (body.hdr) opts.push("phoenix-sr-hdr=yes");
-  if (body.hdr || body.openHdr) opts.push("phoenix-sr-hold=yes");
+  if (wantNvidia(body)) opts.push("phoenix-sr-on=yes");
+  if (body?.hdr) opts.push("phoenix-sr-hdr=yes");
+  if (body?.hdr || body?.openHdr) opts.push("phoenix-sr-hold=yes");
   return { args, opts };
 }
 
@@ -480,9 +486,13 @@ function runtimeList(body) {
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
       ["set", "ontop", "yes"],
     ];
-    if (body.superResolution || body.hdr) {
-      list.push(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
-    }
+    list.push(["script-message", "phoenix-sr", wantNvidia(body) ? "yes" : "no", body.hdr ? "yes" : "no"]);
+    list.push(["script-message", "phoenix-picture", JSON.stringify({
+      shaders: [],
+      sharp: "",
+      noise: denoiseFilter(body.denoise, body.denoiseLevel),
+      nvidia: wantNvidia(body) ? nvidiaChain({ ...body, superResolution: true }) : "",
+    })]);
     return list;
   }
   const list = [];

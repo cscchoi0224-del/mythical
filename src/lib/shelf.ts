@@ -146,7 +146,7 @@ export const useShelf = create<Shelf>()(
       theme: "dark",
       defaultSort: "new",
       cardSize: "lg",
-      nvidiaSr: false,
+      nvidiaSr: true,
       nvidiaHdr: false,
       openHdr: false,
       dlss5: false,
@@ -252,6 +252,12 @@ export const useShelf = create<Shelf>()(
     }),
     {
       name: "pianxia",
+      version: 2,
+      migrate: (persisted) => ({
+        ...(persisted && typeof persisted === "object" ? persisted : {}),
+        nvidiaSr: true,
+        interpolate: true,
+      }),
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
       partialize: (state) => ({
@@ -344,6 +350,7 @@ export function pictureSnapshot(state: {
     deband: state.deband,
     closeOnEnd: state.closeOnEnd,
     interpolate: Boolean(state.interpolate),
+    pictureRev: 2,
     renderer: state.renderer,
     gpuApi: state.gpuApi,
     scale: state.scale,
