@@ -26,6 +26,39 @@ function homeFile() {
   return path.join(app.getPath("userData"), "home.txt");
 }
 
+function windowFile() {
+  return path.join(app.getPath("userData"), "window.json");
+}
+
+function readWindowSize() {
+  try {
+    const data = JSON.parse(fs.readFileSync(windowFile(), "utf8"));
+    const width = Math.round(Number(data.width));
+    const height = Math.round(Number(data.height));
+    if (width >= 960 && height >= 640 && width <= 8000 && height <= 8000) {
+      return { width, height, maximized: data.maximized === true };
+    }
+  } catch { /* first launch */ }
+  return { width: 1440, height: 900, maximized: false };
+}
+
+function rememberWindow(win) {
+  const save = () => {
+    if (win.isDestroyed()) return;
+    const bounds = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+    const payload = JSON.stringify({
+      width: Math.max(960, Math.round(bounds.width)),
+      height: Math.max(640, Math.round(bounds.height)),
+      maximized: win.isMaximized(),
+    });
+    try {
+      fs.mkdirSync(path.dirname(windowFile()), { recursive: true });
+      fs.writeFileSync(windowFile(), payload);
+    } catch { /* keep the last size */ }
+  };
+  win.on("close", save);
+}
+
 function readHome() {
   try {
     const url = fs.readFileSync(homeFile(), "utf8").trim();
@@ -35,11 +68,13 @@ function readHome() {
 }
 
 function createWindow() {
+  const saved = readWindowSize();
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: saved.width,
+    height: saved.height,
     minWidth: 960,
     minHeight: 640,
+    show: !saved.maximized,
     backgroundColor: "#14120e",
     autoHideMenuBar: true,
     title: "Mythical",
@@ -52,6 +87,11 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  rememberWindow(win);
+  if (saved.maximized) {
+    win.maximize();
+    win.show();
+  }
   let browser;
   try {
     browser = installBrowser(win, readHome);
