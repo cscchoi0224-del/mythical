@@ -52,6 +52,7 @@ export type PictureProfile = {
   denoiseLevel: Level;
   deband: "off" | Level;
   closeOnEnd: boolean;
+  autoplay: boolean;
   interpolate: boolean;
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
@@ -86,6 +87,7 @@ type Shelf = {
   denoiseLevel: Level;
   deband: "off" | Level;
   closeOnEnd: boolean;
+  autoplay: boolean;
   interpolate: boolean;
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
@@ -120,6 +122,7 @@ type Shelf = {
   setDenoiseLevel: (denoiseLevel: Level) => void;
   setDeband: (deband: Shelf["deband"]) => void;
   setCloseOnEnd: (closeOnEnd: boolean) => void;
+  setAutoplay: (autoplay: boolean) => void;
   setInterpolate: (interpolate: boolean) => void;
   setRenderer: (renderer: Shelf["renderer"]) => void;
   setGpuApi: (gpuApi: Shelf["gpuApi"]) => void;
@@ -164,6 +167,7 @@ export const useShelf = create<Shelf>()(
       denoiseLevel: "mid",
       deband: "mid",
       closeOnEnd: false,
+      autoplay: true,
       interpolate: true,
       renderer: "gpu-next",
       gpuApi: "d3d11",
@@ -198,6 +202,7 @@ export const useShelf = create<Shelf>()(
       setDenoiseLevel: (denoiseLevel) => set({ denoiseLevel }),
       setDeband: (deband) => set({ deband }),
       setCloseOnEnd: (closeOnEnd) => set({ closeOnEnd }),
+      setAutoplay: (autoplay) => set({ autoplay }),
       setInterpolate: (interpolate) => set({ interpolate }),
       setRenderer: (renderer) => set({ renderer }),
       setGpuApi: (gpuApi) => set({ gpuApi }),
@@ -287,6 +292,7 @@ export const useShelf = create<Shelf>()(
         denoiseLevel: state.denoiseLevel,
         deband: state.deband,
         closeOnEnd: state.closeOnEnd,
+        autoplay: state.autoplay,
         interpolate: state.interpolate,
         renderer: state.renderer,
         gpuApi: state.gpuApi,
@@ -324,6 +330,7 @@ export function pictureSnapshot(state: {
   denoiseLevel: Level;
   deband: PictureProfile["deband"];
   closeOnEnd: boolean;
+  autoplay: boolean;
   interpolate: boolean;
   renderer: PictureProfile["renderer"];
   gpuApi: PictureProfile["gpuApi"];
@@ -349,6 +356,7 @@ export function pictureSnapshot(state: {
     denoiseLevel: state.denoiseLevel,
     deband: state.deband,
     closeOnEnd: state.closeOnEnd,
+    autoplay: state.autoplay !== false,
     interpolate: Boolean(state.interpolate),
     pictureRev: 2,
     renderer: state.renderer,

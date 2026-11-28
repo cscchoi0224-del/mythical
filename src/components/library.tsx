@@ -3790,6 +3790,7 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 	const openHdr = useShelf((s) => s.openHdr);
 	const fullscreen = useShelf((s) => s.fullscreen);
 	const closeOnEnd = useShelf((s) => s.closeOnEnd);
+	const autoplay = useShelf((s) => s.autoplay);
 	const interpolate = useShelf((s) => s.interpolate);
 	const renderer = useShelf((s) => s.renderer);
 	const gpuApi = useShelf((s) => s.gpuApi);
@@ -3922,6 +3923,11 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 						label: "播完關閉",
 						on: closeOnEnd,
 						set: (value) => set.getState().setCloseOnEnd(value)
+					}),
+					/* @__PURE__ */ jsx(Toggle, {
+						label: "打開後自動開始播放",
+						on: autoplay !== false,
+						set: (value) => set.getState().setAutoplay(value)
 					}),
 					/* @__PURE__ */ jsx(Toggle, {
 						label: "補幀（SVP）",

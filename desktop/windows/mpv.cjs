@@ -206,6 +206,7 @@ function buildArgs(body, playlistPath, safe) {
     `--input-ipc-server=${!safe && wantSvp(body) ? "mpvpipe" : "phoenix-mpv"}`,
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
+    body.autoplay === false ? "--pause=yes" : "--pause=no",
   ];
   const scale = scaleOf(body.scale);
   if (scale) args.push(`--scale=${scale}`);
@@ -383,6 +384,7 @@ function svpPlayArgs(body, playlistPath) {
     "--no-terminal",
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
+    body.autoplay === false ? "--pause=yes" : "--pause=no",
     ...svpRenderArgs(),
     ...picture.args,
     ...(picture.opts.length ? [`--script-opts=${picture.opts.join(",")}`] : []),
@@ -499,6 +501,7 @@ function runtimeList(body) {
     const list = [
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
+      ["set", "pause", body.autoplay === false ? "yes" : "no"],
       ["set", "ontop", "yes"],
       ["set", "deband", "no"],
     ];
@@ -534,6 +537,7 @@ function runtimeList(body) {
   for (const file of shaderFiles(body)) list.push(["change-list", "glsl-shaders", "append", file]);
   list.push(["set", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   list.push(["set", "keep-open", body.closeOnEnd ? "no" : "yes"]);
+  list.push(["set", "pause", body.autoplay === false ? "yes" : "no"]);
   list.push(["set", "framedrop", "vo"]);
   list.push(["set", "video-sync", "audio"]);
   list.push(["set", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
@@ -739,6 +743,7 @@ async function applyRuntime(body) {
   for (const file of shaderFiles(body)) await tryIpc(["change-list", "glsl-shaders", "append", file]);
   await tryIpc(["set_property", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   await tryIpc(["set_property", "keep-open", body.closeOnEnd ? "no" : "yes"]);
+  await tryIpc(["set_property", "pause", body.autoplay === false ? "yes" : "no"]);
   await tryIpc(["set_property", "framedrop", "vo"]);
   await tryIpc(["set_property", "video-sync", "audio"]);
   await tryIpc(["set_property", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
@@ -1134,6 +1139,7 @@ function play(body) {
           ["set", "window-minimized", "no"],
           ["script-message", "phoenix-open", body.fullscreen === false ? "no" : "yes"],
           ["loadlist", playlist, "replace"],
+          ["set", "pause", body.autoplay === false ? "yes" : "no"],
         ])));
         raisePlayer();
         setTimeout(raisePlayer, 700);
@@ -1153,6 +1159,7 @@ function play(body) {
       await settle(ipc(["set", "ontop", "yes"]));
       await settle(ipc(["set", "window-minimized", "no"]));
       await settle(ipc(["loadlist", playlist, "replace"]));
+      await settle(ipc(["set", "pause", body.autoplay === false ? "yes" : "no"]));
       raisePlayer();
       setTimeout(raisePlayer, 700);
       return { ok: true, dlss: dlssNote, hdr: hdrNote };
