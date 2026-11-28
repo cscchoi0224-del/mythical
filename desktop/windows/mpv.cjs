@@ -371,7 +371,13 @@ function svpPictureScript(body) {
 
 function svpPlayArgs(body, playlistPath) {
   const picture = svpPictureScript(body);
-  return [
+  const skin = path.join(__dirname, "phoenix-osc.lua").replace(/\\/g, "/");
+  const opts = [
+    `phoenix-osc-theme=${body.theme === "light" ? "light" : "dark"}`,
+    `phoenix-osc-fullscreen=${body.fullscreen === false ? "no" : "yes"}`,
+    ...picture.opts,
+  ];
+  const args = [
     "--input-ipc-server=mpvpipe",
     "--hwdec=auto-copy",
     "--hwdec-codecs=all",
@@ -386,10 +392,12 @@ function svpPlayArgs(body, playlistPath) {
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
     body.autoplay === false ? "--pause=yes" : "--pause=no",
     ...svpRenderArgs(),
-    ...picture.args,
-    ...(picture.opts.length ? [`--script-opts=${picture.opts.join(",")}`] : []),
-    `--playlist=${playlistPath}`,
   ];
+  if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
+  args.push(...picture.args);
+  if (opts.length) args.push(`--script-opts=${opts.join(",")}`);
+  args.push(`--playlist=${playlistPath}`);
+  return args;
 }
 
 function svpIdleArgs(body) {
