@@ -3662,12 +3662,6 @@ function coverId(url) {
 		return `cover:${url.slice(0, 160)}`;
 	}
 }
-var LEVELS = [
-	["low", "低"],
-	["mid", "中"],
-	["high", "高"],
-	["ultra", "超高"]
-];
 function Fold({ title, open, onToggle, children }) {
 	return /* @__PURE__ */ jsxs("section", {
 		className: "overflow-hidden rounded-lg border border-line",
@@ -3793,36 +3787,16 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 	const setTheme = useShelf((s) => s.setTheme);
 	const defaultSort = useShelf((s) => s.defaultSort);
 	const setDefaultSort = useShelf((s) => s.setDefaultSort);
-	const nvidiaSr = useShelf((s) => s.nvidiaSr);
-	const nvidiaHdr = useShelf((s) => s.nvidiaHdr);
 	const openHdr = useShelf((s) => s.openHdr);
-	const dlss5 = useShelf((s) => s.dlss5);
-	const dlaa = useShelf((s) => s.dlaa);
-	const dlssNeural = useShelf((s) => s.dlssNeural);
-	const dlssScale = useShelf((s) => s.dlssScale);
-	const dlssPasses = useShelf((s) => s.dlssPasses);
-	const dlssStrength = useShelf((s) => s.dlssStrength);
-	const dlssNetwork = useShelf((s) => s.dlssNetwork);
-	const dlssMask = useShelf((s) => s.dlssMask);
 	const fullscreen = useShelf((s) => s.fullscreen);
 	const closeOnEnd = useShelf((s) => s.closeOnEnd);
 	const interpolate = useShelf((s) => s.interpolate);
-	const sharpen = useShelf((s) => s.sharpen);
-	const sharpenLevel = useShelf((s) => s.sharpenLevel);
-	const denoise = useShelf((s) => s.denoise);
-	const denoiseLevel = useShelf((s) => s.denoiseLevel);
-	const deband = useShelf((s) => s.deband);
 	const renderer = useShelf((s) => s.renderer);
 	const gpuApi = useShelf((s) => s.gpuApi);
-	const scale = useShelf((s) => s.scale);
-	const shader = useShelf((s) => s.shader);
-	const profiles = useShelf((s) => s.pictureProfiles);
-	const activePicture = useShelf((s) => s.activePicture);
 	const set = useShelf;
 	const [downloadDir, setDownloadDir] = useState("");
-	const [profileName, setProfileName] = useState("");
 	const logout = useShelf((s) => s.logout);
-	const [openGroups, setOpenGroups] = useState(() => startOpen ? new Set(["shelf", "picture", "nvidia", "play"]) : new Set());
+	const [openGroups, setOpenGroups] = useState(() => startOpen ? new Set(["shelf", "play"]) : new Set());
 	function toggleGroup(id) {
 		setOpenGroups((current) => {
 			const next = new Set(current);
@@ -3835,10 +3809,6 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 		const named = readDownloadPath()?.name || "";
 		readDownloadDir().then((handle) => setDownloadDir(named || handle?.name || ""));
 	}, []);
-	useEffect(() => {
-		const current = profiles.find((item) => item.id === activePicture);
-		if (current) setProfileName(current.name);
-	}, [activePicture, profiles]);
 	return /* @__PURE__ */ jsxs("div", {
 		className: "space-y-2 text-sm",
 		children: [
@@ -3930,190 +3900,6 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 								}) : null
 							]
 						})]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsx(Fold, {
-				title: "畫面",
-				open: openGroups.has("picture"),
-				onToggle: () => toggleGroup("picture"),
-				children: [
-					/* @__PURE__ */ jsxs("div", {
-						className: "block text-mist",
-						children: ["設定檔", /* @__PURE__ */ jsx("select", {
-							value: activePicture,
-							onChange: (event) => set.getState().applyPicture(event.target.value),
-							className: "mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-ivory",
-							children: [/* @__PURE__ */ jsx("option", {
-								value: "",
-								children: "不套用"
-							}, "none"), ...profiles.map((item) => /* @__PURE__ */ jsx("option", {
-								value: item.id,
-								children: item.name
-							}, item.id))]
-						}), /* @__PURE__ */ jsxs("div", {
-							className: "mt-2 flex gap-2",
-							children: [/* @__PURE__ */ jsx("input", {
-								value: profileName,
-								onChange: (event) => setProfileName(event.target.value),
-								placeholder: "設定檔名稱",
-								className: "h-11 min-w-0 flex-1 rounded-lg border border-line bg-ink px-3 text-ivory"
-							}), /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-11 shrink-0 rounded-lg border border-line px-3 text-ivory",
-								onClick: () => set.getState().savePicture(profileName),
-								children: "儲存"
-							}), /* @__PURE__ */ jsx("button", {
-								type: "button",
-								disabled: !activePicture,
-								className: "h-11 shrink-0 rounded-lg border border-line px-3 text-ivory disabled:opacity-40",
-								onClick: () => set.getState().deletePicture(activePicture),
-								children: "刪除"
-							})]
-						})]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "著色器",
-						value: [
-							"artcnn",
-							"anime4k",
-							"krig",
-							"cfl",
-							"ssim",
-							"ravu"
-						].includes(shader) ? shader : "off",
-						onChange: (value) => set.getState().setShader(value),
-						options: [
-							["off", "關"],
-							["artcnn", "ArtCNN (C4F16)"],
-							["anime4k", "Anime4K (v4 / CNN 系列)"],
-							["krig", "KrigBilateral"],
-							["cfl", "CfL_Prediction"],
-							["ssim", "SSimSuperRes"],
-							["ravu", "RAVU / ravu-lite"]
-						]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "演算法",
-						value: scale === "sharp" || scale === "sharper" ? "ewa_lanczossharp" : scale === "ewa" ? "ewa_lanczos" : scale === "soft" ? "spline36" : scale === "plain" ? "bilinear" : scale,
-						onChange: (value) => set.getState().setScale(value),
-						options: [
-							["bilinear", "bilinear"],
-							["spline36", "spline36"],
-							["lanczos", "lanczos"],
-							["ewa_lanczos", "ewa_lanczos"],
-							["ewa_lanczossharp", "ewa_lanczossharp"],
-							["mitchell", "mitchell"],
-							["nnedi3", "nnedi3"]
-						]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "銳化方法",
-						value: sharpen,
-						onChange: (value) => set.getState().setSharpen(value),
-						options: [
-							["off", "關"],
-							["unsharp", "普通銳化"],
-							["adaptive", "自適應"],
-							["adaptive-sharpen", "Adaptive Sharpen"]
-						]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "銳化強度",
-						value: sharpenLevel,
-						onChange: (value) => set.getState().setSharpenLevel(value),
-						options: LEVELS
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "降噪方法",
-						value: denoise,
-						onChange: (value) => set.getState().setDenoise(value),
-						options: [
-							["off", "關"],
-							["hqdn3d", "普通"],
-							["anime4k", "Anime4K"],
-							["nlmeans", "NLMeans"],
-							["nlmeans-lite", "NLmeans Lite"]
-						]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "降噪強度",
-						value: denoiseLevel,
-						onChange: (value) => set.getState().setDenoiseLevel(value),
-						options: LEVELS
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "去色帶",
-						value: deband,
-						onChange: (value) => set.getState().setDeband(value),
-						options: [
-							["off", "關"],
-							["low", "低"],
-							["mid", "中"],
-							["high", "高"],
-							["ultra", "超高"]
-						]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsx(Fold, {
-				title: "NVIDIA",
-				open: openGroups.has("nvidia"),
-				onToggle: () => toggleGroup("nvidia"),
-				children: [
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "NVIDIA 超分辨率",
-						on: nvidiaSr,
-						set: (value) => set.getState().setNvidiaSr(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "NVIDIA 真 HDR",
-						on: nvidiaHdr,
-						set: (value) => set.getState().setNvidiaHdr(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "DLSS 5",
-						on: dlss5,
-						set: (value) => set.getState().setDlss5(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "DLAA",
-						on: dlaa,
-						set: (value) => set.getState().setDlaa(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "神經渲染",
-						on: dlssNeural,
-						set: (value) => set.getState().setDlssNeural(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "自動遮罩",
-						on: dlssMask,
-						set: (value) => set.getState().setDlssMask(value)
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "處理比例",
-						value: dlaa ? "100" : dlssScale || "100",
-						onChange: (value) => set.getState().setDlssScale(value),
-						options: [["100", "100%"], ["75", "75%"], ["50", "50%"]]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "渲染遍數",
-						value: dlssPasses || "1",
-						onChange: (value) => set.getState().setDlssPasses(value),
-						options: [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "神經渲染強度",
-						value: dlssStrength || "mid",
-						onChange: (value) => set.getState().setDlssStrength(value),
-						options: [["low", "低"], ["mid", "中"], ["high", "高"]]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "渲染網路",
-						value: dlssNetwork || "a",
-						onChange: (value) => set.getState().setDlssNetwork(value),
-						options: [["a", "網路 A"], ["b", "網路 B"]]
 					})
 				]
 			}),
