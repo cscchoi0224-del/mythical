@@ -6,7 +6,7 @@ import { useMist } from "@/lib/mist/store";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v1.0/Mythical-Windows-1.0.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/Mythical-Windows-2.0.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -192,7 +192,7 @@ function AppSetting() {
       </label>
       {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-11 items-center rounded-lg bg-[#d4a15a] px-4 font-semibold text-[#110e0b]" href={WINDOWS_PAGE} download="Mythical-Windows-1.0.zip">下載 Windows 版</a>
+        <a className="inline-flex h-11 items-center rounded-lg bg-[#d4a15a] px-4 font-semibold text-[#110e0b]" href={WINDOWS_PAGE} download="Mythical-Windows-2.0.zip">下載 Windows 版</a>
         <button
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"

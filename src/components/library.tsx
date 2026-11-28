@@ -21,7 +21,7 @@ import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 
-var WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v1.0/Mythical-Windows-1.0.zip";
+var WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/Mythical-Windows-2.0.zip";
 var COVER_KEY = "pianxia-covers";
 var STAR_KEY = "phoenix-stars";
 function samePath(a, b) {

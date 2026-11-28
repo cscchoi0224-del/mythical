@@ -15,7 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-1.0.zip"
+ASSET = "Mythical-Windows-2.0.zip"
+BASE_ASSET = "Mythical-Windows-1.0.zip"
+TAG = "v2.0"
+BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -76,13 +79,16 @@ def main():
     if base is None:
         base = Path("/tmp") / ASSET
         if not base.is_file():
-            subprocess.check_call(["gh", "release", "download", "v1.0", "--repo", REPO, "--pattern", ASSET, "--output", str(base)])
+            subprocess.check_call(["gh", "release", "download", BASE_TAG, "--repo", REPO, "--pattern", BASE_ASSET, "--output", str(base)])
     files = shell_files()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     seen, added = rewrite(base, args.out, files)
     print(f"packed {args.out} ({args.out.stat().st_size} bytes), replaced {len(seen)}, added {len(added)}")
     if args.upload:
-        subprocess.check_call(["gh", "release", "upload", "v1.0", str(args.out), "--clobber", "--repo", REPO])
+        view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if view.returncode != 0:
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 2.0", "--notes", "Windows 版 2.0。"])
+        subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         print("uploaded", ASSET)
 
 
