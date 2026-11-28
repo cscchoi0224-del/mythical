@@ -6,10 +6,6 @@ local utils = require("mp.utils")
 local o = { on = "no", hdr = "no", svp = "no", hold = "no" }
 options.read_options(o, "phoenix-sr")
 
-if o.svp == "yes" then
-  return
-end
-
 local token = 0
 local applying = false
 local tries = 0
@@ -70,7 +66,6 @@ local function add_filter(label, body)
 end
 
 local function nvidia_filter()
-  if o.svp == "yes" then return "" end
   if o.on ~= "yes" and o.hdr ~= "yes" then return "" end
   local bits = {}
   if o.on == "yes" then
@@ -85,27 +80,45 @@ local function nvidia_filter()
   return "d3d11vpp=" .. table.concat(bits, ":")
 end
 
-local function vapour_first()
-  if o.svp ~= "yes" then return end
+local function nvidia_is_last()
   local list = mp.get_property_native("vf")
-  if type(list) ~= "table" or #list < 2 then return end
-  local index = nil
-  for i, filter in ipairs(list) do
-    local blob = ((filter.name or "") .. " " .. (filter.label or "")):lower()
-    if blob:find("vapour", 1, true) or blob:find("svp", 1, true) then
-      index = i
-      break
+  if type(list) ~= "table" or #list == 0 then return false end
+  local last = list[#list]
+  local blob = ((last.label or "") .. " " .. (last.name or "")):lower()
+  return blob:find("phoenix-nv", 1, true) ~= nil
+end
+
+local function append_nvidia_after_svp()
+  if o.on ~= "yes" and o.hdr ~= "yes" then
+    if has_label("@phoenix-nv") then
+      applying = true
+      remove_filter("@phoenix-nv")
+      applying = false
     end
+    return true
   end
-  if not index or index == 1 then return end
+  if not svp_ready() then return false end
+  local vw = mp.get_property_number("width") or 0
+  if o.on == "yes" and vw < 64 then return false end
+  local body = nvidia_filter()
+  if body == "" then return false end
+  local raw = mp.get_property("vf") or ""
+  local want_scale = body:find("scale=2", 1, true) ~= nil
+  local has_scale = raw:find("scale=2", 1, true) ~= nil
+  local hdr_ok = o.hdr ~= "yes" or raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
+  if has_label("@phoenix-nv") and nvidia_is_last() and want_scale == has_scale and hdr_ok then return true end
   applying = true
   remove_filter("@phoenix-nv")
-  remove_filter("@phoenix-denoise")
-  remove_filter("@phoenix-sharp")
+  mp.commandv("vf", "add", "@phoenix-nv:" .. body)
   applying = false
+  return true
 end
 
 local function refresh_nvidia()
+  if o.svp == "yes" then
+    append_nvidia_after_svp()
+    return
+  end
   local body = nvidia_filter()
   local raw = mp.get_property("vf") or ""
   local has = raw:find("@phoenix-nv", 1, true) ~= nil
@@ -115,28 +128,23 @@ local function refresh_nvidia()
       remove_filter("@phoenix-nv")
       applying = false
     end
-    vapour_first()
     return
   end
   local want_scale = body:find("scale=2", 1, true) ~= nil
   local has_scale = raw:find("scale=2", 1, true) ~= nil
-  if has and want_scale == has_scale and (o.hdr ~= "yes" or raw:find("nvidia-true-hdr=yes", 1, true)) then
-    vapour_first()
-    return
-  end
+  if has and want_scale == has_scale and (o.hdr ~= "yes" or raw:find("nvidia-true-hdr=yes", 1, true)) then return end
   applying = true
   remove_filter("@phoenix-nv")
-  if o.svp == "yes" then
-    mp.commandv("vf", "add", "@phoenix-nv:" .. body)
-  else
-    local ok = mp.commandv("vf", "pre", "@phoenix-nv:" .. body)
-    if not ok then mp.commandv("vf", "add", "@phoenix-nv:" .. body) end
-  end
+  local ok = mp.commandv("vf", "pre", "@phoenix-nv:" .. body)
+  if not ok then mp.commandv("vf", "add", "@phoenix-nv:" .. body) end
   applying = false
-  vapour_first()
 end
 
 local function apply()
+  if o.svp == "yes" then
+    append_nvidia_after_svp()
+    return
+  end
   mp.set_property("framedrop", "vo")
   if o.hdr == "yes" then
     mp.set_property("target-colorspace-hint", "yes")
@@ -149,26 +157,13 @@ local function apply()
   pcall(function() mp.set_property("d3d11-output-format", "auto") end)
   apply_shaders()
   refresh_nvidia()
-  if o.svp ~= "yes" then return end
-  if (noise ~= "" or sharp ~= "" or nvidia ~= "") and not svp_ready() then return end
-  if tries > 8 then return end
-  local missing = (noise ~= "" and not has_label("@phoenix-denoise"))
-    or (sharp ~= "" and not has_label("@phoenix-sharp"))
-  local stale = (noise == "" and has_label("@phoenix-denoise"))
-    or (sharp == "" and has_label("@phoenix-sharp"))
-  if not missing and not stale then return end
-  tries = tries + 1
-  applying = true
-  if noise == "" then remove_filter("@phoenix-denoise") else add_filter("@phoenix-denoise:", noise) end
-  if sharp == "" then remove_filter("@phoenix-sharp") else add_filter("@phoenix-sharp:", sharp) end
-  applying = false
-  vapour_first()
 end
 
 local function schedule()
   token = token + 1
   local mine = token
-  for _, delay in ipairs({ 0.4, 1.2, 2.4, 4.0 }) do
+  local delays = o.svp == "yes" and { 0.5, 1.2, 2.4, 4.0, 6.5 } or { 0.4, 1.2, 2.4, 4.0 }
+  for _, delay in ipairs(delays) do
     mp.add_timeout(delay, function()
       if mine ~= token then return end
       apply()
@@ -217,7 +212,7 @@ end)
 
 mp.register_event("file-loaded", function()
   tries = 0
-  mp.set_property("framedrop", "vo")
+  if o.svp ~= "yes" then mp.set_property("framedrop", "vo") end
   apply()
   schedule()
 end)

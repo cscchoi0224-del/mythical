@@ -335,7 +335,22 @@ function cmdPaths() {
   };
 }
 
+function svpPictureScript(body) {
+  const args = [];
+  const opts = [];
+  if (!body?.superResolution && !body?.hdr) return { args, opts };
+  const sr = path.join(__dirname, "phoenix-sr.lua").replace(/\\/g, "/");
+  if (!fs.existsSync(sr)) return { args, opts };
+  args.push(`--script=${sr}`);
+  opts.push("phoenix-sr-svp=yes");
+  if (body.superResolution) opts.push("phoenix-sr-on=yes");
+  if (body.hdr) opts.push("phoenix-sr-hdr=yes");
+  if (body.hdr || body.openHdr) opts.push("phoenix-sr-hold=yes");
+  return { args, opts };
+}
+
 function svpPlayArgs(body, playlistPath) {
+  const picture = svpPictureScript(body);
   return [
     "--input-ipc-server=mpvpipe",
     "--hwdec=auto-copy",
@@ -349,13 +364,16 @@ function svpPlayArgs(body, playlistPath) {
     "--no-terminal",
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
+    ...picture.args,
+    ...(picture.opts.length ? [`--script-opts=${picture.opts.join(",")}`] : []),
     `--playlist=${playlistPath}`,
   ];
 }
 
-function svpIdleArgs() {
+function svpIdleArgs(body) {
   const cmd = path.join(__dirname, "phoenix-cmd.lua").replace(/\\/g, "/");
   const skin = path.join(__dirname, "phoenix-osc.lua").replace(/\\/g, "/");
+  const picture = svpPictureScript(body);
   const args = [
     "--idle=yes",
     "--force-window=no",
@@ -378,12 +396,14 @@ function svpIdleArgs() {
     args.push(`--script=${cmd}`);
     opts.push(`phoenix-cmd-file=${pipes.file}`, `phoenix-cmd-ack=${pipes.ack}`, `phoenix-cmd-ready=${pipes.ready}`);
   }
+  args.push(...picture.args);
+  opts.push(...picture.opts);
   if (opts.length) args.push(`--script-opts=${opts.join(",")}`);
   return args;
 }
 
 function idleArgs(body, pipeName) {
-  if (wantSvp(body)) return svpIdleArgs();
+  if (wantSvp(body)) return svpIdleArgs(body);
   const hdr = Boolean(body && body.hdr);
   const svp = wantSvp(body);
   const pipe = pipeName || (svp ? "mpvpipe" : "phoenix-mpv");
@@ -455,11 +475,15 @@ async function waitFile(file, proc) {
 
 function runtimeList(body) {
   if (wantSvp(body)) {
-    return [
+    const list = [
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
       ["set", "ontop", "yes"],
     ];
+    if (body.superResolution || body.hdr) {
+      list.push(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
+    }
+    return list;
   }
   const list = [];
   const scale = scaleOf(body.scale);
