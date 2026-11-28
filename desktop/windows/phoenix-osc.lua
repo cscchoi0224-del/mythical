@@ -300,7 +300,9 @@ local function render()
   parts[#parts + 1] = draw(round_rect(played, 4, 2), bar_x, bar_y, c.brass, "00")
   local tip = bar_x + bar_w * ratio
   parts[#parts + 1] = draw("m 4 0 l 8 0 l 8 3 l 12 3 l 6 9 l 0 3 l 4 3", tip - 6, bar_y - 8, c.brass, "00")
-  zones[#zones + 1] = { x = bar_x, y = panel_y, w = bar_w, h = panel_h, kind = "seek" }
+  local seek_top = math.max(panel_y, bar_y - 36)
+  local seek_bottom = h
+  zones[#zones + 1] = { x = bar_x, y = seek_top, w = bar_w, h = seek_bottom - seek_top, kind = "seek" }
 
   osd.res_x = w
   osd.res_y = h
