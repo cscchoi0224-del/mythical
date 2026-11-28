@@ -33,19 +33,20 @@
       .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }
       .x { width: 18px; height: 18px; border-radius: 99px; color: #8c7f72; }
       .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
-      .corner { display: flex; gap: 4px; flex: 0 1 auto; align-items: center; min-width: 0; }
-      .favbox { position: relative; }
+      .corner { display: flex; gap: 4px; flex: 1 1 auto; align-items: center; min-width: 0; }
+      .favbox { position: relative; flex: 0 0 auto; }
       .favslot {
-        display: flex; justify-content: flex-end; align-items: center;
+        display: flex; align-items: center;
         max-width: 0; min-width: 0; opacity: 0; overflow: hidden; pointer-events: none;
         transition: max-width 0.24s ease, opacity 0.18s ease;
       }
-      .favslot.open { max-width: 560px; opacity: 1; pointer-events: auto; }
+      .favslot.open { flex: 1 1 auto; max-width: none; opacity: 1; pointer-events: auto; }
       .favbar {
-        display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: flex-end;
-        gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto;
+        display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: flex-start;
+        gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #3c342c transparent;
       }
-      .favbar::-webkit-scrollbar { height: 0; }
+      .favbar::-webkit-scrollbar { height: 4px; }
+      .favbar::-webkit-scrollbar-thumb { background: #3c342c; border-radius: 99px; }
       .fav { height: 26px; max-width: 160px; flex: 0 0 auto; border-radius: 7px; display: inline-flex; align-items: center; padding: 0 8px; color: #d7cbbd; white-space: nowrap; }
       .fav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .app img { width: 18px; height: 18px; border-radius: 4px; }
@@ -228,6 +229,7 @@
           empty.textContent = opened ? "這個資料夾是空的" : "沒有讀到 Edge 最愛列";
           favs.append(empty);
         }
+        favs.scrollLeft = 0;
         report();
       }
 
@@ -350,6 +352,11 @@
         if (!favOpen) crumb = [];
         draw();
       });
+      favs.addEventListener("wheel", (event) => {
+        if (!favOpen || event.deltaY === 0) return;
+        favs.scrollLeft += event.deltaY;
+        event.preventDefault();
+      }, { passive: false });
       let favDownInside = false;
       document.addEventListener("pointerdown", (event) => {
         favDownInside = Boolean(event.target.closest("#favslot") || event.target.closest(".favbox"));
