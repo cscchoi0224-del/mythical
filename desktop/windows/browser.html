@@ -34,10 +34,10 @@
       .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
       .corner { display: flex; gap: 4px; flex: 0 0 auto; align-items: center; }
       .favbox { position: relative; }
-      .favbar { display: flex; align-items: center; gap: 4px; height: 28px; min-width: 0; overflow-x: auto; }
+      .favbar { display: flex; flex-direction: row; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow-x: auto; }
       .favbar[hidden] { display: none; }
       .favbar::-webkit-scrollbar { height: 0; }
-      .fav { height: 26px; max-width: 160px; flex: 0 0 auto; border-radius: 7px; display: inline-flex; align-items: center; padding: 0 8px; color: #d7cbbd; }
+      .fav { height: 26px; max-width: 160px; flex: 0 0 auto; border-radius: 7px; display: inline-flex; align-items: center; padding: 0 8px; color: #d7cbbd; white-space: nowrap; }
       .fav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .app img { width: 18px; height: 18px; border-radius: 4px; }
       .shield { width: auto; min-width: 26px; padding: 0 6px; font-size: 11px; font-weight: 700; color: #8c7f72; }
@@ -64,6 +64,7 @@
     <div class="chrome" id="chrome">
       <div class="tabs">
         <div class="strip" id="tabs"></div>
+        <div class="favbar" id="favs" hidden></div>
         <div class="corner">
           <div class="favbox">
             <button class="app" id="favs-toggle" type="button" title="收藏" aria-label="收藏">★</button>
@@ -82,7 +83,6 @@
         <button class="icon" id="settings" type="button" aria-label="設定">⚙</button>
         <button class="icon shield" id="adblock" type="button" aria-label="廣告擋" title="廣告擋">AD</button>
       </div>
-      <div class="favbar" id="favs" hidden></div>
     </div>
     <div id="dock"></div>
     <script>
