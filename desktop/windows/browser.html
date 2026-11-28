@@ -22,6 +22,7 @@
         width: 26px; padding: 0; color: #f6f1e8;
       }
       .app { background: #26201b; border: 1px solid #3c342c; }
+      .app.on { color: #d4a15a; background: #3a2e22; }
       .app img, .tab img, .fav img { width: 16px; height: 16px; border-radius: 4px; }
       .strip { display: flex; gap: 4px; min-width: 0; flex: 1; overflow-x: auto; }
       .strip::-webkit-scrollbar { height: 0; }
@@ -32,10 +33,18 @@
       .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }
       .x { width: 18px; height: 18px; border-radius: 99px; color: #8c7f72; }
       .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
-      .corner { display: flex; gap: 4px; flex: 0 0 auto; align-items: center; }
+      .corner { display: flex; gap: 4px; flex: 0 1 auto; align-items: center; min-width: 0; }
       .favbox { position: relative; }
-      .favbar { display: flex; flex-direction: row; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow-x: auto; }
-      .favbar[hidden] { display: none; }
+      .favslot {
+        display: flex; justify-content: flex-end; align-items: center;
+        max-width: 0; min-width: 0; opacity: 0; overflow: hidden; pointer-events: none;
+        transition: max-width 0.24s ease, opacity 0.18s ease;
+      }
+      .favslot.open { max-width: 560px; opacity: 1; pointer-events: auto; }
+      .favbar {
+        display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: flex-end;
+        gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto;
+      }
       .favbar::-webkit-scrollbar { height: 0; }
       .fav { height: 26px; max-width: 160px; flex: 0 0 auto; border-radius: 7px; display: inline-flex; align-items: center; padding: 0 8px; color: #d7cbbd; white-space: nowrap; }
       .fav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -64,8 +73,10 @@
     <div class="chrome" id="chrome">
       <div class="tabs">
         <div class="strip" id="tabs"></div>
-        <div class="favbar" id="favs" hidden></div>
         <div class="corner">
+          <div class="favslot" id="favslot">
+            <div class="favbar" id="favs"></div>
+          </div>
           <div class="favbox">
             <button class="app" id="favs-toggle" type="button" title="收藏" aria-label="收藏">★</button>
           </div>
@@ -92,6 +103,7 @@
       const chrome = document.getElementById("chrome");
       const tabs = document.getElementById("tabs");
       const favs = document.getElementById("favs");
+      const favSlot = document.getElementById("favslot");
       const address = document.getElementById("address");
       const dock = document.getElementById("dock");
       const favToggle = document.getElementById("favs-toggle");
@@ -174,14 +186,16 @@
         }));
         const active = state.tabs.find((tab) => tab.id === state.activeId);
         if (document.activeElement !== address) address.value = active && !active.url.startsWith("file:") ? active.url : "";
-        favs.hidden = !favOpen;
+        favSlot.classList.toggle("open", favOpen);
+        favToggle.classList.toggle("on", favOpen);
         favs.replaceChildren();
         if (!state.home) {
           const save = document.createElement("button");
           save.type = "button";
           save.className = "app";
           save.textContent = "設為 Mythical 網址";
-          save.addEventListener("click", async () => {
+          save.addEventListener("click", async (event) => {
+            event.stopPropagation();
             const result = await bridge.setHome(address.value.trim());
             address.placeholder = result?.ok ? "已記住，可以打開 Phoenix 或 Chimera" : result?.message || "網址不對";
             if (result?.ok) void bridge.browserState().then((next) => { state = next; draw(); });
@@ -196,7 +210,8 @@
           back.type = "button";
           back.className = "fav";
           back.textContent = `← ${opened.name}`;
-          back.addEventListener("click", () => {
+          back.addEventListener("click", (event) => {
+            event.stopPropagation();
             crumb = crumb.slice(0, -1);
             draw();
           });
@@ -224,8 +239,10 @@
         const label = document.createElement("span");
         label.textContent = name;
         button.append(label);
-        button.addEventListener("click", () => {
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
           favOpen = false;
+          crumb = [];
           draw();
           void bridge.browserOpen(url);
         });
@@ -252,7 +269,8 @@
         const count = (item.children || []).length;
         label.textContent = count ? `${item.name} (${count})` : item.name;
         button.append(label);
-        button.addEventListener("click", () => {
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
           crumb = [...crumb, index];
           draw();
         });
@@ -329,11 +347,17 @@
       favToggle.addEventListener("click", (event) => {
         event.stopPropagation();
         favOpen = !favOpen;
+        if (!favOpen) crumb = [];
         draw();
       });
-      document.addEventListener("click", (event) => {
-        if (!favOpen || event.target.closest(".favbox") || event.target.closest("#favs")) return;
+      let favDownInside = false;
+      document.addEventListener("pointerdown", (event) => {
+        favDownInside = Boolean(event.target.closest("#favslot") || event.target.closest(".favbox"));
+      }, true);
+      document.addEventListener("click", () => {
+        if (!favOpen || favDownInside) return;
         favOpen = false;
+        crumb = [];
         draw();
       });
       for (const realm of ["phoenix", "chimera"]) {
