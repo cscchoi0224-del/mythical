@@ -70,8 +70,8 @@ local function nvidia_filter()
   local bits = {}
   if o.on == "yes" then
     local vw = mp.get_property_number("width") or 0
-    local dw = mp.get_property_number("dwidth") or 0
-    if vw >= 64 and vw <= 2560 and dw >= vw * 1.25 then
+    local ow = mp.get_property_number("osd-width") or 0
+    if vw >= 64 and vw <= 2560 and ow >= vw * 1.25 then
       bits[#bits + 1] = "scale=2"
     end
     bits[#bits + 1] = "scaling-mode=nvidia"
@@ -112,7 +112,7 @@ local function append_nvidia_after_svp()
   local vw = mp.get_property_number("width") or 0
   if vw < 64 then return false end
   local body = (o.on == "yes" or o.hdr == "yes") and nvidia_filter() or ""
-  local want_noise = noise ~= ""
+  local want_noise = noise ~= "" and body == ""
   if body == "" and not want_noise then return true end
   if tail_ok(body, want_noise) then return true end
   applying = true
@@ -215,7 +215,7 @@ mp.observe_property("vf", "string", function()
   apply()
 end)
 
-mp.observe_property("dwidth", "number", function()
+mp.observe_property("osd-width", "number", function()
   if applying then return end
   refresh_nvidia()
 end)
