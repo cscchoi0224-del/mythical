@@ -6,6 +6,55 @@ const { installAdblock, COSMETIC } = require("./adblock.cjs");
 
 const PARTITION = "persist:mythical-browser";
 
+const PREHIDE = `(function () {
+  var root = document.documentElement;
+  if (!root) return;
+  window.__mythFade = (window.__mythFade || 0) + 1;
+  root.style.transition = "none";
+  root.style.opacity = "0";
+})()`;
+
+const FADE_IN = `(function () {
+  var root = document.documentElement;
+  if (!root) return;
+  var mine = (window.__mythFade = (window.__mythFade || 0) + 1);
+  root.style.transition = "none";
+  root.style.opacity = "0";
+  requestAnimationFrame(function () {
+    if (mine !== window.__mythFade) return;
+    root.style.transition = "opacity 200ms ease";
+    root.style.opacity = "1";
+  });
+  setTimeout(function () {
+    if (mine !== window.__mythFade) return;
+    root.style.transition = "";
+    root.style.opacity = "";
+  }, 230);
+})()`;
+
+const FADE_OUT = `(function () {
+  var root = document.documentElement;
+  if (!root) return Promise.resolve();
+  window.__mythFade = (window.__mythFade || 0) + 1;
+  if (parseFloat(getComputedStyle(root).opacity) < 0.05) return Promise.resolve();
+  root.style.transition = "opacity 180ms ease";
+  root.style.opacity = "0";
+  return new Promise(function (resolve) { setTimeout(resolve, 190); });
+})()`;
+
+const FADE_CANCEL = `(function () {
+  var root = document.documentElement;
+  if (!root) return;
+  var mine = (window.__mythFade = (window.__mythFade || 0) + 1);
+  root.style.transition = "opacity 120ms ease";
+  root.style.opacity = "1";
+  setTimeout(function () {
+    if (mine !== window.__mythFade) return;
+    root.style.transition = "";
+    root.style.opacity = "";
+  }, 140);
+})()`;
+
 function startPage() {
   return pathToFileURL(path.join(__dirname, "start.html")).href;
 }
@@ -361,6 +410,60 @@ function installBrowser(win, readHome) {
   }
 
   let started = false;
+  let fadeToken = 0;
+  const fadeArmed = new WeakMap();
+
+  function paint(view) {
+    try { view.setBackgroundColor("#14120e"); } catch { /* ignore */ }
+  }
+
+  function watchFade(contents, active) {
+    const comeIn = () => {
+      if (!fadeArmed.get(contents) || !active()) return;
+      fadeArmed.delete(contents);
+      void contents.executeJavaScript(FADE_IN).catch(() => undefined);
+    };
+    contents.on("dom-ready", comeIn);
+    contents.on("did-finish-load", comeIn);
+  }
+
+  function topPage() {
+    if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
+      return settingsView.webContents;
+    }
+    const tab = tabs.get(activeId);
+    if (tab && win.getBrowserViews().includes(tab.view)) return tab.view.webContents;
+    return null;
+  }
+
+  function switchPage(from, to, attach) {
+    const token = ++fadeToken;
+    const ready = Boolean(to && !to.isDestroyed() && !to.isLoading());
+    const pre = ready ? to.executeJavaScript(PREHIDE).catch(() => undefined) : Promise.resolve();
+    return pre.then(() => new Promise((resolve) => {
+      let applied = false;
+      const once = () => {
+        if (applied) return;
+        if (token !== fadeToken) {
+          resolve(false);
+          return;
+        }
+        applied = true;
+        attach();
+        if (to && !to.isDestroyed()) {
+          if (to.isLoading()) fadeArmed.set(to, true);
+          else void to.executeJavaScript(FADE_IN).catch(() => undefined);
+        }
+        resolve(true);
+      };
+      if (!from || from.isDestroyed() || from === to) {
+        once();
+        return;
+      }
+      from.executeJavaScript(FADE_OUT).then(once).catch(once);
+      setTimeout(once, 230);
+    }));
+  }
 
   function contentBounds() {
     const [width, height] = win.getContentSize();
@@ -392,8 +495,9 @@ function installBrowser(win, readHome) {
   function layout() {
     if (win.isDestroyed()) return;
     const bounds = contentBounds();
-    const tab = tabs.get(activeId);
-    if (tab) tab.view.setBounds(bounds);
+    for (const tab of tabs.values()) {
+      if (win.getBrowserViews().includes(tab.view)) tab.view.setBounds(bounds);
+    }
     if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
       settingsView.setBounds(bounds);
     }
@@ -412,8 +516,11 @@ function installBrowser(win, readHome) {
     sideAt = now;
     if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
       if (dir < 0) {
-        hideSettings();
-        layout();
+        const tab = tabs.get(activeId);
+        void switchPage(settingsView.webContents, tab?.view.webContents, () => {
+          hideSettings();
+          layout();
+        });
       }
       return;
     }
@@ -450,20 +557,41 @@ function installBrowser(win, readHome) {
   function selectTab(id) {
     const tab = tabs.get(id);
     if (!tab) return;
-    for (const other of tabs.values()) {
-      if (win.getBrowserViews().includes(other.view)) win.removeBrowserView(other.view);
-    }
-    win.addBrowserView(tab.view);
+    const settingsOpen = Boolean(settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView));
+    if (id === activeId && !settingsOpen && win.getBrowserViews().includes(tab.view)) return;
+    const from = topPage();
     activeId = id;
-    hideSettings();
-    layout();
     push();
+    void switchPage(from, tab.view.webContents, () => {
+      for (const other of tabs.values()) {
+        if (other !== tab && win.getBrowserViews().includes(other.view)) win.removeBrowserView(other.view);
+      }
+      if (!win.getBrowserViews().includes(tab.view)) win.addBrowserView(tab.view);
+      hideSettings();
+      layout();
+      push();
+    });
   }
 
   function wire(tab) {
     const contents = tab.view.webContents;
     watchSide(contents);
+    watchFade(contents, () => tab.id === activeId && !(settingsView && win.getBrowserViews().includes(settingsView)));
     const touch = () => push();
+    contents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+      if (!isMainFrame || isInPlace) return;
+      if (tab.kind === "phoenix" || tab.kind === "chimera") return;
+      fadeArmed.set(contents, true);
+      if (tab.id !== activeId) return;
+      const before = contents.getURL();
+      if (!before || before === "about:blank") return;
+      void contents.executeJavaScript(FADE_OUT).catch(() => undefined);
+      setTimeout(() => {
+        if (contents.isDestroyed() || contents.getURL() !== before) return;
+        fadeArmed.set(contents, true);
+        void contents.executeJavaScript(FADE_CANCEL).catch(() => undefined);
+      }, 240);
+    });
     contents.on("page-title-updated", (_event, title) => {
       tab.title = title || tab.title;
       touch();
@@ -500,6 +628,7 @@ function installBrowser(win, readHome) {
         backgroundThrottling: false,
       },
     });
+    paint(view);
     const tab = { id, view, kind, title: kind === "phoenix" ? "Phoenix" : kind === "chimera" ? "Chimera" : "新分頁", icon: "" };
     tabs.set(id, tab);
     wire(tab);
@@ -716,10 +845,19 @@ function installBrowser(win, readHome) {
           });
           settingsView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
           watchSide(settingsView.webContents);
+          watchFade(settingsView.webContents, () => settingsView && win.getBrowserViews().includes(settingsView));
+          paint(settingsView);
           await settingsView.webContents.loadURL(target.href);
         }
-        if (!win.getBrowserViews().includes(settingsView)) win.addBrowserView(settingsView);
-        layout();
+        if (!win.getBrowserViews().includes(settingsView)) {
+          const shown = await switchPage(topPage(), settingsView.webContents, () => {
+            if (!win.getBrowserViews().includes(settingsView)) win.addBrowserView(settingsView);
+            layout();
+          });
+          if (!shown) return { ok: false, message: "設定沒有打開。" };
+        } else {
+          layout();
+        }
         const ready = await waitForName(settingsView.webContents, "__mythicalOpenSettings");
         if (!ready) return { ok: false, message: "設定沒有打開。" };
         try {
@@ -730,9 +868,16 @@ function installBrowser(win, readHome) {
         }
       },
       settingsClose() {
-        hideSettings();
-        layout();
-        return { ok: true };
+        if (!settingsView || settingsView.webContents.isDestroyed() || !win.getBrowserViews().includes(settingsView)) {
+          hideSettings();
+          layout();
+          return { ok: true };
+        }
+        const tab = tabs.get(activeId);
+        return switchPage(settingsView.webContents, tab?.view.webContents, () => {
+          hideSettings();
+          layout();
+        }).then(() => ({ ok: true }));
       },
       search(_event, name) {
         engine = name === "google" ? "google" : "bing";
