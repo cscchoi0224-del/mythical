@@ -342,6 +342,19 @@ function cmdPaths() {
   };
 }
 
+function svpShaderFiles() {
+  const dir = path.join(__dirname, "shaders");
+  return ["hdeband.glsl", "adaptive-sharpen.glsl"]
+    .map((name) => path.join(dir, name).replace(/\\/g, "/"))
+    .filter((file) => fs.existsSync(file));
+}
+
+function svpRenderArgs() {
+  const args = ["--vo=gpu-next", "--gpu-api=d3d11", "--gpu-context=d3d11", "--deband=no"];
+  for (const file of svpShaderFiles()) args.push(`--glsl-shader=${file}`);
+  return args;
+}
+
 function svpPictureScript(body) {
   const args = [];
   const opts = [];
@@ -370,6 +383,7 @@ function svpPlayArgs(body, playlistPath) {
     "--no-terminal",
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
+    ...svpRenderArgs(),
     ...picture.args,
     ...(picture.opts.length ? [`--script-opts=${picture.opts.join(",")}`] : []),
     `--playlist=${playlistPath}`,
@@ -394,6 +408,7 @@ function svpIdleArgs(body) {
     "--focus-on=open",
     "--no-terminal",
     "--term-osd=no",
+    ...svpRenderArgs(),
   ];
   const opts = [];
   if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
@@ -485,7 +500,10 @@ function runtimeList(body) {
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
       ["set", "ontop", "yes"],
+      ["set", "deband", "no"],
     ];
+    list.push(["change-list", "glsl-shaders", "clr", ""]);
+    for (const file of svpShaderFiles()) list.push(["change-list", "glsl-shaders", "append", file]);
     list.push(["script-message", "phoenix-sr", wantNvidia(body) ? "yes" : "no", body.hdr ? "yes" : "no"]);
     list.push(["script-message", "phoenix-picture", JSON.stringify({
       shaders: [],
