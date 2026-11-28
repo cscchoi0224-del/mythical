@@ -366,6 +366,7 @@ function installBrowser(win, readHome) {
     if (!home) return "";
     try {
       const url = new URL(home);
+      url.searchParams.delete("settings");
       url.searchParams.set("realm", realm);
       return url.href;
     } catch {
@@ -411,6 +412,7 @@ function installBrowser(win, readHome) {
 
   let started = false;
   let fadeToken = 0;
+  let shellEpoch = 0;
   const fadeArmed = new WeakMap();
 
   function paint(view) {
@@ -559,7 +561,10 @@ function installBrowser(win, readHome) {
     if (!tab) return;
     const settingsOpen = Boolean(settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView));
     if (id === activeId && !settingsOpen && win.getBrowserViews().includes(tab.view)) return;
-    const from = topPage();
+    shellEpoch += 1;
+    const previous = tabs.get(activeId);
+    const from = previous && previous !== tab && win.getBrowserViews().includes(previous.view) ? previous.view.webContents : null;
+    hideSettings();
     activeId = id;
     push();
     void switchPage(from, tab.view.webContents, () => {
@@ -830,6 +835,7 @@ function installBrowser(win, readHome) {
       async settings() {
         const home = appUrl("phoenix");
         if (!home) return { ok: false, message: "還沒有 Mythical 網址。" };
+        const epoch = ++shellEpoch;
         const target = new URL(home);
         target.searchParams.set("settings", "browser");
         if (!settingsView || settingsView.webContents.isDestroyed()) {
@@ -849,11 +855,17 @@ function installBrowser(win, readHome) {
           paint(settingsView);
           void settingsView.webContents.loadURL(target.href);
         }
+        if (epoch !== shellEpoch) return { ok: true };
         if (!win.getBrowserViews().includes(settingsView)) {
           const shown = await switchPage(topPage(), settingsView.webContents, () => {
+            if (epoch !== shellEpoch) return;
             if (!win.getBrowserViews().includes(settingsView)) win.addBrowserView(settingsView);
             layout();
           });
+          if (epoch !== shellEpoch) {
+            hideSettings();
+            return { ok: true };
+          }
           if (!shown && !win.getBrowserViews().includes(settingsView)) {
             win.addBrowserView(settingsView);
             layout();
@@ -862,6 +874,7 @@ function installBrowser(win, readHome) {
           layout();
         }
         const ready = await waitForName(settingsView.webContents, "__mythicalOpenSettings");
+        if (epoch !== shellEpoch) return { ok: true };
         if (!ready) return { ok: false, message: "設定沒有打開。" };
         try {
           await settingsView.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');

@@ -45,8 +45,9 @@ export function SettingsHub() {
   }, [open]);
 
   const shut = () => {
+    const dedicated = new URLSearchParams(window.location.search).has("settings");
     const close = desktopBridge()?.closeSettings;
-    if (close) {
+    if (dedicated && close) {
       void close();
       return;
     }
