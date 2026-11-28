@@ -65,13 +65,21 @@ local function add_filter(label, body)
   return mp.commandv("vf", "add", label .. body) ~= false
 end
 
+local function incoming_width()
+  local outw = mp.get_property_number("video-out-params/w") or 0
+  if outw < 64 then outw = mp.get_property_number("width") or 0 end
+  local raw = mp.get_property("vf") or ""
+  if raw:find("scale=2", 1, true) and outw >= 128 then outw = outw / 2 end
+  return outw
+end
+
 local function nvidia_filter()
   if o.on ~= "yes" and o.hdr ~= "yes" then return "" end
   local bits = {}
   if o.on == "yes" then
-    local vw = mp.get_property_number("width") or 0
+    local vw = incoming_width()
     local ow = mp.get_property_number("osd-width") or 0
-    if vw >= 64 and vw <= 2560 and ow >= vw * 1.25 then
+    if vw >= 64 and vw * 2 <= 4096 and ow >= vw * 1.25 then
       bits[#bits + 1] = "scale=2"
     end
     bits[#bits + 1] = "scaling-mode=nvidia"
@@ -216,6 +224,11 @@ mp.observe_property("vf", "string", function()
 end)
 
 mp.observe_property("osd-width", "number", function()
+  if applying then return end
+  refresh_nvidia()
+end)
+
+mp.observe_property("video-out-params/w", "number", function()
   if applying then return end
   refresh_nvidia()
 end)
