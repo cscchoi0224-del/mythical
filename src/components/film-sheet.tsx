@@ -149,7 +149,7 @@ export function FilmSheet({
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             {desktopBridge()?.play ? (
-            <button type="button" onClick={() => void openMpv()} className="h-11 rounded-lg bg-brass px-4 font-semibold text-ink">
+            <button type="button" onClick={() => void openMpv()} className="h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass">
               用 MPV 打開
             </button>
             ) : null}

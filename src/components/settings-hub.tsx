@@ -17,21 +17,46 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "app", label: "應用程式設定" },
 ];
 
-export function SettingsHub() {
-  const [open, setOpen] = useState(false);
-  const [on, setOn] = useState(false);
-  const [tab, setTab] = useState<Tab>("browser");
+export function SettingsHub({ shell = false, initial = null }: { shell?: boolean; initial?: "browser" | "app" | null }) {
+  const [open, setOpen] = useState(shell);
+  const [on, setOn] = useState(shell);
+  const [tab, setTab] = useState<Tab>(initial === "app" ? "app" : "browser");
+  const [ready, setReady] = useState(() => useShelf.persist.hasHydrated() && useMist.persist.hasHydrated());
 
   useEffect(() => {
-    const page = window as Window & { __mythicalOpenSettings?: (next?: string) => void };
+    if (ready) return;
+    let dead = false;
+    void Promise.all([useShelf.persist.rehydrate(), useMist.persist.rehydrate()]).finally(() => {
+      if (!dead) setReady(true);
+    });
+    return () => {
+      dead = true;
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    const page = window as Window & {
+      __mythicalOpenSettings?: (next?: string) => void;
+      __mythicalCloseSettings?: () => void;
+    };
+    const closeOverlay = () => {
+      setOn(false);
+      setOpen(false);
+    };
     page.__mythicalOpenSettings = (next?: string) => {
-      if (next === "phoenix" || next === "chimera" || next === "browser" || next === "app") setTab(next);
+      if (next === "phoenix" || next === "chimera") {
+        closeOverlay();
+        return;
+      }
+      if (next === "browser" || next === "app") setTab(next);
       setOpen(true);
     };
+    page.__mythicalCloseSettings = closeOverlay;
     const requested = new URLSearchParams(window.location.search).get("settings");
-    if (requested) page.__mythicalOpenSettings(requested);
+    if (requested === "browser" || requested === "app") page.__mythicalOpenSettings(requested);
     return () => {
       delete page.__mythicalOpenSettings;
+      delete page.__mythicalCloseSettings;
     };
   }, []);
 
@@ -53,6 +78,7 @@ export function SettingsHub() {
     }
     setOn(false);
     window.setTimeout(() => setOpen(false), 180);
+    if (close) void close();
   };
 
   useEffect(() => {
@@ -75,7 +101,7 @@ export function SettingsHub() {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={cn("h-10 rounded-lg px-3 text-left text-sm", tab === item.id ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "text-[#f6f1e8] hover:bg-[#26201b]")}
+            className={cn("h-10 rounded-lg px-3 text-left text-sm", tab === item.id ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "text-[#f6f1e8] hover:bg-[#26201b]")}
           >
             {item.label}
           </button>
@@ -85,10 +111,11 @@ export function SettingsHub() {
         </button>
       </aside>
       <div key={tab} className="min-w-0 flex-1 overflow-y-auto p-6" style={{ animation: "mythical-settings-in 200ms ease" }}>
-        {tab === "phoenix" ? <Settings quota={null} startOpen onLogout={shut} /> : null}
-        {tab === "chimera" ? <ChimeraSetting onLogout={shut} /> : null}
-        {tab === "browser" ? <BrowserSetting /> : null}
-        {tab === "app" ? <AppSetting /> : null}
+        {!ready ? <p className="text-sm text-[#b7ab9d]">正在讀取本機設定…</p> : null}
+        {ready && tab === "phoenix" ? <Settings quota={null} startOpen onLogout={shut} /> : null}
+        {ready && tab === "chimera" ? <ChimeraSetting onLogout={shut} /> : null}
+        {ready && tab === "browser" ? <BrowserSetting /> : null}
+        {ready && tab === "app" ? <AppSetting /> : null}
       </div>
     </div>,
     document.body,
@@ -116,8 +143,8 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
     <div className="mx-auto max-w-lg space-y-4 text-sm">
       <p className="text-xs text-[#b7ab9d]">外觀</p>
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => paint("light")} className={cn("h-11 rounded-lg", theme === "light" ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "bg-[#26201b] text-[#f6f1e8]")}>淺色</button>
-        <button type="button" onClick={() => paint("dark")} className={cn("h-11 rounded-lg", theme === "dark" ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "bg-[#26201b] text-[#f6f1e8]")}>深色</button>
+        <button type="button" onClick={() => paint("light")} className={cn("h-11 rounded-lg", theme === "light" ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>淺色</button>
+        <button type="button" onClick={() => paint("dark")} className={cn("h-11 rounded-lg", theme === "dark" ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>深色</button>
       </div>
       <Switch label="緊湊列表" on={compact} onToggle={() => setCompact(!compact)} />
       <Switch label="訊息預覽" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
@@ -125,7 +152,7 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
         <span>對話框</span>
         <span className="flex rounded-full bg-[#26201b] p-1">
           {(["sm", "md", "lg"] as const).map((size) => (
-            <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "bg-[#d4a15a] font-semibold text-[#110e0b]" : "text-[#b7ab9d]")}>
+            <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "text-[#b7ab9d]")}>
               {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
             </button>
           ))}
@@ -145,7 +172,7 @@ function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle:
   return (
     <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 border-b border-[#3c342c] py-3 text-left">
       <span>{label}</span>
-      <span className={cn("h-6 w-11 rounded-full p-0.5", on ? "bg-[#d4a15a]" : "bg-[#26201b]")}>
+      <span className={cn("h-6 w-11 rounded-full border p-0.5", on ? "border-[#d4a15a] bg-[#3a2e22]" : "border-transparent bg-[#26201b]")}>
         <span className={cn("block size-5 rounded-full bg-[#f6f1e8]", on && "translate-x-5")} />
       </span>
     </button>
@@ -191,8 +218,9 @@ function AppSetting() {
         <input value={homeUrl} onChange={(event) => setHomeUrl(event.target.value)} placeholder="https://" className="mt-1 h-11 w-full rounded-lg border border-[#3c342c] bg-[#110e0b] px-3 text-[#f6f1e8]" />
       </label>
       {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
+      <p className="text-xs text-[#8c7f72]">Windows 版 2.0</p>
       <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-11 items-center rounded-lg bg-[#d4a15a] px-4 font-semibold text-[#110e0b]" href={WINDOWS_PAGE} download="Mythical-Windows-2.0.zip">下載 Windows 版</a>
+        <a className="inline-flex h-11 items-center rounded-lg border border-[#d4a15a] bg-[#3a2e22] px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download="Mythical-Windows-2.0.zip">下載 Windows 版</a>
         <button
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"

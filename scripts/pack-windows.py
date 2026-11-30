@@ -77,7 +77,7 @@ def main():
         return
     base = args.base
     if base is None:
-        base = Path("/tmp") / ASSET
+        base = Path("/tmp") / BASE_ASSET
         if not base.is_file():
             subprocess.check_call(["gh", "release", "download", BASE_TAG, "--repo", REPO, "--pattern", BASE_ASSET, "--output", str(base)])
     files = shell_files()
@@ -89,7 +89,9 @@ def main():
         if view.returncode != 0:
             subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 2.0", "--notes", "Windows 版 2.0。"])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
-        print("uploaded", ASSET)
+        shell = ROOT / "public" / "windows-shell.zip"
+        subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
+        print("uploaded", ASSET, "and windows-shell.zip")
 
 
 if __name__ == "__main__":

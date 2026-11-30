@@ -19,6 +19,7 @@ app.commandLine.appendSwitch("enable-accelerated-video-encode");
 app.commandLine.appendSwitch("disable-gpu-driver-bug-workarounds");
 app.commandLine.appendSwitch("use-angle", "d3d11");
 app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization");
+app.commandLine.appendSwitch("disable-features", "ExtensionManifestV2Unsupported,ExtensionManifestV2Disabled");
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=4096");
 app.commandLine.appendSwitch("disable-http-cache");
 
@@ -100,18 +101,24 @@ function createWindow() {
     void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<pre style="color:#f6f1e8;background:#14120e;padding:24px;white-space:pre-wrap">${message.replace(/[<>&]/g, (ch) => ({ "<": "<", ">": ">", "&": "&" }[ch]))}</pre>`)}`);
     return win;
   }
-  const fromShell = (event) => event.sender.id === win.webContents.id;
+  const fromShell = (event) => event.sender.id === win.webContents.id || browser.isExtensions?.(event.sender);
   const fromPage = new Set(["settingsClose", "search", "searchGet"]);
-  const fromDock = (event, name) => browser.isDock?.(event.sender) && (name === "chrome" || name === "cancelDock");
+  const fromDock = (event, name) => browser.isDock?.(event.sender) && (name === "chrome" || name === "cancelDock" || name === "saveMagnet" || name === "dismissMagnet");
   for (const [name, handler] of Object.entries(browser.handlers)) {
     ipcMain.handle(`browser:${name}`, (event, ...args) => {
-      if (!fromShell(event) && !fromPage.has(name) && !fromDock(event, name)) return { ok: false };
+      if (!fromShell(event) && !fromPage.has(name) && !fromDock(event, name)) {
+        if (name === "activeTab" && browser.isExtensionPage?.(event.sender)) return handler(event, ...args);
+        return { ok: false };
+      }
       return handler(event, ...args);
     });
   }
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   ipcMain.on("browser:dock-report", (_event, cards) => browser.relayDock(cards));
-  void win.loadFile(path.join(__dirname, "browser.html")).then(() => browser.openStart());
+  void win.loadFile(path.join(__dirname, "browser.html")).then(async () => {
+    await Promise.race([browser.whenExtensions?.(), new Promise((resolve) => setTimeout(resolve, 4000))]);
+    browser.openStart();
+  });
   return win;
 }
 
@@ -144,7 +151,10 @@ ipcMain.handle("pianxia:update", async (event, body) => {
     appDir: __dirname,
     exe: app.getPath("exe"),
   });
-  if (result.ok) setTimeout(() => app.quit(), 500);
+  if (result.ok) {
+    app.relaunch();
+    app.exit(0);
+  }
   return result;
 });
 
@@ -261,6 +271,15 @@ ipcMain.handle("pianxia:pick-folder", async () => {
 });
 
 ipcMain.handle("pianxia:list-dir", (_event, body) => listDirectory(body?.directory, body?.relative));
+ipcMain.handle("pianxia:image", (_event, body) => {
+  const file = path.resolve(String(body?.path || ""));
+  if (!file || !fs.existsSync(file)) return { ok: false, message: "找不到圖片。" };
+  const stat = fs.statSync(file);
+  if (!stat.isFile() || stat.size <= 0 || stat.size > 25 * 1024 * 1024) return { ok: false, message: "圖片太大。" };
+  const ext = path.extname(file).slice(1).toLowerCase();
+  const type = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : ext === "avif" ? "image/avif" : "image/jpeg";
+  return { ok: true, url: `data:${type};base64,${fs.readFileSync(file).toString("base64")}` };
+});
 
 ipcMain.handle("pianxia:mkdir", (_event, body) => {
   try {

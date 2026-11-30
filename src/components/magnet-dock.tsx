@@ -45,8 +45,24 @@ function phaseLabel(phase: string) {
   return "處理中";
 }
 
+function magnetTitle(url: string) {
+  if (/^ed2k:/i.test(url)) {
+    const name = url.split("|")[2] || "";
+    try { return decodeURIComponent(name) || "eD2K"; } catch { return name || "eD2K"; }
+  }
+  try {
+    const name = new URL(url).searchParams.get("dn");
+    if (name) return name;
+  } catch { /* keep the short hash */ }
+  const hash = url.match(/btih:([a-z0-9]+)/i)?.[1] || "";
+  return hash ? `磁力 ${hash.slice(0, 8)}` : "磁力連結";
+}
+
 function hashOf(url: string) {
-  return url.match(/btih:([a-z0-9]+)/i)?.[1]?.toLowerCase() ?? "";
+  const magnet = url.match(/btih:([a-z0-9]+)/i)?.[1];
+  if (magnet) return magnet.toLowerCase();
+  const parts = url.split("|");
+  return /^ed2k:/i.test(url) && parts[4] ? parts[4].toLowerCase() : "";
 }
 
 function matches(card: Card, task: Task) {
@@ -96,6 +112,8 @@ export function MagnetDock() {
     for (const card of cards) {
       if (card.phase !== "PHASE_TYPE_COMPLETE" || card.leaving || armed.current.has(card.id)) continue;
       armed.current.add(card.id);
+      window.dispatchEvent(new Event("mythical-folder-refresh"));
+      window.setTimeout(() => window.dispatchEvent(new Event("mythical-folder-refresh")), 2000);
       const id = card.id;
       window.setTimeout(() => dismiss(id), 1200);
     }
@@ -252,16 +270,18 @@ export function MagnetDock() {
     const item = useMagnetQueue.getState().item;
     useMagnetQueue.getState().clear();
     if (!item || (item.kind !== "torrent" && !item.url)) return;
+    if (item.kind !== "torrent" && cardsRef.current.some((card) => card.url === item.url && !card.leaving)) return;
     const id = nonce;
+    const asking = item.kind === "share" || (item.kind === "magnet" && item.ask);
     const card: Card = {
       id,
       kind: item.kind,
       url: item.kind === "torrent" ? "" : item.url,
-      name: item.kind === "torrent" ? item.name : item.url,
+      name: item.kind === "torrent" ? item.name : item.kind === "magnet" ? magnetTitle(item.url) : item.url,
       size: 0,
-      phase: item.kind === "share" ? "ask" : "PHASE_TYPE_PENDING",
+      phase: asking ? "ask" : "PHASE_TYPE_PENDING",
       progress: 0,
-      message: item.kind === "share" ? "要保存到 PikPak 嗎？" : "正在保存…",
+      message: asking ? "要保存到 PikPak 嗎？" : "正在保存…",
       taskId: "",
       captchaUrl: "",
       known: [],
@@ -269,7 +289,7 @@ export function MagnetDock() {
       messageId: item.kind === "torrent" ? item.id : 0,
     };
     setCards((list) => [card, ...list].slice(0, 4));
-    if (item.kind === "magnet") void saveMagnet(id, item.url).catch(() => patch(id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }));
+    if (item.kind === "magnet" && !item.ask) void saveMagnet(id, item.url).catch(() => patch(id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }));
     if (item.kind === "torrent") void saveTorrent(id, item.key, item.id, item.name).catch(() => patch(id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }));
   }, [nonce]);
 
@@ -321,10 +341,15 @@ export function MagnetDock() {
   }, []);
 
   useEffect(() => {
-    const page = window as Window & { __mythicalCancel?: (id: number) => void };
+    const page = window as Window & { __mythicalCancel?: (id: number) => void; __mythicalAskMagnet?: (url: string) => void };
     page.__mythicalCancel = (id: number) => {
       const card = cardsRef.current.find((item) => item.id === id);
       if (card) cancelSave(card);
+    };
+    page.__mythicalAskMagnet = (url: string) => {
+      const clean = String(url || "").trim();
+      if (!/^magnet:\?/i.test(clean) && !/^ed2k:\/\//i.test(clean)) return;
+      useMagnetQueue.getState().pushAsk(clean);
     };
   });
 
@@ -353,7 +378,7 @@ export function MagnetDock() {
         <section key={card.id} className={`dock-card rounded-2xl border border-line bg-panel p-3 text-ivory shadow-lg ${card.leaving ? "is-out" : ""}`}>
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : card.kind === "torrent" ? "Torrent" : card.url.startsWith("magnet:") ? "磁力" : "影片"}</p>
+              <p className="text-xs text-muted">{card.kind === "share" ? "PikPak 分享" : card.kind === "torrent" ? "Torrent" : /^ed2k:/i.test(card.url) ? "eD2K" : card.url.startsWith("magnet:") ? "磁力" : "影片"}</p>
               <p className="truncate text-sm font-medium">{card.name}</p>
             </div>
             <button type="button" className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-mist" aria-label="關閉" onClick={() => dismiss(card.id)}>
@@ -367,8 +392,8 @@ export function MagnetDock() {
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
-                className="h-9 flex-1 rounded-lg bg-brass text-sm font-semibold text-ink"
-                onClick={() => void saveShare(card.id, card.url).catch(() => patch(card.id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }))}
+                className="h-9 flex-1 rounded-lg border border-brass bg-[#3a2e22] text-sm font-semibold text-brass"
+                onClick={() => void (card.kind === "share" ? saveShare(card.id, card.url) : saveMagnet(card.id, card.url)).catch(() => patch(card.id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }))}
               >
                 保存
               </button>
@@ -382,7 +407,7 @@ export function MagnetDock() {
             </div>
           )}
           {card.phase !== "ask" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && !card.leaving ? (
-            <button type="button" className="mt-2 text-xs text-brass underline underline-offset-2" onClick={() => cancelSave(card)}>
+            <button type="button" className="mt-2 h-9 w-full rounded-lg border border-brass bg-[#3a2e22] text-sm font-semibold text-brass" onClick={() => cancelSave(card)}>
               取消保存
             </button>
           ) : null}

@@ -116,7 +116,7 @@ export function Gate() {
                 前往 PikPak 完成驗證
               </a>
             ) : null}
-            <button type="submit" disabled={busy} className="h-11 w-full rounded-lg bg-brass font-semibold text-ink disabled:opacity-60">
+            <button type="submit" disabled={busy} className="h-11 w-full rounded-lg border border-brass bg-[#3a2e22] font-semibold text-brass disabled:opacity-60">
               {busy ? "正在登入" : "進入片庫"}
             </button>
             {captchaToken ? (

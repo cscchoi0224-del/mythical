@@ -22,17 +22,33 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserForward: () => ipcRenderer.invoke("browser:forward"),
   browserReload: () => ipcRenderer.invoke("browser:reload"),
   browserSave: () => ipcRenderer.invoke("browser:save"),
+  browserSaveMagnet: (url) => ipcRenderer.invoke("browser:saveMagnet", url),
+  browserDismissMagnet: (url) => ipcRenderer.invoke("browser:dismissMagnet", url),
   browserSettings: () => ipcRenderer.invoke("browser:settings"),
+  browserExtensions: () => ipcRenderer.invoke("browser:extensions"),
+  browserExtensionsOpen: () => ipcRenderer.invoke("browser:extensionsOpen"),
+  browserExtensionSet: (id, enabled) => ipcRenderer.invoke("browser:extensionSet", id, enabled),
+  browserExtensionAdd: () => ipcRenderer.invoke("browser:extensionAdd"),
+  browserExtensionPopup: (id) => ipcRenderer.invoke("browser:extensionPopup", id),
   closeSettings: () => ipcRenderer.invoke("browser:settingsClose"),
   search: () => ipcRenderer.invoke("browser:searchGet"),
   setSearch: (engine) => ipcRenderer.invoke("browser:search", engine),
-  browserAdblock: (enabled) => ipcRenderer.invoke("browser:adblock", enabled),
   reportDock: (cards) => ipcRenderer.send("browser:dock-report", cards),
   dockCancel: (id) => ipcRenderer.invoke("browser:cancelDock", id),
   onDock: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("browser:dock", listener);
     return () => ipcRenderer.removeListener("browser:dock", listener);
+  },
+  onMagnetAsk: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("browser:magnet-ask", listener);
+    return () => ipcRenderer.removeListener("browser:magnet-ask", listener);
+  },
+  onExtensions: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("browser:extensions", listener);
+    return () => ipcRenderer.removeListener("browser:extensions", listener);
   },
   onBrowserState: (callback) => {
     const listener = (_event, payload) => callback(payload);
@@ -43,6 +59,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   download: (body) => ipcRenderer.invoke("pianxia:download", body),
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),
   listDir: (body) => ipcRenderer.invoke("pianxia:list-dir", body),
+  image: (body) => ipcRenderer.invoke("pianxia:image", body),
   mkdir: (body) => ipcRenderer.invoke("pianxia:mkdir", body),
   thumbs: (body) => ipcRenderer.invoke("pianxia:thumbs", body),
   onThumb: (callback) => {

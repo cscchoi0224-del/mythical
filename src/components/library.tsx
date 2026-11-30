@@ -113,6 +113,51 @@ function arrange(list, needle, sort) {
 		return b.modifiedTime.localeCompare(a.modifiedTime);
 	});
 }
+function applyHand(list, order) {
+	if (!Array.isArray(order) || !order.length) return list;
+	const byId = new Map(list.map((file) => [file.id, file]));
+	const used = new Set();
+	const next = [];
+	for (const id of order) {
+		const file = byId.get(id);
+		if (!file || used.has(id)) continue;
+		used.add(id);
+		next.push(file);
+	}
+	for (const file of list) if (!used.has(file.id)) next.push(file);
+	return next;
+}
+const SLIDE_KEY = "mythical-slide";
+function readSlidePref() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(SLIDE_KEY) || "");
+		const pace = raw?.pace === "mid" || raw?.pace === "slow" ? raw.pace : "fast";
+		return { auto: raw?.auto !== false, pace };
+	} catch {
+		return { auto: true, pace: "fast" };
+	}
+}
+function writeSlidePref(auto, pace) {
+	localStorage.setItem(SLIDE_KEY, JSON.stringify({ auto: Boolean(auto), pace: pace === "mid" || pace === "slow" ? pace : "fast" }));
+}
+const HAND_KEY = "mythical-hand-order";
+function readHand() {
+	try {
+		const data = JSON.parse(localStorage.getItem(HAND_KEY) || "{}");
+		return data && typeof data === "object" ? data : {};
+	} catch {
+		return {};
+	}
+}
+function writeHand(next) {
+	const slim = {};
+	for (const key of Object.keys(next).slice(-40)) {
+		const ids = next[key];
+		if (Array.isArray(ids) && ids.length) slim[key] = ids.slice(0, 2000);
+	}
+	localStorage.setItem(HAND_KEY, JSON.stringify(slim));
+	return slim;
+}
 function mergeFiles(current, incoming) {
 	if (!current.length) return incoming;
 	const seen = new Set(current.map((file) => file.id));
@@ -160,7 +205,7 @@ function publishList(cache, key, incoming, done) {
 	return files;
 }
 function snapKey(snap) {
-	return `${snap.view}|${snap.crumbs.map((crumb) => crumb.id).join("/")}|${snap.pinCrumbs.map((crumb) => crumb.id).join("/")}`;
+	return `${snap.view}|${snap.crumbs.map((crumb) => crumb.id).join("/")}|${snap.pinCrumbs.map((crumb) => crumb.id).join("/")}|${(snap.localCrumbs || []).map((crumb) => crumb.id).join("/")}`;
 }
 function placeMenu(x, y) {
 	const width = 240;
@@ -253,6 +298,10 @@ function Library() {
 	const [captchaUrl, setCaptchaUrl] = useState("");
 	const [open, setOpen] = useState(null);
 	const [webPlay, setWebPlay] = useState(null);
+	const [slides, setSlides] = useState(null);
+	const [slideAt, setSlideAt] = useState(0);
+	const [slideAuto, setSlideAuto] = useState(() => readSlidePref().auto);
+	const [slidePace, setSlidePace] = useState(() => readSlidePref().pace);
 	const [photo, setPhoto] = useState(null);
 	const photoStage = useRef(null);
 	const photoWheel = useRef(0);
@@ -290,13 +339,17 @@ function Library() {
 	const [navOpen, setNavOpen] = useState(true);
 	const [desktop, setDesktop] = useState(false);
 	const [held, setHeld] = useState([]);
-	const [heldKey, setHeldKey] = useState("");
-	const [pane, setPane] = useState("in");
+	const [shownView, setShownView] = useState("folder");
+	const [shownPlace, setShownPlace] = useState("");
+	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
 	const [band, setBand] = useState(null);
+	const [carry, setCarry] = useState(null);
+	const [handOrder, setHandOrder] = useState(readHand);
 	const [moveOpen, setMoveOpen] = useState(false);
 	const [moveCrumbs, setMoveCrumbs] = useState([{ id: "", name: "雲端" }]);
 	const [moveFolders, setMoveFolders] = useState([]);
+	const [moveQuery, setMoveQuery] = useState("");
 	const [moveBusy, setMoveBusy] = useState(false);
 	const [moveError, setMoveError] = useState("");
 	const uploadRef = useRef(null);
@@ -310,6 +363,12 @@ function Library() {
 	const localRootRef = useRef(null);
 	const localDirRef = useRef(/* @__PURE__ */ new Map());
 	const requestId = useRef(0);
+	const filesRef = useRef([]);
+	const viewRef = useRef("folder");
+	const navKeyRef = useRef("");
+	const readyRef = useRef("");
+	const placeReady = useRef(false);
+	const pageShot = useRef({ query: "", sort: "new", tags: [] });
 	const thumbStop = useRef(null);
 	const historyRef = useRef([{
 		view: "folder",
@@ -320,6 +379,10 @@ function Library() {
 		pinCrumbs: [{
 			id: "",
 			name: "常用"
+		}],
+		localCrumbs: [{
+			id: "local-root",
+			name: "本地"
 		}]
 	}]);
 	const historyAt = useRef(0);
@@ -363,6 +426,11 @@ function Library() {
 	const sortKey = view === "local" ? `local:${localAt}` : view === "folder" || inPinsFolder ? `folder:${view === "folder" ? parentId : pinAt}` : view;
 	const sort = sorts[sortKey] ?? defaultSort ?? "new";
 	const navKey = view === "local" ? `local:${localAt}:${sort}` : view === "tags" ? `tags:${sort}` : `${view}:${view === "folder" ? parentId : inPinsFolder ? pinAt : view}:${sort}`;
+	const placeKey = view === "local" ? `local:${localCrumbs.map((crumb) => crumb.id).join("/")}` : view === "pins" ? `pins:${pinCrumbs.map((crumb) => crumb.id).join("/")}` : view === "folder" ? `folder:${crumbs.map((crumb) => crumb.id).join("/")}` : view === "tags" ? `tags:${trailTick}` : view;
+	filesRef.current = files;
+	viewRef.current = view;
+	navKeyRef.current = navKey;
+	readyRef.current = readyKey;
 	const cardSizeRef = useRef(cardSize);
 	cardSizeRef.current = cardSize;
 	const noteAuth = useCallback((result) => {
@@ -642,45 +710,68 @@ function Library() {
 		setStarBook(next);
 	}, [files, view]);
 	useEffect(() => {
+		writeSlidePref(slideAuto, slidePace);
+	}, [slideAuto, slidePace]);
+	useEffect(() => {
+		if (!slides || slides.length < 2 || !slideAuto) return;
+		const total = slides.length;
+		const wait = slidePace === "slow" ? 4000 : slidePace === "mid" ? 3000 : 2000;
+		const timer = window.setInterval(() => {
+			setSlideAt((value) => (value + 1) % total);
+		}, wait);
+		return () => window.clearInterval(timer);
+	}, [slides, slideAuto, slidePace]);
+	useEffect(() => {
 		setPicked(/* @__PURE__ */ new Set());
 		setNaming(null);
-		scrollerRef.current?.scrollTo({ top: 0 });
 		load();
+	}, [load]);
+	useEffect(() => {
+		const refresh = () => {
+			void load();
+		};
+		window.addEventListener("mythical-folder-refresh", refresh);
+		return () => window.removeEventListener("mythical-folder-refresh", refresh);
 	}, [load]);
 	useEffect(() => {
 		setDesktop(Boolean(desktopBridge()));
 	}, []);
 	useEffect(() => {
-		if (!desktop) return;
-		if (heldKey === navKey && pane === "in") {
-			setHeld(files);
+		let cancel = false;
+		const commit = () => {
+			if (cancel) return;
+			setHeld(filesRef.current);
+			setShownView(viewRef.current);
+			setShownPlace(placeKey);
+			scrollerRef.current?.scrollTo({ top: 0 });
+		};
+		if (!placeReady.current) {
+			placeReady.current = true;
+			if (shownPlace !== placeKey) commit();
 			return;
 		}
-		if (readyKey !== navKey) {
-			setPane("out");
-			return;
-		}
-		if (listCache.current.has(navKey)) {
-			setHeld(files);
-			setHeldKey(navKey);
-			setPane("in");
-			return;
-		}
-		setPane("out");
-		const timer = window.setTimeout(() => {
-			setHeld(files);
-			setHeldKey(navKey);
-			setPane("in");
-		}, 70);
-		return () => window.clearTimeout(timer);
-	}, [
-		desktop,
-		files,
-		heldKey,
-		navKey,
-		pane,
-		readyKey
-	]);
+		if (shownPlace === placeKey) return;
+		const started = Date.now();
+		let timer = 0;
+		const wait = () => {
+			if (cancel) return;
+			const elapsed = Date.now() - started;
+			const ready = readyRef.current === navKeyRef.current && readyRef.current !== "";
+			if (elapsed >= 200 && ready || elapsed >= 1500) {
+				commit();
+				return;
+			}
+			timer = window.setTimeout(wait, elapsed >= 200 ? 30 : 200 - elapsed);
+		};
+		timer = window.setTimeout(wait, 200);
+		return () => {
+			cancel = true;
+			window.clearTimeout(timer);
+		};
+	}, [placeKey]);
+	useEffect(() => {
+		if (shownPlace === placeKey) setHeld(files);
+	}, [files, shownPlace, placeKey]);
 	useEffect(() => {
 		if (!picked.size) return;
 		function onDown(event) {
@@ -744,7 +835,8 @@ function Library() {
 		const snap = {
 			view,
 			crumbs: crumbs.map((crumb) => ({ ...crumb })),
-			pinCrumbs: pinCrumbs.map((crumb) => ({ ...crumb }))
+			pinCrumbs: pinCrumbs.map((crumb) => ({ ...crumb })),
+			localCrumbs: localCrumbs.map((crumb) => ({ ...crumb }))
 		};
 		const key = snapKey(snap);
 		if (applyingNav.current) {
@@ -763,6 +855,7 @@ function Library() {
 	}, [
 		crumbs,
 		pinCrumbs,
+		localCrumbs,
 		view
 	]);
 	const stepHistory = useCallback((dir) => {
@@ -774,6 +867,7 @@ function Library() {
 		setView(snap.view);
 		setCrumbs(snap.crumbs.map((crumb) => ({ ...crumb })));
 		setPinCrumbs(snap.pinCrumbs.map((crumb) => ({ ...crumb })));
+		if (snap.localCrumbs) setLocalCrumbs(snap.localCrumbs.map((crumb) => ({ ...crumb })));
 	}, []);
 	useEffect(() => {
 		function typingTarget(target) {
@@ -848,15 +942,21 @@ function Library() {
 			prefetching.current.delete(key);
 		});
 	}, [noteAuth]);
-	const visible = useMemo(() => presentFiles(files, tagBook, view, pickedTags, query, sort), [
+	const visible = useMemo(() => applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort), handOrder[sortKey]), [
 		files,
+		handOrder,
 		pickedTags,
 		query,
 		sort,
+		sortKey,
 		tagBook,
 		view
 	]);
-	const gridFiles = desktop ? presentFiles(held, tagBook, view, pickedTags, query, sort) : visible;
+	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
+	const pageLeaving = placeReady.current && shownPlace !== placeKey;
+	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
+	const frameView = pageLeaving ? shownView : view;
+	const gridFiles = pageLeaving ? presentFiles(held, tagBook, shownView, pageShot.current.tags, pageShot.current.query, pageShot.current.sort) : visible;
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
@@ -1190,6 +1290,138 @@ function Library() {
 		window.addEventListener("pointercancel", onUp);
 		window.addEventListener("dragstart", onDrag);
 	}
+	function rememberOrder(key, ids) {
+		setHandOrder((current) => writeHand({ ...current, [key]: ids }));
+	}
+	function beginCarry(event, file) {
+		if (event.button !== 0 || downloadsOpen || magnetsOpen || naming === file.id) return;
+		if (event.pointerType && event.pointerType !== "mouse") return;
+		const startX = event.clientX;
+		const startY = event.clientY;
+		const startAt = Date.now();
+		const ids = picked.has(file.id) ? [...picked] : [file.id];
+		let armed = false;
+		let latest = null;
+		const timer = window.setTimeout(() => {
+			armed = true;
+			skipOpen.current = true;
+		}, 280);
+		function hitAt(x, y) {
+			const crumbNodes = document.querySelectorAll("[data-crumb]");
+			for (const node of crumbNodes) {
+				const rect = node.getBoundingClientRect();
+				if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+				return {
+					overId: node.getAttribute("data-crumb-id") || "",
+					overMode: "crumb",
+					overIndex: Number(node.getAttribute("data-crumb-index")),
+					overName: node.getAttribute("data-crumb-name") || ""
+				};
+			}
+			const cards = document.querySelectorAll("[data-file-card]");
+			for (const card of cards) {
+				const rect = card.getBoundingClientRect();
+				if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+				const id = card.getAttribute("data-file-id") || "";
+				if (!id || ids.includes(id)) return { overId: "", overMode: "", overIndex: -1, overName: "" };
+				const bar = card.querySelector("[data-namebar]");
+				const barRect = bar instanceof Element ? bar.getBoundingClientRect() : null;
+				const onName = Boolean(barRect && x >= barRect.left && x <= barRect.right && y >= barRect.top - 6 && y <= barRect.bottom + 4);
+				if (onName) return { overId: id, overMode: "place", overIndex: -1, overName: "" };
+				if (card.getAttribute("data-file-kind") === "drive#folder") return { overId: id, overMode: "into", overIndex: -1, overName: "" };
+				return { overId: id, overMode: "place", overIndex: -1, overName: "" };
+			}
+			return { overId: "", overMode: "", overIndex: -1, overName: "" };
+		}
+		function onMove(ev) {
+			const dx = ev.clientX - startX;
+			const dy = ev.clientY - startY;
+			if (!armed) {
+				if (dx * dx + dy * dy < 36 || Date.now() - startAt < 140) return;
+				armed = true;
+				skipOpen.current = true;
+				window.clearTimeout(timer);
+			}
+			ev.preventDefault();
+			marqueeMoved.current = true;
+			window.getSelection()?.removeAllRanges();
+			latest = { ids, x: ev.clientX, y: ev.clientY, ...hitAt(ev.clientX, ev.clientY) };
+			setCarry(latest);
+		}
+		function onUp() {
+			window.clearTimeout(timer);
+			cleanup();
+			const done = latest;
+			setCarry(null);
+			if (done && (done.overMode === "crumb" || done.overId)) void finishCarry(done);
+		}
+		function cleanup() {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+			window.removeEventListener("pointercancel", onUp);
+		}
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+		window.addEventListener("pointercancel", onUp);
+	}
+	async function finishCarry(current) {
+		const dragging = current.ids.filter((id) => gridFiles.some((file) => file.id === id));
+		if (!dragging.length) return;
+		if (current.overMode === "crumb") {
+			if (view !== "folder") {
+				setNote("這裡不能移入資料夾。");
+				return;
+			}
+			const parentId = current.overId || "";
+			const here = crumbs[crumbs.length - 1]?.id ?? "";
+			if (parentId === here) {
+				setNote("已經在這個資料夾。");
+				return;
+			}
+			const ids = dragging.filter((id) => {
+				const file = gridFiles.find((item) => item.id === id);
+				return file && !file.local && id !== parentId;
+			}).slice(0, 100);
+			if (!ids.length) {
+				setNote("這裡不能移入資料夾。");
+				return;
+			}
+			await mutate((creds) => pikpakMove({ data: {
+				creds,
+				fileIds: ids,
+				parentId
+			} }), parentId ? `已移到「${current.overName || "資料夾"}」。` : "已移到雲端。");
+			return;
+		}
+		if (!current.overId) return;
+		if (current.overMode === "into") {
+			const ids = dragging.filter((id) => {
+				const file = gridFiles.find((item) => item.id === id);
+				return file && !file.local && id !== current.overId;
+			}).slice(0, 100);
+			if (!ids.length || view === "local") {
+				setNote("這裡不能移入資料夾。");
+				return;
+			}
+			await mutate((creds) => pikpakMove({ data: {
+				creds,
+				fileIds: ids,
+				parentId: current.overId
+			} }), "已移入資料夾。");
+			return;
+		}
+		const moving = new Set(dragging);
+		const order = gridFiles.map((file) => file.id);
+		const from = dragging.map((id) => order.indexOf(id)).filter((index) => index >= 0);
+		const targetIndex = order.indexOf(current.overId);
+		if (!from.length || targetIndex < 0) return;
+		const rest = order.filter((id) => !moving.has(id));
+		let at = rest.indexOf(current.overId);
+		if (at < 0) return;
+		if (Math.min(...from) < targetIndex) at += 1;
+		rest.splice(at, 0, ...dragging);
+		rememberOrder(sortKey, rest);
+	}
 	function openMove() {
 		const ids = (selected.length ? selected : menuTarget ? [menuTarget] : []).filter((file) => !file.local).map((file) => file.id);
 		if (!ids.length || view === "local") {
@@ -1199,6 +1431,7 @@ function Library() {
 		moveIds.current = ids.slice(0, 100);
 		setMoveCrumbs([{ id: "", name: "雲端" }]);
 		setMoveFolders([]);
+		setMoveQuery("");
 		setMoveError("");
 		setMoveOpen(true);
 		setFileMenu(null);
@@ -1781,10 +2014,81 @@ function Library() {
 		if (isImage(file)) setPhoto(file);
 		else setOpen(file);
 	}
+	function closeSlides() {
+		setSlides((current) => {
+			if (current) for (const item of current) if (item.blob) URL.revokeObjectURL(item.src);
+			return null;
+		});
+	}
+	async function playSlides(queue) {
+		const cloud = queue.filter((file) => !file.localFile && !file.localPath);
+		const links = new Map();
+		if (cloud.length) {
+			const creds = useShelf.getState().creds;
+			if (!creds) {
+				setNote("請先登入。");
+				return;
+			}
+			setBusy(true);
+			setNote("正在取得圖片…");
+			try {
+				for (let start = 0; start < cloud.length; start += 40) {
+					const result = await pikpakOriginals({ data: {
+						creds: useShelf.getState().creds ?? creds,
+						fileIds: cloud.slice(start, start + 40).map((file) => file.id)
+					} });
+					noteAuth(result);
+					if (!result.ok) break;
+					for (const link of result.links ?? []) if (link?.id && link.url) links.set(link.id, link.url);
+				}
+			} finally {
+				setBusy(false);
+			}
+		}
+		const items = [];
+		for (const file of queue) {
+			if (file.localFile) {
+				items.push({ src: URL.createObjectURL(file.localFile), title: file.name, blob: true });
+				continue;
+			}
+			if (file.localPath) {
+				const reader = desktopBridge()?.image;
+				if (!reader) continue;
+				const result = await reader({ path: file.localPath });
+				if (result?.url) items.push({ src: result.url, title: file.name, blob: false });
+				continue;
+			}
+			const thumb = file.thumbnailLink
+				? file.local
+					? file.thumbnailLink
+					: withAppPrefix(`/api/thumb?u=${encodeURIComponent(file.thumbnailLink)}`)
+				: "";
+			const url = links.get(file.id);
+			let src = thumb;
+			if (!src && url) {
+				const ext = String(file.extension || file.name || "").toLowerCase().match(/([a-z0-9]{2,8})$/)?.[1] || "jpg";
+				src = withAppPrefix(`/api/photo?u=${encodeURIComponent(url)}&e=${encodeURIComponent(ext)}`);
+			}
+			if (!src) continue;
+			items.push({ src, title: file.name, blob: false });
+		}
+		if (!items.length) {
+			setNote(queue.some((file) => file.localPath) ? "這個 Windows 版還不能放本地圖片。請先完全退出後換上新版。" : "沒有可播放的圖片。");
+			return;
+		}
+		setSlideAt(0);
+		setSlides(items);
+		setNote("");
+	}
 	async function playList(mode) {
 		const videos = gridFiles.filter(isVideo);
+		const images = gridFiles.filter((file) => file.kind === "drive#file" && !isVideo(file) && (isImage(file) || file.thumbnailLink || file.localFile));
 		if (!videos.length) {
-			setNote("子資料夾裡沒有影片。");
+			if (!images.length) {
+				setNote("沒有可播放的影片或圖片。");
+				return;
+			}
+			await playSlides(mode === "shuffle" ? images.slice().sort(() => Math.random() - .5) : images.slice());
 			return;
 		}
 		const queue = mode === "shuffle" ? videos.slice().sort(() => Math.random() - .5) : videos;
@@ -1889,6 +2193,14 @@ function Library() {
 	};
 	actionRef.current = {
 		back: () => {
+			if (slides) {
+				closeSlides();
+				return;
+			}
+			if (webPlay) {
+				setWebPlay((play) => play && play.index > 0 ? { ...play, index: play.index - 1 } : play);
+				return;
+			}
 			if (tagWipe) {
 				setTagWipe("");
 				return;
@@ -1924,7 +2236,13 @@ function Library() {
 			}
 			stepHistory(-1);
 		},
-		forward: () => stepHistory(1),
+		forward: () => {
+			if (webPlay) {
+				setWebPlay((play) => play && play.index + 1 < play.items.length ? { ...play, index: play.index + 1 } : play);
+				return;
+			}
+			stepHistory(1);
+		},
 		copy: copySelection,
 		cut: cutSelection,
 		paste: () => {
@@ -1932,6 +2250,10 @@ function Library() {
 		},
 		selectAll,
 		dismiss: () => {
+			if (slides) {
+				closeSlides();
+				return;
+			}
 			if (tagWipe) {
 				setTagWipe("");
 				return;
@@ -2011,7 +2333,7 @@ function Library() {
 								children: [/* @__PURE__ */ jsx("button", {
 									type: "button",
 									onClick: () => void enterLocal(),
-									className: `h-10 rounded-lg border px-3 text-sm ${view === "local" ? "border-brass-deep bg-brass-deep text-ivory" : "border-line text-ivory"}`,
+									className: `h-10 rounded-lg border px-3 text-sm ${view === "local" ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-ivory"}`,
 									children: "本地"
 								}), /* @__PURE__ */ jsx("button", {
 									type: "button",
@@ -2020,7 +2342,7 @@ function Library() {
 										setMenuOpen(false);
 										setQuery("");
 									},
-									className: `h-10 rounded-lg border px-3 text-sm ${view === "tags" ? "border-brass-deep bg-brass-deep text-ivory" : "border-line text-ivory"}`,
+									className: `h-10 rounded-lg border px-3 text-sm ${view === "tags" ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-ivory"}`,
 									children: "標籤"
 								}), [
 										["folder", "雲端"],
@@ -2034,7 +2356,7 @@ function Library() {
 											setMenuOpen(false);
 											setQuery("");
 										},
-										className: `h-10 rounded-lg border px-3 text-sm ${view === id ? "border-brass-deep bg-brass-deep text-ivory" : "border-line text-ivory"}`,
+										className: `h-10 rounded-lg border px-3 text-sm ${view === id ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-ivory"}`,
 										children: label
 									}, id)),
 									/* @__PURE__ */ jsx("button", {
@@ -2081,11 +2403,16 @@ function Library() {
 									className: "flex min-w-0 basis-full items-center gap-1 text-sm sm:basis-auto sm:flex-1",
 									children: trail.map((crumb, index) => /* @__PURE__ */ jsxs("button", {
 										type: "button",
-										className: "max-w-40 truncate text-mist",
+										className: `max-w-40 truncate rounded-md px-1 ${carry?.overMode === "crumb" && carry.overIndex === index ? "bg-brass/40 text-ivory" : "text-mist"}`,
+										"data-crumb": view === "folder" ? "" : void 0,
+										"data-crumb-id": crumb.id,
+										"data-crumb-index": index,
+										"data-crumb-name": crumb.name,
 										onClick: () => {
 											if (view === "tags") {
 												if (index === 0) setPickedTags([]);
 												else setPickedTags((current) => current.filter((id) => id !== crumb.id));
+												setTrailTick((tick) => tick + 1);
 												return;
 											}
 											if (view === "local") setLocalCrumbs(localCrumbs.slice(0, index + 1));
@@ -2126,7 +2453,15 @@ function Library() {
 								}),
 								/* @__PURE__ */ jsxs("select", {
 									value: sort,
-									onChange: (event) => setFolderSort(sortKey, event.target.value),
+									onChange: (event) => {
+										setFolderSort(sortKey, event.target.value);
+										setHandOrder((current) => {
+											if (!current[sortKey]) return current;
+											const next = { ...current };
+											delete next[sortKey];
+											return writeHand(next);
+										});
+									},
 									"aria-label": "排序",
 									className: "h-10 min-w-0 rounded-lg border border-line bg-panel px-2 text-sm max-lg:flex-1",
 									children: [
@@ -2266,7 +2601,7 @@ function Library() {
 							}), /* @__PURE__ */ jsx("button", {
 								type: "submit",
 								disabled: busy,
-								className: "h-10 rounded-lg bg-brass px-3 text-sm font-semibold text-ink disabled:opacity-60",
+								className: "h-10 rounded-lg border border-brass bg-[#3a2e22] px-3 text-sm font-semibold text-brass disabled:opacity-60",
 								children: "建立"
 							}), /* @__PURE__ */ jsx("button", {
 								type: "button",
@@ -2380,8 +2715,8 @@ function Library() {
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) : /* @__PURE__ */ jsxs("div", {
-					className: "flex w-full flex-col gap-4 px-3 py-4 sm:px-4",
-					children: [view === "tags" ? /* @__PURE__ */ jsxs("div", {
+					className: `shelf-pane flex w-full flex-col gap-4 px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
+					children: [frameView === "tags" ? /* @__PURE__ */ jsxs("div", {
 						"data-tag-browser": "",
 						className: "space-y-3",
 						children: [/* @__PURE__ */ jsxs("div", {
@@ -2466,31 +2801,35 @@ function Library() {
 											event.stopPropagation();
 											openTagDetail("tag", tag);
 										},
-										className: `h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "border-brass-deep bg-brass-deep text-ivory" : "border-line"}`,
+										className: `h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
 										children: tag.name
 									}, tag.id))
 								}) : null]
 							}, type.id);
 						})]
-					}) : null, (desktop && pane === "in" && heldKey === navKey || !desktop) && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
+					}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: view === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : view === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : view === "star" ? "還沒有收藏。" : view === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
-					}) : null, view === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
+						children: frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+					}) : null, frameView === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
 						onClick: () => void enterLocal(),
 						children: "選擇本地資料夾"
 					}) : null, /* @__PURE__ */ jsx("div", {
-						className: `shelf-grid ${desktop ? `shelf-pane ${pane === "out" ? "is-out" : "is-in"}` : ""}`,
+						className: "shelf-grid",
 						"data-size": cardSize,
 						style: { "--cols": String(rowCount(cardSize)) },
 						children: gridFiles.map((file) => {
 							const hot = picked.has(file.id);
+							const heldCard = carry?.ids.includes(file.id);
+							const intoHere = carry?.overMode === "into" && carry.overId === file.id;
+							const placeHere = carry?.overMode === "place" && carry.overId === file.id;
 							const thumb = file.thumbnailLink ? file.local ? file.thumbnailLink : withAppPrefix(`/api/thumb?u=${encodeURIComponent(file.thumbnailLink)}`) : "";
 							return /* @__PURE__ */ jsxs("article", {
-								className: `group relative overflow-hidden rounded-card border border-line bg-panel ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${hot ? "is-hot ring-2 ring-brass" : ""}`,
+								className: `group relative overflow-hidden rounded-card border border-line bg-panel ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${hot ? "is-hot ring-2 ring-brass" : ""} ${intoHere ? "ring-2 ring-brass" : ""} ${heldCard ? "opacity-40" : ""}`,
 								"data-file-card": "",
 								"data-file-id": file.id,
+								"data-file-kind": file.kind,
 								"data-selection-keep": hot ? "" : void 0,
 								onContextMenu: (event) => {
 									if (keepTextMenu(event)) return;
@@ -2502,9 +2841,11 @@ function Library() {
 									/* @__PURE__ */ jsxs("button", {
 										type: "button",
 										className: "block w-full text-left",
+										"data-drop": file.kind === "drive#folder" ? "into" : "place",
+										onDragStart: (event) => event.preventDefault(),
 										onPointerDown: (event) => {
 											if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
-											beginMarquee(event, event.shiftKey);
+											beginCarry(event, file);
 											if (picked.size && !hot) {
 												skipOpen.current = true;
 												return;
@@ -2523,8 +2864,13 @@ function Library() {
 												toggle(file.id);
 												return;
 											}
-											if (skipOpen.current || picked.size && !hot) {
+											if (skipOpen.current) {
+												const clear = picked.size && !hot;
 												skipOpen.current = false;
+												if (clear) setPicked(/* @__PURE__ */ new Set());
+												return;
+											}
+											if (picked.size && !hot) {
 												setPicked(/* @__PURE__ */ new Set());
 												return;
 											}
@@ -2583,12 +2929,22 @@ function Library() {
 										})]
 									}),
 									/* @__PURE__ */ jsxs("div", {
-										className: "space-y-1 p-3",
-										onPointerDown: (event) => event.stopPropagation(),
+										className: `space-y-1 p-3 ${placeHere ? "is-drop-place" : ""}`,
+										"data-drop": "place",
+										"data-namebar": "",
+										onPointerDown: (event) => {
+											event.stopPropagation();
+											if (naming === file.id) return;
+											beginCarry(event, file);
+										},
 										onContextMenu: (event) => {
 											if (keepTextMenu(event)) event.stopPropagation();
 										},
 										onClick: (event) => {
+											if (marqueeMoved.current) {
+												marqueeMoved.current = false;
+												return;
+											}
 											if (textSelected() || isTextField(event.target)) return;
 											if (event.ctrlKey || event.metaKey) {
 												event.preventDefault();
@@ -2913,6 +3269,15 @@ function Library() {
 					]
 				})
 			}) : null,
+			slides ? /* @__PURE__ */ jsx(SlideShow, {
+				items: slides,
+				index: slideAt,
+				auto: slideAuto,
+				onAuto: setSlideAuto,
+				pace: slidePace,
+				onPace: setSlidePace,
+				onClose: closeSlides
+			}) : null,
 			webPlay ? /* @__PURE__ */ jsx(WebPlayer, {
 				items: webPlay.items,
 				index: webPlay.index,
@@ -2930,6 +3295,11 @@ function Library() {
 					width: band.width,
 					height: band.height
 				}
+			}) : null,
+			carry ? /* @__PURE__ */ jsx("div", {
+				className: "pointer-events-none fixed z-50 rounded-lg border border-brass bg-panel px-3 py-2 text-sm text-ivory shadow-lg",
+				style: { left: carry.x + 14, top: carry.y + 14 },
+				children: carry.overMode === "crumb" ? `移到 ${carry.overName || "資料夾"} · ${carry.ids.length}` : carry.overMode === "into" ? `移入資料夾 · ${carry.ids.length}` : carry.overMode === "place" ? `移到這個位置 · ${carry.ids.length}` : `移動 ${carry.ids.length} 個`
 			}) : null,
 			moveOpen ? /* @__PURE__ */ jsx("div", {
 				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
@@ -2956,7 +3326,10 @@ function Library() {
 									/* @__PURE__ */ jsx("button", {
 										type: "button",
 										className: "rounded px-1 text-left hover:text-brass",
-										onClick: () => setMoveCrumbs((current) => current.slice(0, index + 1)),
+										onClick: () => {
+											setMoveQuery("");
+											setMoveCrumbs((current) => current.slice(0, index + 1));
+										},
 										children: crumb.name
 									})
 								]
@@ -2971,34 +3344,47 @@ function Library() {
 							children: moveBusy && !moveFolders.length ? /* @__PURE__ */ jsx("p", {
 								className: "px-3 py-8 text-center text-sm text-mist",
 								children: "讀取中…"
-							}) : moveFolders.length ? moveFolders.map((folder) => /* @__PURE__ */ jsxs("button", {
+							}) : moveShown.length ? moveShown.map((folder) => /* @__PURE__ */ jsxs("button", {
 								type: "button",
 								className: "flex h-11 w-full items-center gap-2 px-3 text-left text-sm hover:bg-panel-2",
-								onClick: () => setMoveCrumbs((current) => [...current, {
-									id: folder.id,
-									name: folder.name
-								}]),
+								onClick: () => {
+									setMoveQuery("");
+									setMoveCrumbs((current) => [...current, {
+										id: folder.id,
+										name: folder.name
+									}]);
+								},
 								children: [
 									/* @__PURE__ */ jsx(Folder, { className: "size-4 shrink-0 text-brass" }),
 									/* @__PURE__ */ jsx("span", { className: "truncate", children: folder.name })
 								]
 							}, folder.id)) : /* @__PURE__ */ jsx("p", {
 								className: "px-3 py-8 text-center text-sm text-mist",
-								children: "沒有子資料夾。可以移到這裡。"
+								children: moveQuery.trim() ? "沒有符合的資料夾。" : "沒有子資料夾。可以移到這裡。"
 							})
 						}),
 						/* @__PURE__ */ jsxs("div", {
-							className: "mt-4 flex justify-end gap-2",
+							className: "mt-4 flex items-center gap-2",
 							children: [
+								/* @__PURE__ */ jsxs("label", {
+									className: "relative min-w-0 flex-1",
+									children: [/* @__PURE__ */ jsx(Search, { className: "pointer-events-none absolute top-3.5 left-3 size-4 text-mist" }), /* @__PURE__ */ jsx("input", {
+										value: moveQuery,
+										onChange: (event) => setMoveQuery(event.target.value),
+										placeholder: "搜尋",
+										"aria-label": "搜尋資料夾",
+										className: "h-11 w-full rounded-lg border border-line bg-ink pr-3 pl-9 text-sm outline-none"
+									})]
+								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "h-11 rounded-lg border border-line px-4 text-sm",
+									className: "h-11 shrink-0 rounded-lg border border-line px-4 text-sm",
 									onClick: () => setMoveOpen(false),
 									children: "取消"
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "h-11 rounded-lg bg-brass px-4 text-sm font-semibold text-ink disabled:opacity-40",
+									className: "h-11 shrink-0 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass disabled:opacity-40",
 									disabled: moveBusy || ((view === "folder" || inPinsFolder) && (moveCrumbs[moveCrumbs.length - 1]?.id ?? "") === here),
 									onClick: () => void confirmMove(),
 									children: "移到這裡"
@@ -3106,7 +3492,7 @@ function Library() {
 									children: tagDetail.kind === "type" ? "刪除類型" : "刪除標籤"
 								}), /* @__PURE__ */ jsx("button", {
 									type: "submit",
-									className: "h-11 rounded-lg bg-brass px-4 text-sm font-semibold text-ink",
+									className: "h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass",
 									children: "儲存名稱"
 								})]
 							})
@@ -3190,7 +3576,7 @@ function Library() {
 										return /* @__PURE__ */ jsx("button", {
 											type: "button",
 											onClick: () => flipTag(tag.id),
-											className: `h-9 rounded-lg border px-3 text-sm ${on ? "border-brass-deep bg-brass-deep text-ivory" : "border-line"}`,
+											className: `h-9 rounded-lg border px-3 text-sm ${on ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
 											children: tag.name
 										}, tag.id);
 									})
@@ -3204,7 +3590,7 @@ function Library() {
 							className: "mt-2 flex justify-end",
 							children: /* @__PURE__ */ jsx("button", {
 								type: "button",
-								className: "h-11 rounded-lg bg-brass px-4 text-sm font-semibold text-ink",
+								className: "h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass",
 								onClick: () => setTagPanel(null),
 								children: "完成"
 							})
@@ -3330,7 +3716,7 @@ function Library() {
 									type: "button",
 									disabled: shareBusy,
 									onClick: () => void openShare(),
-									className: "h-11 rounded-lg bg-brass px-4 font-semibold text-ink",
+									className: "h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
 									children: shareBusy ? "打開中" : "打開"
 								}),
 								shareSession ? /* @__PURE__ */ jsxs("div", {
@@ -3364,7 +3750,7 @@ function Library() {
 									href: "https://grok.com",
 									target: "_blank",
 									rel: "noreferrer",
-									className: "inline-flex h-11 items-center rounded-lg bg-brass px-4 font-semibold text-ink",
+									className: "inline-flex h-11 items-center rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
 									children: "打開 Grok"
 								}),
 								/* @__PURE__ */ jsx("p", { children: "把 Phoenix 接到 Grok。Grok 可以列出、搜尋這個網盤，改名、移動、複製、建資料夾或丟進垃圾桶前會先問你。" }),
@@ -3429,7 +3815,7 @@ function Library() {
 									type: "button",
 									disabled: busy,
 									onClick: () => void makeMcp(),
-									className: "inline-flex h-11 items-center gap-2 rounded-lg bg-brass px-4 font-semibold text-ink",
+									className: "inline-flex h-11 items-center gap-2 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
 									children: [/* @__PURE__ */ jsx(KeyRound, { className: "size-4" }), busy ? "正在產生" : "產生通行碼"]
 								})
 							]
@@ -3438,6 +3824,91 @@ function Library() {
 				})]
 			}) : null
 		]
+	});
+}
+function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose }) {
+	const at = items.length ? ((index % items.length) + items.length) % items.length : 0;
+	const shown = items[at];
+	const [sizes, setSizes] = useState({});
+	const [frame, setFrame] = useState({ w: 0, h: 0 });
+	useEffect(() => {
+		const measure = () => setFrame({ w: window.innerWidth, h: window.innerHeight });
+		measure();
+		window.addEventListener("resize", measure);
+		return () => window.removeEventListener("resize", measure);
+	}, []);
+	useEffect(() => {
+		const onKey = (event) => {
+			if (event.key === "Escape") onClose();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [onClose]);
+	if (!shown) return null;
+	return /* @__PURE__ */ jsxs("div", {
+		className: "fixed inset-0 z-40 grid place-items-center bg-ink/40",
+		role: "dialog",
+		"aria-modal": "true",
+		"aria-label": "投影片",
+		onClick: onClose,
+		children: [/* @__PURE__ */ jsxs("div", {
+			className: "absolute top-3 right-3 z-10 flex items-center gap-2",
+			onClick: (event) => event.stopPropagation(),
+			children: [/* @__PURE__ */ jsx("span", {
+				className: "text-sm text-ivory",
+				children: "自動下一張"
+			}), /* @__PURE__ */ jsx("button", {
+				type: "button",
+				role: "switch",
+				"aria-checked": auto,
+				"aria-label": "自動下一張",
+				onClick: () => onAuto(!auto),
+				className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${auto ? "border-brass bg-[#3a2e22]" : "border-line bg-[#26201b]"}`,
+				children: /* @__PURE__ */ jsx("span", {
+					className: `block size-5 rounded-full bg-[#f6f1e8] transition-transform duration-200 ${auto ? "translate-x-5" : "translate-x-0"}`
+				})
+			}), /* @__PURE__ */ jsx("span", {
+				className: "flex rounded-full bg-[#26201b] p-0.5",
+				children: [["fast", "快"], ["mid", "中"], ["slow", "慢"]].map(([id, name]) => /* @__PURE__ */ jsx("button", {
+					type: "button",
+					onClick: () => onPace(id),
+					className: `h-7 rounded-full px-2.5 text-xs ${pace === id ? "border border-brass bg-[#3a2e22] font-semibold text-brass" : "text-mist"}`,
+					children: name
+				}, id))
+			}), /* @__PURE__ */ jsx("button", {
+				type: "button",
+				className: "grid size-11 place-items-center text-ivory",
+				"aria-label": "關閉",
+				onClick: onClose,
+				children: /* @__PURE__ */ jsx(X, { className: "size-5" })
+			})]
+		}), items.map((item, itemIndex) => {
+			const size = sizes[itemIndex];
+			const box = size && frame.w && frame.h ? (() => {
+				const scale = Math.min(frame.w / size.w, frame.h / size.h);
+				return { width: Math.max(1, Math.floor(size.w * scale)), height: Math.max(1, Math.floor(size.h * scale)) };
+			})() : { width: "100vw", height: "auto", maxHeight: "100dvh" };
+			return /* @__PURE__ */ jsx("img", {
+				alt: itemIndex === at ? item.title || "" : "",
+				src: item.src,
+				className: "col-start-1 row-start-1 object-contain",
+				style: {
+					...box,
+					opacity: itemIndex === at ? 1 : 0,
+					transition: "opacity 500ms ease",
+					pointerEvents: itemIndex === at ? "auto" : "none"
+				},
+				onLoad: (event) => {
+					const img = event.currentTarget;
+					if (!img.naturalWidth || sizes[itemIndex]) return;
+					setSizes((current) => current[itemIndex] ? current : { ...current, [itemIndex]: { w: img.naturalWidth, h: img.naturalHeight } });
+				},
+				onClick: (event) => event.stopPropagation()
+			}, `${itemIndex}-${item.src}`);
+		}), /* @__PURE__ */ jsx("p", {
+			className: "pointer-events-none absolute right-0 bottom-3 left-0 z-10 text-center text-sm text-ivory/80",
+			children: `${shown.title || "圖片"} · ${at + 1} / ${items.length}`
+		})]
 	});
 }
 function WebPlayer({ items, index, onIndex, onClose }) {
@@ -3468,6 +3939,16 @@ function WebPlayer({ items, index, onIndex, onClose }) {
 			autoPlay: true,
 			playsInline: true,
 			className: "min-h-0 w-full flex-1 bg-black",
+			onWheel: (event) => {
+				const video = event.currentTarget;
+				if (!video.duration || !Number.isFinite(video.duration)) return;
+				event.preventDefault();
+				const delta = event.deltaY || event.deltaX;
+				if (!delta) return;
+				const scale = Math.min(8, Math.max(0.2, Math.abs(delta) / 100));
+				const step = Math.sign(delta) * 5 * scale;
+				video.currentTime = Math.min(video.duration, Math.max(0, (video.currentTime || 0) + step));
+			},
 			onEnded: () => {
 				if (index + 1 < items.length) onIndex(index + 1);
 			}
@@ -3769,7 +4250,7 @@ function SaveFolderSetting() {
 					}),
 					/* @__PURE__ */ jsx("button", {
 						type: "button",
-						className: "mt-2 h-9 w-full rounded-lg bg-brass font-semibold text-ink",
+						className: "mt-2 h-9 w-full rounded-lg border border-brass bg-[#3a2e22] font-semibold text-brass",
 						onClick: () => {
 							setSaveFolder(at.id ? { id: at.id, name: at.name } : null);
 							setOpen(false);
@@ -3965,13 +4446,18 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 	});
 }
 function Toggle({ label, on, set }) {
-	return /* @__PURE__ */ jsxs("label", {
+	return /* @__PURE__ */ jsxs("div", {
 		className: "flex items-center justify-between gap-3 text-ivory",
-		children: [label, /* @__PURE__ */ jsx("input", {
-			type: "checkbox",
-			checked: on,
-			onChange: (event) => set(event.target.checked),
-			className: "size-4 accent-brass"
+		children: [/* @__PURE__ */ jsx("span", { children: label }), /* @__PURE__ */ jsx("button", {
+			type: "button",
+			role: "switch",
+			"aria-checked": Boolean(on),
+			"aria-label": label,
+			onClick: () => set(!on),
+			className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${on ? "border-brass bg-[#3a2e22]" : "border-line bg-[#26201b]"}`,
+			children: /* @__PURE__ */ jsx("span", {
+				className: `block size-5 rounded-full bg-[#f6f1e8] transition-transform duration-200 ${on ? "translate-x-5" : "translate-x-0"}`
+			})
 		})]
 	});
 }

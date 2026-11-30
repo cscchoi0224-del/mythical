@@ -1,5 +1,3 @@
-import { withAppPrefix } from "@/lib/prefix";
-
 export type DesktopPlayBody = {
   urls: string[];
   titles: string[];
@@ -54,6 +52,7 @@ type DesktopBridge = {
   download?: (body: { id: string; url: string; directory: string; name: string; threads?: number }) => Promise<{ ok?: boolean; message?: string }>;
   cancelDownload?: (id: string) => Promise<{ ok?: boolean }>;
   listDir?: (body: { directory: string; relative?: string }) => Promise<{ name: string; path?: string; kind: "drive#file" | "drive#folder"; size: number; modifiedTime: string }[]>;
+  image?: (body: { path: string }) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   mkdir?: (body: { directory: string; relative: string }) => Promise<{ ok?: boolean; message?: string }>;
   thumbs?: (body: { directory: string; files: { path: string; size?: number; modifiedTime?: string }[] }) => Promise<{ ok?: boolean; items?: { path: string; thumbnail: string }[] }>;
   onThumb?: (callback: (payload: { path: string; thumbnail: string }) => void) => () => void;
@@ -66,16 +65,24 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/windows-shell.zip";
+
 export async function desktopShellUpdate(): Promise<{ ok: boolean; message: string }> {
   const update = desktopBridge()?.update;
   if (!update) return { ok: false, message: "請先下載並安裝這一次新的 Windows 版。之後這個按鈕就會自動更新。" };
-  const url = new URL(withAppPrefix("/windows-shell.zip"), window.location.href).href;
-  try {
-    const result = await update({ url });
-    return { ok: Boolean(result?.ok), message: result?.message || (result?.ok ? "正在更新，完成後會自己打開。" : "沒有更新。") };
-  } catch {
-    return { ok: false, message: "沒有更新。" };
+  const sameOrigin = new URL("/windows-shell.zip", window.location.href).href;
+  const urls = [sameOrigin, SHELL_RELEASE];
+  let message = "沒有更新。";
+  for (const url of urls) {
+    try {
+      const result = await update({ url });
+      if (result?.ok) return { ok: true, message: result.message || "正在更新，完成後會自己打開。" };
+      message = result?.message || message;
+    } catch {
+      message = "沒有更新。";
+    }
   }
+  return { ok: false, message };
 }
 
 export function desktopPlay(body: DesktopPlayBody) {

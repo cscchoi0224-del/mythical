@@ -1,8 +1,9 @@
-const { app, BrowserView, session, shell } = require("electron");
+const { app, BrowserView, BrowserWindow, Menu, clipboard, dialog, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { installAdblock, COSMETIC } = require("./adblock.cjs");
+const { installBlock } = require("./block.cjs");
+const { createExtensions } = require("./extensions.cjs");
 
 const PARTITION = "persist:mythical-browser";
 
@@ -55,6 +56,37 @@ const FADE_CANCEL = `(function () {
   }, 140);
 })()`;
 
+function saveLinks(text) {
+  const raw = String(text || "").replace(/&/g, "&").replace(/&#124;/g, "|");
+  const found = [
+    ...(raw.match(/magnet:\?xt=urn:[a-z0-9]+:[a-z0-9]+[^\s"'<>]*/gi) || []),
+    ...(raw.match(/ed2k:\/\/\|file\|[\s\S]+?\|\d+\|[a-f0-9]{32}(?:\|[^\s|]*)*/gi) || []),
+  ];
+  const out = [];
+  for (const item of found) {
+    const clean = item.replace(/[),.;\]]+$/g, "").trim();
+    if (clean && !out.includes(clean)) out.push(clean);
+  }
+  return out.slice(0, 3);
+}
+
+function linkKind(url) {
+  return /^ed2k:/i.test(url) ? "eD2K" : "磁力";
+}
+
+function magnetName(url) {
+  if (/^ed2k:/i.test(url)) {
+    const name = String(url).split("|")[2] || "";
+    try { return decodeURIComponent(name) || "eD2K"; } catch { return name || "eD2K"; }
+  }
+  try {
+    const name = new URL(url).searchParams.get("dn");
+    if (name) return name;
+  } catch { /* the link is still a magnet */ }
+  const hash = String(url).match(/btih:([a-z0-9]+)/i)?.[1] || "";
+  return hash ? `磁力 ${hash.slice(0, 8)}` : "磁力連結";
+}
+
 function startPage() {
   return pathToFileURL(path.join(__dirname, "start.html")).href;
 }
@@ -98,6 +130,45 @@ function slim(item) {
   return null;
 }
 
+const MENU_WATCH = `(() => {
+  if (window.__mythMenuWatch) return;
+  window.__mythMenuWatch = true;
+  window.__mythContext = { prevented: false };
+  window.addEventListener("pointerdown", (event) => {
+    if (event.button === 2) window.__mythContext = { prevented: false };
+  }, true);
+  window.addEventListener("contextmenu", (event) => {
+    window.__mythContext = { prevented: event.defaultPrevented };
+  });
+})()`;
+
+const COPY_WATCH = `(() => {
+  if (window.__mythCopyWatch) return;
+  window.__mythCopyWatch = true;
+  const report = (body) => {
+    const text = String(body || "");
+    if (!/ed2k:\\/\\/|magnet:\\?/i.test(text)) return;
+    console.log("MYTH_SAVE " + text.slice(0, 4000));
+  };
+  document.addEventListener("copy", () => {
+    const picked = String(window.getSelection ? window.getSelection() : "");
+    setTimeout(() => {
+      const read = navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.resolve("");
+      Promise.resolve(read).then((text) => report(text || picked)).catch(() => report(picked));
+    }, 40);
+  }, true);
+  try {
+    const clip = navigator.clipboard;
+    if (clip && clip.writeText) {
+      const write = clip.writeText.bind(clip);
+      clip.writeText = (text) => {
+        report(text);
+        return write(text);
+      };
+    }
+  } catch (error) { /* the page locked the clipboard */ }
+})()`;
+
 const WATCH = `(() => {
   if (window.__mythicalWatch) return;
   window.__mythicalWatch = true;
@@ -110,6 +181,27 @@ const WATCH = `(() => {
   };
   document.addEventListener("click", mark, true);
   document.addEventListener("play", mark, true);
+  if (window.__mythMediaWatch) return;
+  window.__mythMediaWatch = true;
+  const seen = new Set();
+  const report = (url) => {
+    const value = String(url || "");
+    if (!/^https?:/i.test(value) || seen.has(value)) return;
+    if (!/twimg\\.com|phncdn\\.com/i.test(value)) return;
+    seen.add(value);
+    console.log("MYTH_MEDIA " + value.slice(0, 2000));
+  };
+  try {
+    const observer = new PerformanceObserver((list) => {
+      list.getEntries().forEach((entry) => report(entry.name));
+    });
+    observer.observe({ type: "resource", buffered: true });
+  } catch (error) { /* this page has no resource observer */ }
+  const scan = () => {
+    document.querySelectorAll("video").forEach((video) => report(video.currentSrc || video.src));
+  };
+  scan();
+  setInterval(scan, 2000);
 })()`;
 
 const PROBE = `(() => {
@@ -352,14 +444,16 @@ function installBrowser(win, readHome) {
   let dockCardHeight = 0;
   let settingsView = null;
   let dockView = null;
+  let asks = [];
   let engine = readSearch();
   const sess = session.fromPartition(PARTITION);
   sess.on("will-download", (_event, item) => {
     const name = item.getFilename() || "download";
     item.setSavePath(path.join(app.getPath("downloads"), name));
   });
-  const adblock = installAdblock(sess, app.getPath("userData"), (url) => isAppUrl(url));
-  sess.webRequest.onCompleted({ urls: ["*://*.twimg.com/*", "*://*.phncdn.com/*"] }, noteMedia);
+  const extensions = createExtensions(sess, app.getPath("userData"));
+  let extWin = null;
+  const extensionReloaded = new WeakSet();
 
   function appUrl(realm) {
     const home = readHome();
@@ -384,6 +478,9 @@ function installBrowser(win, readHome) {
     }
   }
 
+  const block = installBlock(sess, () => extensions.folders(), isAppUrl);
+  let rulesReady = false;
+
   function send(channel, payload) {
     if (win.isDestroyed()) return;
     win.webContents.send(channel, payload);
@@ -393,7 +490,6 @@ function installBrowser(win, readHome) {
     return {
       activeId,
       home: readHome(),
-      adblock: adblock.enabled(),
       favorites: readEdgeFavorites(),
       tabs: [...tabs.values()].map((tab) => ({
         id: tab.id,
@@ -575,12 +671,177 @@ function installBrowser(win, readHome) {
       hideSettings();
       layout();
       push();
+      if ((tab.kind === "phoenix" || tab.kind === "chimera") && asks.length) {
+        const pending = asks.splice(0, asks.length);
+        relayAsks();
+        void waitForName(tab.view.webContents, "__mythicalAskMagnet").then((ok) => {
+          if (!ok) {
+            asks.push(...pending);
+            const active = tabs.get(activeId);
+            if (!active || (active.kind !== "phoenix" && active.kind !== "chimera")) dockWanted = true;
+            relayAsks();
+            layout();
+            return;
+          }
+          for (const item of pending) {
+            void tab.view.webContents.executeJavaScript(`window.__mythicalAskMagnet(${JSON.stringify(item.url)})`).catch(() => undefined);
+          }
+        });
+      }
     });
+  }
+
+  function canTravel(contents, dir) {
+    try {
+      const history = contents.navigationHistory;
+      if (history) return dir < 0 ? history.canGoBack() : history.canGoForward();
+    } catch { /* older Electron */ }
+    return dir < 0 ? contents.canGoBack() : contents.canGoForward();
+  }
+
+  function travel(contents, dir) {
+    try {
+      const history = contents.navigationHistory;
+      if (history) {
+        if (dir < 0) history.goBack();
+        else history.goForward();
+        return;
+      }
+    } catch { /* older Electron */ }
+    if (dir < 0) contents.goBack();
+    else contents.goForward();
+  }
+
+  async function savePage(contents) {
+    const title = (contents.getTitle() || "page").replace(/[<>:"/\\|?*]/g, " ").trim().slice(0, 80) || "page";
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(app.getPath("downloads"), `${title}.html`),
+      filters: [{ name: "網頁", extensions: ["html"] }],
+    });
+    if (result.canceled || !result.filePath) return;
+    try {
+      await contents.savePage(result.filePath, "HTMLComplete");
+    } catch (error) {
+      dialog.showMessageBox(win, { type: "info", message: error instanceof Error ? error.message : "沒有儲存。", buttons: ["好"] });
+    }
+  }
+
+  async function shoot(contents) {
+    const image = await contents.capturePage();
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(app.getPath("downloads"), "截圖.png"),
+      filters: [{ name: "PNG", extensions: ["png"] }],
+    });
+    if (result.canceled || !result.filePath) return;
+    fs.writeFileSync(result.filePath, image.toPNG());
+  }
+
+  async function saveTarget(url) {
+    const magnet = saveLinks(url)[0];
+    if (magnet) {
+      await offerMagnet(magnet);
+      return;
+    }
+    const result = await saveInPhoenix(url);
+    if (result && result.ok === false) {
+      dialog.showMessageBox(win, { type: "info", message: result.message || "沒有保存。", buttons: ["好"] });
+    }
+  }
+
+  function showPageMenu(view, params) {
+    const contents = view.webContents;
+    if (!contents || contents.isDestroyed()) return;
+    const items = [];
+    const gap = () => {
+      if (items.length && items[items.length - 1].type !== "separator") items.push({ type: "separator" });
+    };
+    const edit = params.editFlags || {};
+    const link = String(params.linkURL || "");
+    const src = String(params.srcURL || "");
+    const media = String(params.mediaType || "none");
+    const selection = String(params.selectionText || "").replace(/\s+/g, " ").trim();
+    const pageUrl = String(params.pageURL || contents.getURL() || "");
+    const http = /^https?:/i.test(pageUrl);
+    const httpLink = /^https?:/i.test(link);
+    const suggestions = Array.isArray(params.dictionarySuggestions) ? params.dictionarySuggestions.slice(0, 5) : [];
+    if (params.misspelledWord && suggestions.length) {
+      for (const word of suggestions) items.push({ label: word, click: () => contents.replaceMisspelling(word) });
+      gap();
+    }
+    if (params.isEditable) {
+      items.push(
+        { label: "復原", enabled: Boolean(edit.canUndo), click: () => contents.undo() },
+        { label: "取消復原", enabled: Boolean(edit.canRedo), click: () => contents.redo() },
+        { type: "separator" },
+        { label: "剪下", enabled: Boolean(edit.canCut), click: () => contents.cut() },
+        { label: "複製", enabled: Boolean(edit.canCopy), click: () => contents.copy() },
+        { label: "貼上", enabled: Boolean(edit.canPaste), click: () => contents.paste() },
+        { label: "刪除", enabled: Boolean(edit.canDelete), click: () => contents.delete() },
+        { type: "separator" },
+        { label: "全選", enabled: Boolean(edit.canSelectAll), click: () => contents.selectAll() },
+      );
+    } else {
+      if (link) {
+        items.push(
+          { label: "在新分頁中開啟連結", enabled: httpLink || /^magnet:|^ed2k:/i.test(link), click: () => createTab(link, "web") },
+          { label: "複製連結", click: () => clipboard.writeText(link) },
+        );
+        if (params.linkText) items.push({ label: "複製連結文字", click: () => clipboard.writeText(String(params.linkText)) });
+      }
+      if ((media === "image" || media === "video" || media === "audio") && src) {
+        gap();
+        const kind = media === "image" ? "圖片" : "影片";
+        items.push(
+          { label: `在新分頁中開啟${kind}`, click: () => createTab(src, "web") },
+          { label: `複製${kind}網址`, click: () => clipboard.writeText(src) },
+          { label: `另存${kind}`, click: () => contents.downloadURL(src) },
+        );
+        if (media === "image") items.push({ label: "複製圖片", click: () => contents.copyImageAt(params.x, params.y) });
+      }
+      if (selection) {
+        gap();
+        items.push(
+          { label: "複製", click: () => contents.copy() },
+          { label: `搜尋「${selection.slice(0, 18)}」`, click: () => {
+            const q = encodeURIComponent(selection.slice(0, 200));
+            const href = engine === "google" ? `https://www.google.com/search?q=${q}` : `https://www.bing.com/search?q=${q}`;
+            createTab(href, "web");
+          } },
+        );
+      }
+      gap();
+      items.push(
+        { label: "上一頁", enabled: canTravel(contents, -1), click: () => travel(contents, -1) },
+        { label: "下一頁", enabled: canTravel(contents, 1), click: () => travel(contents, 1) },
+        { label: "重新整理", click: () => contents.reload() },
+        { type: "separator" },
+        { label: "另存新檔", enabled: http, click: () => void savePage(contents) },
+        { label: "列印", click: () => contents.print() },
+      );
+      if (http) {
+        gap();
+        items.push({
+          label: "翻譯成中文（繁體）",
+          click: () => createTab(`https://translate.google.com/translate?sl=auto&tl=zh-TW&u=${encodeURIComponent(pageUrl)}`, "web"),
+        });
+      }
+      items.push({ label: "擷取畫面", click: () => void shoot(contents) });
+      const target = link || ((media === "video" || media === "audio" || media === "image") && src) || (http ? pageUrl : "");
+      if (target) items.push({ label: "PikPak Browser Extension", click: () => void saveTarget(target) });
+      gap();
+      items.push(
+        { label: "檢視頁面來源", enabled: http, click: () => createTab(`view-source:${pageUrl}`, "web") },
+        { label: "檢查", click: () => contents.inspectElement(params.x, params.y) },
+      );
+    }
+    if (!items.length) return;
+    Menu.buildFromTemplate(items).popup({ window: win });
   }
 
   function wire(tab) {
     const contents = tab.view.webContents;
     watchSide(contents);
+    watchCopy(contents);
     watchFade(contents, () => tab.id === activeId && !(settingsView && win.getBrowserViews().includes(settingsView)));
     const touch = () => push();
     contents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
@@ -611,10 +872,39 @@ function installBrowser(win, readHome) {
     contents.on("did-navigate-in-page", touch);
     contents.on("dom-ready", () => {
       if (tab.kind === "phoenix" || tab.kind === "chimera") return;
-      contents.executeJavaScript(`window.__mythicalAdblock = ${adblock.enabled() ? "true" : "false"}; ${COSMETIC}`).catch(() => undefined);
       contents.executeJavaScript(WATCH).catch(() => undefined);
+      contents.executeJavaScript(COPY_WATCH).catch(() => undefined);
+      contents.executeJavaScript(MENU_WATCH).catch(() => undefined);
+    });
+    contents.on("context-menu", (event, params) => {
+      if (tab.kind === "phoenix" || tab.kind === "chimera") return;
+      event.preventDefault();
+      const open = () => showPageMenu(tab.view, params);
+      contents.executeJavaScript("window.__mythContext && window.__mythContext.prevented ? 1 : 0").then((blocked) => {
+        if (!blocked) open();
+      }).catch(open);
+    });
+    contents.on("console-message", (event, _level, message) => {
+      const text = String(message || event?.message || "");
+      if (text.startsWith("MYTH_MEDIA ")) {
+        noteMedia({ url: text.slice("MYTH_MEDIA ".length).trim(), webContentsId: contents.id });
+        return;
+      }
+      if (!text.startsWith("MYTH_SAVE ")) return;
+      for (const url of saveLinks(text.slice("MYTH_SAVE ".length))) void offerMagnet(url);
+    });
+    contents.on("will-navigate", (event, url) => {
+      const link = saveLinks(url)[0];
+      if (!link) return;
+      event.preventDefault();
+      void offerMagnet(link);
     });
     contents.setWindowOpenHandler(({ url }) => {
+      const link = saveLinks(url)[0];
+      if (link) {
+        void offerMagnet(link);
+        return { action: "deny" };
+      }
       if (/^https?:\/\//i.test(url)) createTab(url, "web");
       else if (/^[a-z][a-z0-9+.-]*:/i.test(url)) void shell.openExternal(url);
       return { action: "deny" };
@@ -646,10 +936,17 @@ function installBrowser(win, readHome) {
   function openApp(realm) {
     const url = appUrl(realm);
     if (!url) return { ok: false, message: "還沒有 Mythical 網址。先貼上網址，再按設為 Mythical 網址。" };
+    hideSettings();
     const existing = [...tabs.values()].find((tab) => tab.kind === realm);
     if (existing) {
+      const current = existing.view.webContents.getURL();
       selectTab(existing.id);
-      if (existing.view.webContents.getURL() !== url) void existing.view.webContents.loadURL(url);
+      let dirty = current !== url;
+      try {
+        dirty = new URL(current).searchParams.has("settings") || new URL(current).href !== url;
+      } catch { /* reload when the address cannot be compared */ }
+      if (dirty) void existing.view.webContents.loadURL(url);
+      else void existing.view.webContents.executeJavaScript("window.__mythicalCloseSettings && window.__mythicalCloseSettings()").catch(() => undefined);
       return { ok: true };
     }
     createTab(url, realm);
@@ -696,8 +993,225 @@ function installBrowser(win, readHome) {
       sandbox: true,
     },
   });
-  dockView.setBackgroundColor("#1c1814");
+  dockView.setBackgroundColor("#00000000");
   void dockView.webContents.loadFile(path.join(__dirname, "browser.html"), { hash: "dock" });
+
+  function relayAsks() {
+    const payload = asks.map((item) => ({ url: item.url, name: magnetName(item.url), kind: linkKind(item.url), message: item.message || "" }));
+    if (dockView && !dockView.webContents.isDestroyed()) dockView.webContents.send("browser:magnet-ask", payload);
+  }
+
+  function watchCopy(contents) {
+    contents.on("before-input-event", (_event, input) => {
+      if (!input || input.type !== "keyDown") return;
+      const copy = (input.control || input.meta) && String(input.key || "").toLowerCase() === "c";
+      if (copy) setTimeout(readClipboard, 80);
+    });
+  }
+
+  let lastClip = "";
+  let clipReady = false;
+  function readClipboard() {
+    if (win.isDestroyed()) return;
+    const viewFocused = win.getBrowserViews().some((view) => !view.webContents.isDestroyed() && view.webContents.isFocused());
+    if (!win.isFocused() && !viewFocused) return;
+    let text = "";
+    try { text = clipboard.readText() || ""; } catch { return; }
+    if (!clipReady) {
+      lastClip = text;
+      clipReady = true;
+      return;
+    }
+    if (text === lastClip) return;
+    lastClip = text;
+    for (const url of saveLinks(text)) void offerMagnet(url);
+  }
+
+  async function offerMagnet(url) {
+    const clean = saveLinks(url)[0];
+    if (!clean) return;
+    const tab = tabs.get(activeId);
+    const onApp = tab && (tab.kind === "phoenix" || tab.kind === "chimera");
+    if (onApp) {
+      const ready = await waitForName(tab.view.webContents, "__mythicalAskMagnet");
+      if (ready) {
+        await tab.view.webContents.executeJavaScript(`window.__mythicalAskMagnet(${JSON.stringify(clean)})`).catch(() => undefined);
+        return;
+      }
+    }
+    if (asks.some((item) => item.url === clean)) return;
+    asks.push({ url: clean, message: "" });
+    const active = tabs.get(activeId);
+    const browsing = !active || (active.kind !== "phoenix" && active.kind !== "chimera");
+    if (browsing) {
+      dockWanted = true;
+      if (dockCardHeight < 80) dockCardHeight = 148;
+    }
+    relayAsks();
+    layout();
+  }
+
+  async function saveInPhoenix(media) {
+    const home = appUrl("phoenix");
+    if (!home) return { ok: false, message: "還沒有 Mythical 網址。" };
+    let phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
+    if (!phoenix) {
+      createTab(home, "phoenix", false);
+      phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
+    }
+    if (!phoenix) return { ok: false, message: "Phoenix 沒有打開。" };
+    const ready = await waitForSaver(phoenix.view.webContents);
+    if (!ready) return { ok: false, message: "請先打開 Phoenix 並登入 PikPak。" };
+    try {
+      return await phoenix.view.webContents.executeJavaScript(`window.__mythicalSave(${JSON.stringify(media)})`);
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "沒有保存。" };
+    }
+  }
+
+  watchCopy(win.webContents);
+  try { lastClip = clipboard.readText() || ""; clipReady = true; } catch { /* clipboard is locked */ }
+  const clipTimer = setInterval(readClipboard, 400);
+  let clipAway = false;
+  win.on("blur", () => { clipAway = true; });
+  win.on("focus", () => {
+    if (!clipAway) return;
+    clipAway = false;
+    try { lastClip = clipboard.readText() || ""; clipReady = true; } catch { /* ignore */ }
+  });
+  win.on("closed", () => clearInterval(clipTimer));
+  dockView.webContents.on("dom-ready", relayAsks);
+
+  function tellExtensions() {
+    const list = extensions.list();
+    const enabled = list.filter((item) => item.enabled);
+    if (extWin && !extWin.isDestroyed()) extWin.webContents.send("browser:extensions", list);
+    if (!win.isDestroyed()) {
+      win.webContents.send("browser:extensions", {
+        count: enabled.length,
+        failed: list.filter((item) => item.error).length,
+        icons: enabled.filter((item) => item.icon).slice(0, 8).map((item) => ({
+          id: item.id,
+          name: item.name,
+          icon: item.icon,
+          popup: Boolean(item.popup),
+        })),
+      });
+    }
+  }
+
+  function openExtensions() {
+    if (extWin && !extWin.isDestroyed()) {
+      extWin.show();
+      extWin.focus();
+      tellExtensions();
+      return;
+    }
+    extWin = new BrowserWindow({
+      width: 420,
+      height: 640,
+      minWidth: 360,
+      minHeight: 420,
+      title: "插件",
+      autoHideMenuBar: true,
+      backgroundColor: "#1c1814",
+      parent: win,
+      webPreferences: {
+        preload: path.join(__dirname, "preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    extWin.setMenuBarVisibility(false);
+    extWin.on("closed", () => { extWin = null; });
+    void extWin.loadFile(path.join(__dirname, "extensions.html"));
+  }
+
+  function currentTabInfo() {
+    const tab = tabs.get(activeId);
+    if (!tab || tab.view.webContents.isDestroyed()) return null;
+    const contents = tab.view.webContents;
+    return {
+      id: contents.id,
+      windowId: win.id,
+      index: 0,
+      active: true,
+      highlighted: true,
+      pinned: false,
+      incognito: false,
+      audible: false,
+      status: contents.isLoading() ? "loading" : "complete",
+      url: contents.getURL(),
+      title: tab.title || contents.getTitle() || "",
+      discarded: false,
+      autoDiscardable: false,
+    };
+  }
+
+  function openPopup(id) {
+    const item = extensions.find(id);
+    if (!item?.enabled || !item.popup) return { ok: false, message: "這個插件沒有彈出視窗。" };
+    const popup = new BrowserWindow({
+      width: 380,
+      height: 560,
+      title: item.name || "插件",
+      autoHideMenuBar: true,
+      backgroundColor: "#ffffff",
+      webPreferences: {
+        partition: PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    popup.setMenuBarVisibility(false);
+    popup.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith("chrome-extension://") || /^https?:/i.test(url)) {
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            autoHideMenuBar: true,
+            webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true },
+          },
+        };
+      }
+      return { action: "deny" };
+    });
+    const popupPath = String(item.popup || "").replace(/^\//, "");
+    void popup.loadURL(`chrome-extension://${item.id}/${popupPath}`);
+    return { ok: true };
+  }
+
+  function reloadForExtensions() {
+    if (!rulesReady) return;
+    tellExtensions();
+    for (const tab of tabs.values()) {
+      if (tab.kind === "phoenix" || tab.kind === "chimera") continue;
+      const contents = tab.view.webContents;
+      if (contents.isDestroyed() || extensionReloaded.has(contents)) continue;
+      const url = contents.getURL();
+      if (!/^https?:/i.test(url)) continue;
+      extensionReloaded.add(contents);
+      contents.reload();
+    }
+  }
+
+  let extensionReloadTimer = null;
+  sess.on("extension-ready", () => {
+    clearTimeout(extensionReloadTimer);
+    extensionReloadTimer = setTimeout(() => {
+      if (!rulesReady) return;
+      block.rebuild();
+      reloadForExtensions();
+    }, 300);
+  });
+
+  const armed = extensions.ready.then(() => {
+    block.rebuild();
+    rulesReady = true;
+    reloadForExtensions();
+  });
 
   return {
     openStart() {
@@ -707,6 +1221,15 @@ function installBrowser(win, readHome) {
     },
     isDock(sender) {
       return Boolean(dockView && sender && sender.id === dockView.webContents.id);
+    },
+    isExtensions(sender) {
+      return Boolean(extWin && !extWin.isDestroyed() && sender && sender.id === extWin.webContents.id);
+    },
+    isExtensionPage(sender) {
+      try { return String(sender.getURL() || "").startsWith("chrome-extension://"); } catch { return false; }
+    },
+    whenExtensions() {
+      return armed;
     },
     relayDock(cards) {
       const list = Array.isArray(cards) ? cards.slice(0, 4) : [];
@@ -720,7 +1243,9 @@ function installBrowser(win, readHome) {
         const lower = Number(dock);
         if (next > 40) {
           chromeHeight = next;
-          dockWanted = lower === 1;
+          const tab = tabs.get(activeId);
+          const onApp = tab && (tab.kind === "phoenix" || tab.kind === "chimera");
+          dockWanted = !onApp && (lower === 1 || asks.length > 0);
         } else if (Number.isFinite(lower)) {
           const nextHeight = Math.max(0, Math.min(360, lower));
           if (Math.abs(nextHeight - dockCardHeight) < 2) return { ok: true };
@@ -808,21 +1333,30 @@ function installBrowser(win, readHome) {
         }
         const media = await resolveMedia(raw, tab.view.webContents.getURL());
         if (!media) return { ok: false, message: "沒有找到可播放的影片檔。先讓影片播一下再保存。" };
-        const url = appUrl("phoenix");
-        if (!url) return { ok: false, message: "還沒有 Mythical 網址。" };
-        let phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
-        if (!phoenix) {
-          createTab(url, "phoenix", false);
-          phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
+        return saveInPhoenix(media);
+      },
+      async saveMagnet(_event, raw) {
+        const url = saveLinks(String(raw || ""))[0] || "";
+        if (!url) return { ok: false, message: "這不是磁力或 eD2K。" };
+        const result = await saveInPhoenix(url);
+        if (result?.ok) asks = asks.filter((item) => item.url !== url);
+        else {
+          const item = asks.find((entry) => entry.url === url);
+          if (item) item.message = result?.message || "沒有保存。";
         }
-        if (!phoenix) return { ok: false, message: "Phoenix 沒有打開。" };
-        const ready = await waitForSaver(phoenix.view.webContents);
-        if (!ready) return { ok: false, message: "請先打開 Phoenix 並登入 PikPak。" };
-        try {
-          return await phoenix.view.webContents.executeJavaScript(`window.__mythicalSave(${JSON.stringify(media)})`);
-        } catch (error) {
-          return { ok: false, message: error instanceof Error ? error.message : "沒有保存。" };
-        }
+        const active = tabs.get(activeId);
+        const browsing = !active || (active.kind !== "phoenix" && active.kind !== "chimera");
+        dockWanted = browsing && (dockWanted || asks.length > 0);
+        relayAsks();
+        layout();
+        return result;
+      },
+      dismissMagnet(_event, raw) {
+        const url = String(raw || "");
+        asks = asks.filter((item) => item.url !== url);
+        relayAsks();
+        layout();
+        return { ok: true };
       },
       cancelDock(_event, id) {
         const phoenix = [...tabs.values()].find((item) => item.kind === "phoenix");
@@ -906,14 +1440,39 @@ function installBrowser(win, readHome) {
       searchGet() {
         return { engine };
       },
-      adblock(_event, enabled) {
-        const on = adblock.setEnabled(enabled !== false);
-        const tab = current();
-        if (tab && tab.kind !== "phoenix" && tab.kind !== "chimera") {
-          void tab.view.webContents.executeJavaScript(`window.__mythicalAdblock = ${on ? "true" : "false"}; ${COSMETIC}`).catch(() => undefined);
-        }
-        push();
-        return { ok: true, enabled: on };
+      extensions() {
+        return extensions.list();
+      },
+      extensionsOpen() {
+        openExtensions();
+        return { ok: true };
+      },
+      async extensionSet(_event, id, enabled) {
+        const list = await extensions.setEnabled(id, enabled !== false);
+        block.rebuild();
+        rulesReady = true;
+        tellExtensions();
+        const tab = tabs.get(activeId);
+        if (tab && tab.kind !== "phoenix" && tab.kind !== "chimera") tab.view.webContents.reload();
+        return { ok: true, list };
+      },
+      async extensionAdd() {
+        const picked = await dialog.showOpenDialog(extWin && !extWin.isDestroyed() ? extWin : win, {
+          title: "選擇插件資料夾",
+          properties: ["openDirectory"],
+        });
+        if (picked.canceled || !picked.filePaths[0]) return { ok: false, list: extensions.list() };
+        const result = await extensions.add(picked.filePaths[0]);
+        block.rebuild();
+        rulesReady = true;
+        tellExtensions();
+        return result;
+      },
+      extensionPopup(_event, id) {
+        return openPopup(id);
+      },
+      activeTab() {
+        return currentTabInfo();
       },
     },
   };

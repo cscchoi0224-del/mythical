@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>插件</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #1c1814; color: #f6f1e8; font: 14px/1.45 "Segoe UI", "PingFang TC", sans-serif; }
+      main { padding: 16px; }
+      h1 { margin: 0 0 6px; font-size: 18px; font-weight: 650; }
+      p { margin: 0 0 12px; color: #b7ab9d; }
+      button { font: inherit; cursor: pointer; }
+      .add { height: 36px; border: 1px solid #d4a15a; border-radius: 8px; padding: 0 12px; background: #3a2e22; color: #d4a15a; font-weight: 700; }
+      ul { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      li { display: flex; gap: 10px; align-items: center; border: 1px solid #3c342c; border-radius: 12px; padding: 8px; }
+      img, .mark { width: 28px; height: 28px; border-radius: 6px; background: #26201b; object-fit: cover; }
+      .mark { display: grid; place-items: center; color: #d4a15a; font-size: 12px; }
+      .text { min-width: 0; flex: 1; }
+      strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      small { color: #8c7f72; }
+      .err { color: #e07a5f; }
+      .open { height: 28px; border: 1px solid #3c342c; border-radius: 8px; background: transparent; color: inherit; padding: 0 8px; }
+      input { width: 16px; height: 16px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>插件</h1>
+      <p>會載入 Edge 和 Chrome 裡目前啟用的插件。廣告攔截插件的規則由這個瀏覽器直接執行，不靠 Electron 自己那套還沒接上的規則引擎。</p>
+      <button class="add" id="add" type="button">加入資料夾</button>
+      <ul id="list"></ul>
+    </main>
+    <script>
+      const bridge = window.pianxia;
+      const list = document.getElementById("list");
+
+      function draw(items) {
+        const rows = Array.isArray(items) ? items : [];
+        list.replaceChildren(...rows.map((item) => {
+          const row = document.createElement("li");
+          if (item.icon) {
+            const img = document.createElement("img");
+            img.src = item.icon;
+            img.alt = "";
+            row.append(img);
+          } else {
+            const mark = document.createElement("span");
+            mark.className = "mark";
+            mark.textContent = "擴";
+            row.append(mark);
+          }
+          const text = document.createElement("div");
+          text.className = "text";
+          const name = document.createElement("strong");
+          name.textContent = item.name || "插件";
+          const meta = document.createElement("small");
+          meta.textContent = [item.browser, item.version].filter(Boolean).join(" · ");
+          text.append(name, meta);
+          if (item.error) {
+            const err = document.createElement("small");
+            err.className = "err";
+            err.textContent = item.error;
+            text.append(err);
+          }
+          row.append(text);
+          if (item.popup && item.enabled) {
+            const open = document.createElement("button");
+            open.type = "button";
+            open.className = "open";
+            open.textContent = "打開";
+            open.addEventListener("click", () => void bridge.browserExtensionPopup(item.id));
+            row.append(open);
+          }
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.checked = Boolean(item.enabled);
+          box.disabled = Boolean(item.error) && !item.enabled;
+          box.addEventListener("change", () => void bridge.browserExtensionSet(item.id, box.checked).then((result) => draw(result?.list || rows)));
+          row.append(box);
+          return row;
+        }));
+        if (!rows.length) {
+          const empty = document.createElement("li");
+          empty.textContent = "沒有從 Edge 或 Chrome 讀到已啟用的插件。";
+          list.append(empty);
+        }
+      }
+
+      bridge?.onExtensions?.((payload) => { if (Array.isArray(payload)) draw(payload); });
+      void bridge?.browserExtensions?.().then(draw);
+      document.getElementById("add").addEventListener("click", async () => {
+        const result = await bridge.browserExtensionAdd();
+        if (result?.list) draw(result.list);
+      });
+    </script>
+  </body>
+</html>

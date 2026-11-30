@@ -1,5 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { createFileRoute, useRouterState } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { MistRoot } from "@/components/mist/MistApp";
 import { MagnetDock } from "@/components/magnet-dock";
 import { SettingsHub } from "@/components/settings-hub";
@@ -12,10 +12,31 @@ import { useShelf } from "@/lib/shelf";
 
 export const Route = createFileRoute("/")({ component: MythicalApp });
 
+function settingsMode(href: string) {
+  try {
+    const value = new URL(href, "http://mythical.local").searchParams.get("settings");
+    return value === "browser" || value === "app" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 function MythicalApp() {
   installSideRouter();
+  const href = useRouterState({ select: (state) => state.location.href });
+  const mode = settingsMode(href);
+  const [settingsShell] = useState(mode !== null);
   const realm = useRealm((s) => s.realm);
   const theme = useShelf((s) => s.theme);
+
+  useEffect(() => {
+    const onStore = (event: StorageEvent) => {
+      if (event.key === "pianxia") void useShelf.persist.rehydrate();
+      if (event.key === "mist-v1") void useMist.persist.rehydrate();
+    };
+    window.addEventListener("storage", onStore);
+    return () => window.removeEventListener("storage", onStore);
+  }, []);
 
   useEffect(() => {
     const next = theme ?? "dark";
@@ -38,6 +59,10 @@ function MythicalApp() {
   }, []);
 
   useEffect(() => {
+    if (settingsShell) {
+      document.title = "設定";
+      return;
+    }
     const phoenix = realm === "phoenix";
     document.title = phoenix ? "Phoenix" : "Chimera";
     const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
@@ -45,18 +70,22 @@ function MythicalApp() {
       icon.type = "image/png";
       icon.href = withAppPrefix(phoenix ? "/phoenix.png" : "/chimera.png");
     }
-  }, [realm]);
+  }, [realm, settingsShell]);
 
   return (
-    <div className="relative h-dvh overflow-hidden">
-      <div className={`realm-pane absolute inset-0 ${realm === "phoenix" ? "is-on" : ""}`} inert={realm !== "phoenix"} aria-hidden={realm !== "phoenix"}>
-        <ShelfApp />
-      </div>
-      <div className={`realm-chimera realm-pane absolute inset-0 ${realm === "chimera" ? "is-on" : ""}`} inert={realm !== "chimera"} aria-hidden={realm !== "chimera"}>
-        <MistRoot />
-      </div>
-      <MagnetDock />
-      <SettingsHub />
+    <div className="relative h-dvh overflow-hidden bg-[#110e0b]">
+      {settingsShell ? null : (
+        <>
+          <div className={`realm-pane absolute inset-0 ${realm === "phoenix" ? "is-on" : ""}`} inert={realm !== "phoenix"} aria-hidden={realm !== "phoenix"}>
+            <ShelfApp />
+          </div>
+          <div className={`realm-chimera realm-pane absolute inset-0 ${realm === "chimera" ? "is-on" : ""}`} inert={realm !== "chimera"} aria-hidden={realm !== "chimera"}>
+            <MistRoot />
+          </div>
+          <MagnetDock />
+        </>
+      )}
+      <SettingsHub shell={settingsShell} initial={mode} />
     </div>
   );
 }

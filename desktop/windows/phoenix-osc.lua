@@ -13,6 +13,7 @@ local zones = {}
 local bar = { x = 0, w = 1 }
 local visible = false
 local dragging = false
+local wheel_preview = nil
 local ui = { panel = nil, list = nil, close = nil, full = nil }
 local closing = false
 local open_fs = nil
@@ -178,7 +179,7 @@ local function render()
   if not w or w < 80 or not h or h < 80 then return end
   local c = colors()
   local duration = mp.get_property_number("duration", 0) or 0
-  local position = mp.get_property_number("time-pos", 0) or 0
+  local position = wheel_preview or mp.get_property_number("time-pos", 0) or 0
   local paused = mp.get_property_bool("pause")
   local full = mp.get_property_bool("fullscreen")
   local list = mp.get_property_native("playlist") or {}
@@ -449,7 +450,79 @@ end
 mp.add_forced_key_binding("Ctrl+LEFT", "phoenix-playlist-prev", function() jump_playlist(-1) end)
 mp.add_forced_key_binding("Ctrl+RIGHT", "phoenix-playlist-next", function() jump_playlist(1) end)
 
-mp.register_event("start-file", present)
+local wheel_hide = nil
+local wheel_origin = nil
+local wheel_delta = 0
+local wheel_flush = nil
+
+local function reveal_bar()
+  visible = true
+  render_soon()
+  if wheel_hide then wheel_hide:kill() end
+  wheel_hide = mp.add_timeout(1.2, function()
+    wheel_hide = nil
+    if not dragging then sync() end
+  end)
+end
+
+local function clamp_time(value)
+  if value < 0 then value = 0 end
+  local duration = mp.get_property_number("duration")
+  if duration and duration > 0 and value > duration then value = math.max(0, duration - 0.05) end
+  return value
+end
+
+local function reset_wheel()
+  if wheel_flush then wheel_flush:kill() end
+  wheel_flush = nil
+  wheel_origin = nil
+  wheel_delta = 0
+  wheel_preview = nil
+end
+
+local function flush_wheel()
+  wheel_flush = nil
+  local origin = wheel_origin
+  local delta = wheel_delta
+  wheel_origin = nil
+  wheel_delta = 0
+  wheel_preview = nil
+  if not origin or delta == 0 then
+    render_soon()
+    return
+  end
+  mp.commandv("seek", string.format("%.3f", clamp_time(origin + delta)), "absolute", "exact")
+  reveal_bar()
+end
+
+local function wheel_seek(sign)
+  return function(event)
+    local scale = 1
+    if type(event) == "table" and tonumber(event.scale) then
+      scale = math.abs(tonumber(event.scale))
+    end
+    if scale < 0.05 then return end
+    if not wheel_origin then
+      wheel_origin = mp.get_property_number("time-pos") or 0
+      wheel_delta = 0
+    end
+    wheel_delta = wheel_delta + sign * 5 * scale
+    wheel_preview = clamp_time(wheel_origin + wheel_delta)
+    if wheel_flush then wheel_flush:kill() end
+    wheel_flush = mp.add_timeout(0.12, flush_wheel)
+    reveal_bar()
+  end
+end
+
+mp.add_forced_key_binding("WHEEL_UP", "phoenix-wheel-earlier", wheel_seek(-1), { complex = true })
+mp.add_forced_key_binding("WHEEL_DOWN", "phoenix-wheel-later", wheel_seek(1), { complex = true })
+mp.add_forced_key_binding("MBTN_BACK", "phoenix-prev-video", function() jump_playlist(-1) end)
+mp.add_forced_key_binding("MBTN_FORWARD", "phoenix-next-video", function() jump_playlist(1) end)
+
+mp.register_event("start-file", function()
+  reset_wheel()
+  present()
+end)
 mp.register_event("file-loaded", function()
   present()
   mp.add_timeout(0.35, present)
