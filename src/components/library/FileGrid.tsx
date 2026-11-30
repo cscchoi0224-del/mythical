@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type RefObject } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
@@ -21,6 +21,7 @@ type FileGridProps = {
   bridge: RefObject<FileCardBridge | null>;
   scrollRef?: RefObject<HTMLElement | null>;
   paging?: boolean;
+  onNearEnd?: () => void;
 };
 
 function columnsFor(size: string, wide: boolean) {
@@ -33,23 +34,13 @@ function columnsFor(size: string, wide: boolean) {
 }
 
 function rowHeight(size: string) {
-  if (size === "sm") return 168;
-  if (size === "md") return 196;
-  return 228;
-}
-
-function scrollOffset(node: HTMLElement, scroll: HTMLElement) {
-  let top = 0;
-  let current: HTMLElement | null = node;
-  while (current && current !== scroll) {
-    top += current.offsetTop;
-    current = current.offsetParent as HTMLElement | null;
-  }
-  return top;
+  if (size === "sm") return 180;
+  if (size === "md") return 208;
+  return 240;
 }
 
 /**
- * 只畫可視範圍內的列。卡片本身不改，捲動父層是片庫的 scroller。
+ * 列表自己捲動，只畫看得見的列。捲近底部時通知外面繼續載入。
  */
 export const FileGrid = memo(function FileGrid({
   files,
@@ -67,10 +58,12 @@ export const FileGrid = memo(function FileGrid({
   bridge,
   scrollRef,
   paging = false,
+  onNearEnd,
 }: FileGridProps) {
   const [wide, setWide] = useState(true);
-  const [margin, setMargin] = useState(0);
-  const [listNode, setListNode] = useState<HTMLDivElement | null>(null);
+  const parentRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef(onNearEnd);
+  endRef.current = onNearEnd;
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
     const apply = () => setWide(query.matches);
@@ -82,36 +75,44 @@ export const FileGrid = memo(function FileGrid({
   const rows = Math.ceil(files.length / cols);
   const virtualizer = useVirtualizer({
     count: rows,
-    getScrollElement: () => scrollRef?.current ?? null,
+    getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight(cardSize),
-    overscan: 4,
-    scrollMargin: margin,
+    overscan: 6,
     measureElement: (element) => element.getBoundingClientRect().height,
   });
+  const setParent = (node: HTMLDivElement | null) => {
+    parentRef.current = node;
+    if (scrollRef) scrollRef.current = node;
+  };
   useEffect(() => {
-    const scroll = scrollRef?.current;
-    if (!listNode || !scroll) return;
-    const apply = () => setMargin(scrollOffset(listNode, scroll));
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(scroll);
-    return () => observer.disconnect();
-  }, [listNode, scrollRef, files.length, cardSize, cols]);
+    const node = parentRef.current;
+    if (!node || !files.length) return;
+    if (node.scrollHeight - node.clientHeight > 40) return;
+    endRef.current?.();
+  }, [files.length, rows, paging]);
   if (!files.length && !paging) return null;
   const items = virtualizer.getVirtualItems();
   return (
-    <div ref={setListNode}>
+    <div
+      ref={setParent}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      onScroll={(event) => {
+        const node = event.currentTarget;
+        if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
+        endRef.current?.();
+      }}
+    >
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {items.map((row) => (
           <div
             key={row.key}
             data-index={row.index}
             ref={virtualizer.measureElement}
-            className="shelf-grid absolute left-0 w-full"
+            className="shelf-grid absolute top-0 left-0 w-full"
             data-size={cardSize}
             style={{
               ["--cols" as string]: String(cols),
-              transform: `translateY(${row.start - margin}px)`,
+              transform: `translateY(${row.start}px)`,
               paddingBottom: "0.75rem",
             }}
           >

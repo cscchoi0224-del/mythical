@@ -216,6 +216,7 @@ export function Library() {
 	const moveIds = useRef([]);
 	const scrollerRef = useRef(null);
 	const localPage = useRef(null);
+	const cloudPage = useRef(null);
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
@@ -287,6 +288,43 @@ export function Library() {
 			setLocalPaging(false);
 		}
 	}, []);
+	const moreCloud = useCallback(async () => {
+		const page = cloudPage.current;
+		if (!page || page.done || page.busy || !page.token || page.id !== requestId.current) return;
+		page.busy = true;
+		setLocalPaging(true);
+		try {
+			const result = await pikpakList({ data: {
+				creds: page.creds,
+				parentId: page.parent,
+				scope: page.scope,
+				pages: 4,
+				pageToken: page.token,
+				order: orderOf(page.sort),
+				limit: 100,
+				thumb: "large"
+			} });
+			if (cloudPage.current !== page || page.id !== requestId.current) return;
+			noteAuth(result);
+			if (!result.ok) return;
+			if (result.creds) page.creds = result.creds;
+			page.token = result.nextPageToken || "";
+			page.done = !page.token;
+			setFiles((current) => {
+				const next = mergeFiles(current, result.files ?? []);
+				publishList(listCache.current, page.navKey, next, page.done);
+				if (desktopBridge()) {
+					const shown = listCache.current.get(page.navKey);
+					if (shown) void writeCachedList(page.navKey, shown);
+				}
+				return next;
+			});
+			if (page.done) cloudPage.current = null;
+		} finally {
+			if (cloudPage.current === page) page.busy = false;
+			setLocalPaging(false);
+		}
+	}, [noteAuth]);
 	const noteAuth = useCallback((result) => {
 		if (result.creds) setCreds(result.creds);
 		if (result.code === "auth") expire();
@@ -294,6 +332,7 @@ export function Library() {
 	}, [expire, setCreds]);
 	const load = useCallback(async () => {
 		if (view !== "local") localPage.current = null;
+		cloudPage.current = null;
 		if (view === "tags") {
 			++requestId.current;
 			setError("");
@@ -480,13 +519,26 @@ export function Library() {
 		let current = creds;
 		let token = "";
 		let all = [];
+		const remember = (done) => {
+			cloudPage.current = done ? null : {
+				id,
+				token,
+				creds: current,
+				parent,
+				scope,
+				sort,
+				navKey,
+				done: false,
+				busy: true
+			};
+		};
 		try {
 			for (let page = 0; page < 40; page += 1) {
 				const result = await pikpakList({ data: {
 					creds: current,
 					parentId: parent,
 					scope,
-					pages: all.length ? view === "folder" || inPinsFolder ? 10 : 6 : 1,
+					pages: all.length ? view === "folder" || inPinsFolder ? 8 : 4 : 1,
 					pageToken: token || void 0,
 					order: orderOf(sort),
 					limit: 100,
@@ -502,10 +554,12 @@ export function Library() {
 						setSettled(true);
 						setReadyKey(navKey);
 					}
-					if (needsCaptcha) {
+					if (needsCaptcha || all.length) {
 						setSettled(true);
 						setReadyKey(navKey);
 					}
+					remember(!token);
+					if (cloudPage.current) cloudPage.current.busy = false;
 					return;
 				}
 				if (result.creds) current = result.creds;
@@ -516,8 +570,10 @@ export function Library() {
 				setFiles(shown);
 				setSettled(true);
 				setReadyKey(navKey);
+				remember(!token);
 				if (!token) break;
 			}
+			if (cloudPage.current) cloudPage.current.busy = false;
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
 				if (shown) void writeCachedList(navKey, shown);
@@ -2641,13 +2697,7 @@ export function Library() {
 				})
 			}),
 			/* @__PURE__ */ jsx("div", {
-				ref: scrollerRef,
-				className: "relative min-h-0 flex-1 overflow-y-auto overscroll-contain",
-				onScroll: (event) => {
-					const node = event.currentTarget;
-					if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
-					void moreLocal();
-				},
+				className: "relative flex min-h-0 flex-1 flex-col overflow-hidden",
 				onPointerDown: (event) => {
 					if (event.button !== 0) return;
 					const target = event.target;
@@ -2664,13 +2714,13 @@ export function Library() {
 					});
 				},
 				children: /* @__PURE__ */ jsx("div", {
-					className: `shelf-pane flex min-h-full w-full flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
-					children: downloadsOpen ? /* @__PURE__ */ jsx(DownloadsPage, {}) : magnetsOpen ? /* @__PURE__ */ jsx(MagnetsPage, {
+					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
+					children: downloadsOpen ? /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) : magnetsOpen ? /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
-				}) : /* @__PURE__ */ jsxs("div", {
-					className: `shelf-pane flex w-full flex-col gap-4 px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
+				}) }) : /* @__PURE__ */ jsxs("div", {
+					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
 					children: [frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
 							tagBook,
 							typeName,
@@ -2714,7 +2764,11 @@ export function Library() {
 						starBook,
 						bridge: cardBridge,
 						scrollRef: scrollerRef,
-						paging: localPaging
+						paging: localPaging,
+						onNearEnd: () => {
+							void moreLocal();
+							void moreCloud();
+						}
 					})]
 				})
 				})
