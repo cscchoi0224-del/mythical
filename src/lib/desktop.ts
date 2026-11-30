@@ -93,17 +93,18 @@ async function runUpdate(kind: "shell" | "web", release: string, samePath: strin
   const update = desktopBridge()?.update;
   if (!update) return { ok: false, message: "請先下載並安裝這一次新的 Windows 版。之後這個按鈕就會自動更新。" };
   const sameOrigin = new URL(samePath, window.location.href).href;
-  let message = "沒有更新。";
+  const notes = [];
   for (const url of [release, sameOrigin]) {
     try {
       const result = await update({ url, kind });
       if (result?.ok) return { ok: true, message: result.message || "正在更新，完成後會自己打開。" };
-      message = result?.message || message;
+      if (result?.message) notes.push(result.message);
     } catch {
-      message = "沒有更新。";
+      notes.push("沒有更新。");
     }
   }
-  return { ok: false, message };
+  const useful = notes.filter((item) => !item.startsWith("這不是 Mythical 的更新包"));
+  return { ok: false, message: [...new Set(useful.length ? useful : notes)].join(" ") || "沒有更新。" };
 }
 
 export async function desktopShellUpdate(): Promise<{ ok: boolean; message: string }> {

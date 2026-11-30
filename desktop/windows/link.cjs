@@ -50,11 +50,13 @@ function readVersions(root) {
   const shellVersion = String(shell.shell || "");
   const expectedWeb = String(shell.web || "");
   const match = Boolean(shellVersion && webVersion && shellVersion === String(web.shell || published.shell || "") && expectedWeb === webVersion);
-  const build = String(shell.build || web.build || published.build || "");
+  const build = String(shell.build || "");
+  const webBuild = String(web.build || published.build || "");
   return {
     shell: shellVersion,
     web: webVersion,
     build,
+    webBuild,
     expectedWeb,
     match,
     warning: match || !shellVersion ? "" : webVersion ? `殼 ${shellVersion} 與網頁 ${webVersion} 不一致。` : "還沒有本機網頁建置。",

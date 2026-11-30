@@ -13,6 +13,9 @@ let busy = false;
 
 const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-shell\.zip$/i;
 const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-web\.zip$/i;
+const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-shell.zip";
+const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
+const SITE = "https://mythical-2.grok.me";
 
 function allowed(url, pageUrl, kind) {
   let target;
@@ -25,14 +28,18 @@ function allowed(url, pageUrl, kind) {
   }
   const name = kind === "web" ? "/windows-web.zip" : "/windows-shell.zip";
   const release = kind === "web" ? WEB_RELEASE : SHELL_RELEASE;
-  if (target.protocol !== "https:" || !target.pathname.endsWith(name)) return false;
-  if (target.hostname === "github.com" && release.test(target.pathname)) return true;
-  if (target.hostname === "mythical-2.grok.me") return true;
+  if (!target.pathname.endsWith(name)) return false;
+  const host = target.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (loopback) return target.protocol === "http:";
+  if (target.protocol !== "https:") return false;
+  if ((host === "github.com" || host === "www.github.com") && release.test(target.pathname)) return true;
+  if (host === "mythical-2.grok.me") return true;
   if (page && target.origin === page.origin) return true;
   return false;
 }
 
-function download(url, dest, maxBytes, left = 5) {
+function downloadWithNode(url, dest, maxBytes, left) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
@@ -44,7 +51,7 @@ function download(url, dest, maxBytes, left = 5) {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location && left > 0) {
         res.resume();
-        resolve(download(new URL(res.headers.location, url).href, dest, maxBytes, left - 1));
+        resolve(downloadWithNode(new URL(res.headers.location, url).href, dest, maxBytes, left - 1));
         return;
       }
       if (code !== 200) {
@@ -65,6 +72,85 @@ function download(url, dest, maxBytes, left = 5) {
     req.setTimeout(120000, () => req.destroy(new Error("下載更新逾時。")));
     req.on("error", reject);
   });
+}
+
+function downloadWithNet(net, url, dest, maxBytes, left) {
+  return new Promise((resolve, reject) => {
+    let request;
+    try {
+      request = net.request({ method: "GET", url, redirect: "manual" });
+    } catch {
+      resolve(downloadWithNode(url, dest, maxBytes, left));
+      return;
+    }
+    request.setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.0-Beta");
+    request.setHeader("Accept", "application/octet-stream,application/zip,*/*");
+    const timer = setTimeout(() => {
+      try { request.abort(); } catch { /* already closed */ }
+      reject(new Error("下載更新逾時。"));
+    }, 120000);
+    request.on("response", (res) => {
+      const code = res.statusCode || 0;
+      const location = res.headers.location || res.headers.Location;
+      if (code >= 300 && code < 400 && location && left > 0) {
+        res.on("data", () => {});
+        res.on("end", () => {
+          clearTimeout(timer);
+          resolve(downloadWithNet(net, new URL(location, url).href, dest, maxBytes, left - 1));
+        });
+        return;
+      }
+      if (code !== 200) {
+        res.on("data", () => {});
+        res.on("end", () => {
+          clearTimeout(timer);
+          reject(new Error(`更新包下載失敗（${code}）。`));
+        });
+        return;
+      }
+      const file = fs.createWriteStream(dest);
+      let got = 0;
+      let failed = false;
+      const fail = (error) => {
+        if (failed) return;
+        failed = true;
+        clearTimeout(timer);
+        file.destroy();
+        reject(error);
+      };
+      res.on("data", (chunk) => {
+        got += chunk.length;
+        if (got > maxBytes) {
+          try { request.abort(); } catch { /* already closed */ }
+          fail(new Error("更新包太大。"));
+          return;
+        }
+        file.write(chunk);
+      });
+      res.on("end", () => {
+        if (failed) return;
+        clearTimeout(timer);
+        file.end(() => resolve());
+      });
+      res.on("error", fail);
+      file.on("error", fail);
+    });
+    request.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error instanceof Error ? error : new Error("下載更新失敗。"));
+    });
+    request.end();
+  });
+}
+
+function download(url, dest, maxBytes, left = 5) {
+  if (left === 5) {
+    try {
+      const net = require("electron").net;
+      if (net?.request) return downloadWithNet(net, url, dest, maxBytes, left);
+    } catch { /* plain Node has no Electron network stack */ }
+  }
+  return downloadWithNode(url, dest, maxBytes, left);
 }
 
 function unzip(zipPath, dest) {
@@ -157,12 +243,19 @@ function scheduleWindowsApply({ from, appDir, exe, web }) {
   proc.unref();
 }
 
-async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
-  if (busy) return { ok: false, message: "正在更新。" };
+function where(url) {
+  try {
+    const target = new URL(String(url));
+    return `${target.host}${target.pathname}`;
+  } catch {
+    return "網址不正確";
+  }
+}
+
+async function installFrom({ url, pageUrl, appDir, exe, kind = "shell" }) {
   const web = kind === "web";
-  if (!allowed(url, pageUrl, web ? "web" : "shell")) return { ok: false, message: "這不是 Mythical 的更新包。" };
+  if (!allowed(url, pageUrl, web ? "web" : "shell")) return { ok: false, message: `這不是 Mythical 的更新包（${where(url)}）。` };
   if (!appDir) return { ok: false, message: "找不到程式資料夾。" };
-  busy = true;
   const maxBytes = web ? MAX_WEB : MAX_SHELL;
   const work = path.join(os.tmpdir(), `mythical-update-${Date.now()}`);
   const zip = path.join(work, web ? "windows-web.zip" : "windows-shell.zip");
@@ -173,10 +266,7 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
     const baked = path.join(appDir, "web", "public", web ? "windows-web.zip" : "windows-shell.zip");
     const got = fileHash(zip);
     const old = fileHash(baked);
-    if (got && old && got === old) {
-      busy = false;
-      return { ok: false, message: "抓到的是程式自己帶的舊包，已略過。" };
-    }
+    if (got && old && got === old) return { ok: false, message: "抓到的是程式自己帶的舊包，已略過。" };
     const stat = fs.statSync(zip);
     const head = fs.readFileSync(zip).subarray(0, 2).toString();
     if (stat.size < 1000 || stat.size > maxBytes || head !== "PK") throw new Error("更新包不正確。");
@@ -186,16 +276,39 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
     return { ok: true, message: web ? "已換上新的網頁，正在重新開啟。" : "已換上新版本，正在重新開啟。" };
   } catch (error) {
     const text = error instanceof Error ? error.message : "沒有更新。";
-    const locked = /EPERM|EBUSY|EACCES/i.test(text);
+    const code = error && error.code ? String(error.code) : "";
+    const locked = /EPERM|EBUSY|EACCES/i.test(`${code} ${text}`);
     if (locked && process.platform === "win32" && exe && fs.existsSync(path.join(out, web ? "server" : "main.cjs"))) {
       try {
         scheduleWindowsApply({ from: out, appDir, exe, web });
         return { ok: true, defer: true, message: "檔案被佔用。正在退出後換上，請稍等它自己打開。" };
       } catch { /* the message below is clearer than a second failure */ }
     }
-    busy = false;
     return { ok: false, message: locked ? "程式檔案被本機服務佔用。請完全退出後，到發布頁下載整包蓋掉。" : text };
   }
 }
 
-module.exports = { startUpdate };
+async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
+  if (busy) return { ok: false, message: "正在更新。" };
+  const web = kind === "web";
+  const urls = [];
+  for (const item of [url, ...(web ? [WEB_URL, `${SITE}/windows-web.zip`] : [SHELL_URL, `${SITE}/windows-shell.zip`])]) {
+    if (item && !urls.includes(item)) urls.push(item);
+  }
+  busy = true;
+  const notes = [];
+  try {
+    for (const item of urls) {
+      const result = await installFrom({ url: item, pageUrl, appDir, exe, kind });
+      if (result.ok) return result;
+      if (result.message) notes.push(result.message);
+    }
+    const useful = notes.filter((item) => !item.startsWith("這不是 Mythical 的更新包"));
+    const shown = useful.length ? useful : notes;
+    return { ok: false, message: [...new Set(shown)].join(" ") || "沒有更新。" };
+  } finally {
+    busy = false;
+  }
+}
+
+module.exports = { startUpdate, allowed, WEB_URL };
