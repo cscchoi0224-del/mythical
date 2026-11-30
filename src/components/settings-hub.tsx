@@ -159,7 +159,7 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
         </span>
       </div>
       <button type="button" onClick={() => leave(false)} className="h-11 rounded-lg border border-[#3c342c] px-4">
-        登出，下次不用重填
+        登出
       </button>
       <button type="button" onClick={() => leave(true)} className="h-11 rounded-lg border border-[#3c342c] px-4">
         登出並清除金鑰
@@ -210,21 +210,11 @@ function BrowserSetting() {
 function AppSetting() {
   const [homeUrl, setHomeUrl] = useState("");
   const [note, setNote] = useState("");
-  const [linkText, setLinkText] = useState("");
   useEffect(() => {
     setHomeUrl(window.location.href);
-    void desktopBridge()?.link?.().then((link) => {
-      if (!link) return;
-      const where = link.mode === "local" ? "本機" : link.mode === "remote" ? "遠端" : "未連上";
-      const versions = [link.shell ? `殼 ${link.shell}` : "", link.web ? `網頁 ${link.web}` : "", link.build ? `第 ${link.build} 包` : ""].filter(Boolean).join(" · ");
-      setLinkText([where, versions, link.warning, link.error].filter(Boolean).join("。"));
-    });
   }, []);
-  const onLoopback = typeof window !== "undefined" && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
   return (
     <div className="mx-auto max-w-lg space-y-4 text-sm">
-      <p className="text-[#f6f1e8]">{linkText || (onLoopback ? "本機" : "遠端")}</p>
-      <p className="text-xs text-[#8c7f72]">沒有網路時介面仍可打開。列表、播放與離線任務仍要連上 PikPak。更新會先抓 GitHub 的 v3.0-beta。若按鈕沒換到第 2 包，請下載整包蓋掉資料夾。</p>
       <label className="block text-[#b7ab9d]">
         網址
         <input value={homeUrl} onChange={(event) => setHomeUrl(event.target.value)} placeholder="https://" className="mt-1 h-11 w-full rounded-lg border border-[#3c342c] bg-[#110e0b] px-3 text-[#f6f1e8]" />
