@@ -426,6 +426,16 @@ async function trashFiles(input) {
 	if (!ids.length) return fail("api", "沒有選到檔案。");
 	return drivePost(input.creds, "/drive/v1/files:batchTrash", "POST:/drive/v1/files:batchTrash", { ids }, "沒有刪除。");
 }
+async function untrashFiles(input) {
+	const ids = input.fileIds.slice(0, 100);
+	if (!ids.length) return fail("api", "沒有選到檔案。");
+	return drivePost(input.creds, "/drive/v1/files:batchUntrash", "POST:/drive/v1/files:batchUntrash", { ids }, "沒有還原。");
+}
+async function purgeFiles(input) {
+	const ids = input.fileIds.slice(0, 100);
+	if (!ids.length) return fail("api", "沒有選到檔案。");
+	return drivePost(input.creds, "/drive/v1/files:batchDelete", "POST:/drive/v1/files:batchDelete", { ids }, "沒有永久刪除。");
+}
 async function createFolder(input) {
 	const name = input.name.trim();
 	if (!name || name.length > 255 || /[\\/]/.test(name)) return fail("api", "這個名稱不能用。");
@@ -822,12 +832,13 @@ async function login(input) {
 }
 async function listFiles(input) {
 	const wide = input.scope === "all" || input.scope === "star";
+	const trash = input.scope === "trash";
 	const filters = {
 		phase: { eq: "PHASE_TYPE_COMPLETE" },
-		trashed: { eq: false }
+		trashed: { eq: trash }
 	};
 	if (input.filesOnly) filters.kind = { eq: "drive#file" };
-	else if (wide || input.onlyFolders) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
+	else if (!trash && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
 	if (input.scope === "star") filters.system_tag = { in: "STAR" };
 	if (input.namePrefix) filters.name = { prefix: input.namePrefix };
 	const bursts = Math.min(12, Math.max(1, input.pages ?? 1));
@@ -844,7 +855,7 @@ async function listFiles(input) {
 			page_token: pageToken,
 			filters: JSON.stringify(filters)
 		};
-		if (wide || input.anywhere) params.parent_id = "*";
+		if (wide || trash || input.anywhere) params.parent_id = "*";
 		else if (input.parentId) params.parent_id = input.parentId;
 		const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);
 		if (!result || typeof result !== "object") return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
@@ -1383,6 +1394,8 @@ export {
   renameFile,
   createFolder,
   trashFiles,
+  untrashFiles,
+  purgeFiles,
   copyFiles,
   moveFiles,
   listCompleted,

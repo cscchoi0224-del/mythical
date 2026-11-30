@@ -23,7 +23,7 @@ const listSchema = z.object({
   creds: credsSchema,
   parentId: z.string().max(128),
   pageToken: z.string().max(4000).optional(),
-  scope: z.enum(["folder", "all", "star"]).optional(),
+  scope: z.enum(["folder", "all", "star", "trash"]).optional(),
   pages: z.number().int().min(1).max(12).optional(),
   sample: z.boolean().optional(),
   order: z.enum(["modified_time desc", "name asc", "size desc"]).optional(),
@@ -212,6 +212,20 @@ export const pikpakTrash = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { trashFiles } = await import("./wire.server");
     return trashFiles(data);
+  });
+
+export const pikpakUntrash = createServerFn({ method: "POST" })
+  .validator((input: unknown) => trashSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { untrashFiles } = await import("./wire.server");
+    return untrashFiles(data);
+  });
+
+export const pikpakPurge = createServerFn({ method: "POST" })
+  .validator((input: unknown) => trashSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { purgeFiles } = await import("./wire.server");
+    return purgeFiles(data);
   });
 
 export const pikpakCopy = createServerFn({ method: "POST" })

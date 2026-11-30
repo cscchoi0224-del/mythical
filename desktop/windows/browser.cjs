@@ -844,6 +844,36 @@ function installBrowser(win, readHome) {
     Menu.buildFromTemplate(items).popup({ window: win });
   }
 
+  function showTextMenu(view, params) {
+    const contents = view.webContents;
+    if (!contents || contents.isDestroyed()) return;
+    const items = [];
+    const edit = params.editFlags || {};
+    const selection = String(params.selectionText || "").replace(/\s+/g, " ").trim();
+    const suggestions = Array.isArray(params.dictionarySuggestions) ? params.dictionarySuggestions.slice(0, 5) : [];
+    if (params.misspelledWord && suggestions.length) {
+      for (const word of suggestions) items.push({ label: word, click: () => contents.replaceMisspelling(word) });
+      items.push({ type: "separator" });
+    }
+    if (params.isEditable) {
+      items.push(
+        { label: "復原", enabled: Boolean(edit.canUndo), click: () => contents.undo() },
+        { label: "取消復原", enabled: Boolean(edit.canRedo), click: () => contents.redo() },
+        { type: "separator" },
+        { label: "剪下", enabled: Boolean(edit.canCut), click: () => contents.cut() },
+        { label: "複製", enabled: Boolean(edit.canCopy), click: () => contents.copy() },
+        { label: "貼上", enabled: Boolean(edit.canPaste), click: () => contents.paste() },
+        { label: "刪除", enabled: Boolean(edit.canDelete), click: () => contents.delete() },
+        { type: "separator" },
+        { label: "全選", enabled: Boolean(edit.canSelectAll), click: () => contents.selectAll() },
+      );
+    } else if (selection) {
+      items.push({ label: "複製", click: () => contents.copy() });
+    }
+    if (!items.length) return;
+    Menu.buildFromTemplate(items).popup({ window: win });
+  }
+
   function wire(tab) {
     const contents = tab.view.webContents;
     watchSide(contents);
@@ -877,15 +907,15 @@ function installBrowser(win, readHome) {
     contents.on("did-navigate", touch);
     contents.on("did-navigate-in-page", touch);
     contents.on("dom-ready", () => {
+      contents.executeJavaScript(MENU_WATCH).catch(() => undefined);
       if (tab.kind === "phoenix" || tab.kind === "chimera") return;
       contents.executeJavaScript(WATCH).catch(() => undefined);
       contents.executeJavaScript(COPY_WATCH).catch(() => undefined);
-      contents.executeJavaScript(MENU_WATCH).catch(() => undefined);
     });
     contents.on("context-menu", (event, params) => {
-      if (tab.kind === "phoenix" || tab.kind === "chimera") return;
       event.preventDefault();
-      const open = () => showPageMenu(tab.view, params);
+      const app = tab.kind === "phoenix" || tab.kind === "chimera";
+      const open = () => (app ? showTextMenu(tab.view, params) : showPageMenu(tab.view, params));
       contents.executeJavaScript("window.__mythContext && window.__mythContext.prevented ? 1 : 0").then((blocked) => {
         if (!blocked) open();
       }).catch(open);

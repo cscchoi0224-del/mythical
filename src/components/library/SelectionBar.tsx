@@ -9,6 +9,8 @@ type SelectionBarProps = {
   downloadDisabled: boolean;
   tagDisabled: boolean;
   deleteDisabled: boolean;
+  deleteLabel?: string;
+  restoreLabel?: string;
   onCopy: () => void;
   onCut: () => void;
   onPaste: () => void;
@@ -18,6 +20,7 @@ type SelectionBarProps = {
   onDownload: () => void;
   onTag: () => void;
   onDelete: () => void;
+  onRestore?: () => void;
   onClear: () => void;
 };
 
@@ -32,6 +35,8 @@ export function SelectionBar({
   downloadDisabled,
   tagDisabled,
   deleteDisabled,
+  deleteLabel = "刪除",
+  restoreLabel = "",
   onCopy,
   onCut,
   onPaste,
@@ -41,6 +46,7 @@ export function SelectionBar({
   onDownload,
   onTag,
   onDelete,
+  onRestore,
   onClear,
 }: SelectionBarProps) {
   return (
@@ -74,8 +80,13 @@ export function SelectionBar({
       <button type="button" className="h-9 px-2" disabled={tagDisabled} onClick={onTag}>
         標籤
       </button>
+      {restoreLabel ? (
+        <button type="button" className="h-9 px-2" onClick={onRestore}>
+          {restoreLabel}
+        </button>
+      ) : null}
       <button type="button" className="h-9 px-2 text-danger" disabled={deleteDisabled} onClick={onDelete}>
-        刪除
+        {deleteLabel}
       </button>
       <button type="button" className="ml-auto h-9 px-2" onClick={onClear}>
         取消選取

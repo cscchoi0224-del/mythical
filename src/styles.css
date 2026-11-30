@@ -299,7 +299,7 @@ html[data-theme="light"] {
 
 @media (prefers-reduced-motion: reduce) {
   .rise-in, .film-card, .folder-card, .cover-in, button, [role="button"], select,
-  .fold-chevron, .nav-chevron, .fold-body, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card {
+  .fold-chevron, .nav-chevron, .fold-body, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane {
     animation: none;
     transition: none;
   }

@@ -1,14 +1,14 @@
 // @ts-nocheck
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, KeyRound, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Upload, X } from "lucide-react";
+import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, KeyRound, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 import { FilmSheet } from "@/components/film-sheet";
 import { DownloadsPage } from "@/components/downloads";
 import { MagnetsPage } from "@/components/magnets";
 import { enqueueDownloads, clearDownloadDir, clearDownloadPath, chooseDownloadPlace, grantDownloadDir, listLocalDirectory, readDownloadDir, readDownloadPath, resolveDownloadTarget, saveDownloadDir } from "@/lib/download-manager";
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
-import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash } from "@/lib/pikpak/fns";
+import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { readCachedList, writeCachedList } from "@/lib/list-cache";
@@ -124,6 +124,8 @@ export function Library() {
 	const [dragOver, setDragOver] = useState(false);
 	const [downloadsOpen, setDownloadsOpen] = useState(false);
 	const [magnetsOpen, setMagnetsOpen] = useState(false);
+	const [panelPhase, setPanelPhase] = useState("in");
+	const panelToken = useRef(0);
 	const [localCrumbs, setLocalCrumbs] = useState([{ id: "local-root", name: "本地" }]);
 	const [localNeedsGrant, setLocalNeedsGrant] = useState(false);
 	const localRootRef = useRef(null);
@@ -372,7 +374,7 @@ export function Library() {
 			});
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
-		const scope = view === "all" || view === "star" ? view : "folder";
+		const scope = view === "all" || view === "star" || view === "trash" ? view : "folder";
 		let current = creds;
 		let token = "";
 		let all = [];
@@ -748,7 +750,7 @@ export function Library() {
 		}
 	}, [photo, gridFiles]);
 	useEffect(() => {
-		if (view === "local" || view === "tags") return;
+		if (view === "local" || view === "tags" || view === "trash") return;
 		const missing = [];
 		const drop = [];
 		for (const file of files) {
@@ -930,10 +932,26 @@ export function Library() {
 			setBusy(false);
 		}
 	}
+	function showPanel(next) {
+		const current = downloadsOpen ? "downloads" : magnetsOpen ? "magnets" : "";
+		if (current === next && panelPhase === "in") return;
+		const token = ++panelToken.current;
+		setPanelPhase("out");
+		window.setTimeout(() => {
+			if (token !== panelToken.current) return;
+			setDownloadsOpen(next === "downloads");
+			setMagnetsOpen(next === "magnets");
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					if (token !== panelToken.current) return;
+					setPanelPhase("in");
+				});
+			});
+		}, 180);
+	}
 	async function enterLocal() {
 		setMenuOpen(false);
-		setDownloadsOpen(false);
-		setMagnetsOpen(false);
+		showPanel("");
 		setQuery("");
 		try {
 			let saved = readDownloadPath();
@@ -992,7 +1010,7 @@ export function Library() {
 				name: file.name,
 				size: file.size
 			})), creds, target);
-			setDownloadsOpen(true);
+			showPanel("downloads");
 			setNote("");
 		} catch (error) {
 			if (error instanceof DOMException && error.name === "AbortError") return;
@@ -1338,6 +1356,10 @@ export function Library() {
 		if (view === "star") await load();
 	}
 	function openItem(file) {
+		if (view === "trash" && file.kind === "drive#folder") {
+			setNote("請先還原，再打開這個資料夾。");
+			return;
+		}
 		if (file.kind === "drive#folder") {
 			if (file.local || view === "local") {
 				setLocalCrumbs((stack) => [...stack, {
@@ -1385,6 +1407,19 @@ export function Library() {
 		} finally {
 			setBusy(false);
 		}
+	}
+	async function runChunks(call, ids, okNote) {
+		const list = ids.filter(Boolean).slice(0, 2000);
+		if (!list.length) return;
+		await mutate(async (creds) => {
+			let current = creds;
+			for (let index = 0; index < list.length; index += 100) {
+				const result = await call(current, list.slice(index, index + 100));
+				if (!result?.ok) return result;
+				if (result.creds) current = result.creds;
+			}
+			return { ok: true, creds: current };
+		}, okNote);
 	}
 	async function paste() {
 		if (!clip || !canPaste) {
@@ -1929,7 +1964,7 @@ export function Library() {
 		...pickedTagRows.map((tag) => ({ id: tag.id, name: tag.name }))
 	] : view === "local" ? localCrumbs : view === "pins" ? pinCrumbs : view === "folder" ? crumbs : [{
 		id: view,
-		name: view === "all" ? "全部" : view === "star" ? "收藏" : "常用"
+		name: view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	layerRef.current = {
@@ -2190,6 +2225,7 @@ export function Library() {
 								}), /* @__PURE__ */ jsx("button", {
 									type: "button",
 									onClick: () => {
+										showPanel("");
 										setView("tags");
 										setMenuOpen(false);
 										setQuery("");
@@ -2200,10 +2236,12 @@ export function Library() {
 										["folder", "雲端"],
 										["all", "全部"],
 										["star", "收藏"],
-										["pins", "常用"]
+										["pins", "常用"],
+										["trash", "垃圾桶"]
 									].map(([id, label]) => /* @__PURE__ */ jsx("button", {
 										type: "button",
 										onClick: () => {
+											showPanel("");
 											setView(id);
 											setMenuOpen(false);
 											setQuery("");
@@ -2274,7 +2312,7 @@ export function Library() {
 									children: [/* @__PURE__ */ jsx(Search, { className: "pointer-events-none absolute top-3 left-3 size-4 text-mist" }), /* @__PURE__ */ jsx("input", {
 										value: query,
 										onChange: (event) => setQuery(event.target.value),
-										placeholder: view === "tags" ? "搜尋標籤或影片" : view === "local" ? "搜尋本地" : view === "star" ? "搜尋收藏" : view === "pins" ? "搜尋常用" : view === "all" ? "搜尋全部影片" : "搜尋這個資料夾",
+										placeholder: view === "tags" ? "搜尋標籤或影片" : view === "local" ? "搜尋本地" : view === "star" ? "搜尋收藏" : view === "pins" ? "搜尋常用" : view === "trash" ? "搜尋垃圾桶" : view === "all" ? "搜尋全部影片" : "搜尋這個資料夾",
 										className: "h-10 w-full rounded-lg border border-line bg-panel pr-3 pl-10 text-sm"
 									})]
 								}),
@@ -2363,15 +2401,19 @@ export function Library() {
 									onClick: () => uploadRef.current?.click(),
 									children: /* @__PURE__ */ jsx(Upload, { className: "size-4" })
 								}),
+								view === "trash" ? /* @__PURE__ */ jsx("button", {
+									type: "button",
+									className: "h-10 shrink-0 rounded-lg border border-line px-3 text-sm text-danger disabled:opacity-40",
+									disabled: busy || !files.length,
+									onClick: () => setDeleteAsk("empty"),
+									children: "清空"
+								}) : null,
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "下載",
 									"aria-pressed": downloadsOpen,
-									onClick: () => {
-										setMagnetsOpen(false);
-										setDownloadsOpen((open) => !open);
-									},
+									onClick: () => showPanel(downloadsOpen ? "" : "downloads"),
 									children: /* @__PURE__ */ jsx(Download, { className: `size-4 ${downloadsOpen ? "text-brass" : ""}` })
 								}),
 								/* @__PURE__ */ jsx("button", {
@@ -2379,10 +2421,7 @@ export function Library() {
 									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "磁力",
 									"aria-pressed": magnetsOpen,
-									onClick: () => {
-										setDownloadsOpen(false);
-										setMagnetsOpen((open) => !open);
-									},
+									onClick: () => showPanel(magnetsOpen ? "" : "magnets"),
 									children: /* @__PURE__ */ jsx(Magnet, { className: `size-4 ${magnetsOpen ? "text-brass" : ""}` })
 								}),
 								/* @__PURE__ */ jsx("input", {
@@ -2459,15 +2498,17 @@ export function Library() {
 						}) : null,
 						selected.length || clip ? /* @__PURE__ */ jsx(SelectionBar, {
 									count: selected.length,
-									copyDisabled: !selected.length,
-									cutDisabled: !selected.length,
-									pasteDisabled: !canPaste || busy,
-									moveDisabled: !selected.length || view === "local" || busy,
-									starLabel: selected.some((file) => file.kind === "drive#file") ? selected.filter((file) => file.kind === "drive#file").every((file) => isStarred(file)) ? "取消收藏" : "加入收藏" : "",
-									showPin: selected.some((file) => file.kind === "drive#folder"),
-									downloadDisabled: view === "local" || !selected.some((file) => file.kind === "drive#file" && !file.local),
-									tagDisabled: !selected.some((file) => isVideo(file)),
+									copyDisabled: !selected.length || view === "trash",
+									cutDisabled: !selected.length || view === "trash",
+									pasteDisabled: !canPaste || busy || view === "trash",
+									moveDisabled: !selected.length || view === "local" || view === "trash" || busy,
+									starLabel: view === "trash" ? "" : selected.some((file) => file.kind === "drive#file") ? selected.filter((file) => file.kind === "drive#file").every((file) => isStarred(file)) ? "取消收藏" : "加入收藏" : "",
+									showPin: view !== "trash" && selected.some((file) => file.kind === "drive#folder"),
+									downloadDisabled: view === "local" || view === "trash" || !selected.some((file) => file.kind === "drive#file" && !file.local),
+									tagDisabled: view === "trash" || !selected.some((file) => isVideo(file)),
 									deleteDisabled: !selected.length || view === "local",
+									deleteLabel: view === "trash" ? "永久刪除" : "刪除",
+									restoreLabel: view === "trash" && selected.length ? "還原" : "",
 									onCopy: copySelection,
 									onCut: cutSelection,
 									onPaste: () => void paste(),
@@ -2479,7 +2520,8 @@ export function Library() {
 									onPin: () => addPins(selected.filter((file) => file.kind === "drive#folder").map(toPin)),
 									onDownload: () => startDownloads(selected),
 									onTag: () => openTagPanel(selected),
-									onDelete: () => setDeleteAsk(true),
+									onDelete: () => setDeleteAsk(view === "trash" ? "purge" : "trash"),
+									onRestore: () => void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。"),
 									onClear: () => setPicked(/* @__PURE__ */ new Set())
 								}) : null
 					]
@@ -2503,7 +2545,9 @@ export function Library() {
 						fileId: null
 					});
 				},
-				children: downloadsOpen ? /* @__PURE__ */ jsx(DownloadsPage, {}) : magnetsOpen ? /* @__PURE__ */ jsx(MagnetsPage, {
+				children: /* @__PURE__ */ jsx("div", {
+					className: `shelf-pane flex min-h-full w-full flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
+					children: downloadsOpen ? /* @__PURE__ */ jsx(DownloadsPage, {}) : magnetsOpen ? /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
@@ -2527,7 +2571,7 @@ export function Library() {
 							onAddTag: (typeId, name) => addTagNamed(typeId, name)
 						}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
@@ -2548,6 +2592,7 @@ export function Library() {
 						starBook,
 						bridge: cardBridge
 					})]
+				})
 				})
 			}),
 			/* 右鍵選單留在這裡：它同時用到剪貼簿、標籤與移動，拆出去只是把同一包狀態再傳一次。 */ fileMenu ? /* @__PURE__ */ jsx("div", {
@@ -2595,7 +2640,7 @@ export function Library() {
 						/* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
-							disabled: !selected.length,
+							disabled: !selected.length || view === "trash",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm disabled:opacity-40",
 							onClick: () => {
 								setFileMenu(null);
@@ -2613,7 +2658,7 @@ export function Library() {
 						/* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
-							disabled: !selected.length,
+							disabled: !selected.length || view === "trash",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm disabled:opacity-40",
 							onClick: () => {
 								setFileMenu(null);
@@ -2649,7 +2694,7 @@ export function Library() {
 						/* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
-							disabled: !selected.length || view === "local" || busy,
+							disabled: !selected.length || view === "local" || view === "trash" || busy,
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm disabled:opacity-40",
 							onClick: openMove,
 							children: [/* @__PURE__ */ jsx(FolderInput, { className: "size-4" }), "移動到…"]
@@ -2671,7 +2716,7 @@ export function Library() {
 								})
 							]
 						}),
-						menuTarget && !menuTarget.local ? /* @__PURE__ */ jsxs("button", {
+						menuTarget && !menuTarget.local && view !== "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
@@ -2682,7 +2727,7 @@ export function Library() {
 							},
 							children: [/* @__PURE__ */ jsx(Pencil, { className: "size-4" }), "重新命名"]
 						}) : null,
-						menuTarget?.kind === "drive#file" && !menuTarget.local ? /* @__PURE__ */ jsxs("button", {
+						menuTarget?.kind === "drive#file" && !menuTarget.local && view !== "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
@@ -2692,7 +2737,7 @@ export function Library() {
 							},
 							children: [/* @__PURE__ */ jsx(Download, { className: "size-4" }), "下載"]
 						}) : null,
-						menuTarget?.kind === "drive#file" && !menuTarget.local ? /* @__PURE__ */ jsxs("button", {
+						menuTarget?.kind === "drive#file" && !menuTarget.local && view !== "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
@@ -2702,7 +2747,7 @@ export function Library() {
 							},
 							children: [/* @__PURE__ */ jsx(Star, { className: `size-4 ${isStarred(menuTarget) ? "fill-brass text-brass" : "fill-none text-mist"}` }), isStarred(menuTarget) ? "取消收藏" : "加入收藏"]
 						}) : null,
-						menuTarget?.kind === "drive#file" && here && menuTarget.thumbnailLink && !menuTarget.local ? /* @__PURE__ */ jsxs("button", {
+						menuTarget?.kind === "drive#file" && here && menuTarget.thumbnailLink && !menuTarget.local && view !== "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
@@ -2716,7 +2761,7 @@ export function Library() {
 							},
 							children: [/* @__PURE__ */ jsx(Image, { className: "size-4" }), "設為資料夾封面"]
 						}) : null,
-						menuTarget?.kind === "drive#folder" && !menuTarget.local ? /* @__PURE__ */ jsxs("button", {
+						menuTarget?.kind === "drive#folder" && !menuTarget.local && view !== "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
@@ -2746,6 +2791,17 @@ export function Library() {
 							},
 							children: [/* @__PURE__ */ jsx(RefreshCw, { className: "size-4" }), "重新整理"]
 						}) : null,
+						view === "trash" ? /* @__PURE__ */ jsxs("button", {
+							type: "button",
+							role: "menuitem",
+							disabled: !selected.length || busy,
+							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm disabled:opacity-40",
+							onClick: () => {
+								setFileMenu(null);
+								void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。");
+							},
+							children: [/* @__PURE__ */ jsx(Undo2, { className: "size-4" }), "還原"]
+						}) : null,
 						/* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
@@ -2753,9 +2809,9 @@ export function Library() {
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-danger disabled:opacity-40",
 							onClick: () => {
 								setFileMenu(null);
-								setDeleteAsk(true);
+								setDeleteAsk(view === "trash" ? "purge" : "trash");
 							},
-							children: [/* @__PURE__ */ jsx(Trash2, { className: "size-4" }), "刪除"]
+							children: [/* @__PURE__ */ jsx(Trash2, { className: "size-4" }), view === "trash" ? "永久刪除" : "刪除"]
 						})
 					]
 				})
@@ -3127,14 +3183,14 @@ export function Library() {
 				children: /* @__PURE__ */ jsxs("div", {
 					className: "w-full max-w-sm rounded-card border border-line bg-panel p-5",
 					children: [
-						/* @__PURE__ */ jsxs("p", { children: [
-							"刪除 ",
+						/* @__PURE__ */ jsxs("p", { children: deleteAsk === "empty" ? ["清空垃圾桶？"] : [
+							deleteAsk === "purge" ? "永久刪除 " : "刪除 ",
 							selected.length,
 							" 個項目？"
 						] }),
 						/* @__PURE__ */ jsx("p", {
 							className: "mt-2 text-sm text-mist",
-							children: "會移到 PikPak 回收站。"
+							children: deleteAsk === "purge" || deleteAsk === "empty" ? "會從 PikPak 永久刪除，無法還原。" : "會移到 PikPak 垃圾桶，之後可以還原。"
 						}),
 						/* @__PURE__ */ jsxs("div", {
 							className: "mt-4 flex justify-end gap-2",
@@ -3147,13 +3203,18 @@ export function Library() {
 								type: "button",
 								className: "h-11 rounded-lg bg-danger px-4 text-ink",
 								onClick: () => {
+									const mode = deleteAsk;
+									const ids = mode === "empty" ? files.map((file) => file.id) : selected.map((file) => file.id);
 									setDeleteAsk(false);
-									mutate((creds) => pikpakTrash({ data: {
+									void runChunks((creds, fileIds) => mode === "trash" ? pikpakTrash({ data: {
 										creds,
-										fileIds: selected.map((file) => file.id)
-									} }), "已刪除。");
+										fileIds
+									} }) : pikpakPurge({ data: {
+										creds,
+										fileIds
+									} }), ids, mode === "empty" ? "已清空垃圾桶。" : mode === "purge" ? "已永久刪除。" : "已移到垃圾桶。");
 								},
-								children: "刪除"
+								children: deleteAsk === "empty" ? "清空" : deleteAsk === "purge" ? "永久刪除" : "刪除"
 							})]
 						})
 					]

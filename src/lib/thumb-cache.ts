@@ -3,8 +3,8 @@ const STORE = "thumbs";
 const META = "meta";
 const DB_VERSION = 3;
 const MAX_MEMORY = 240;
-const MAX_ROWS = 500;
-const MAX_BYTES = 96 * 1024 * 1024;
+const MAX_ROWS = 1500;
+const MAX_BYTES = 288 * 1024 * 1024;
 
 const memory = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
