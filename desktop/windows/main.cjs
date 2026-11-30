@@ -419,7 +419,7 @@ ipcMain.handle("pianxia:pick-folder", async () => {
   return { ok: true, path: folder, name: path.basename(folder) };
 });
 
-ipcMain.handle("pianxia:list-dir", (_event, body) => listDirectory(body?.directory, body?.relative));
+ipcMain.handle("pianxia:list-dir", (_event, body) => listDirectory(body?.directory, body?.relative, body || {}));
 ipcMain.handle("pianxia:image", (_event, body) => {
   const file = path.resolve(String(body?.path || ""));
   if (!file || !fs.existsSync(file)) return { ok: false, message: "找不到圖片。" };

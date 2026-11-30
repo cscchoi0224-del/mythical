@@ -11,7 +11,7 @@ import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
-import { readCachedList, writeCachedList } from "@/lib/list-cache";
+import { readCachedList, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { gcidOf } from "@/lib/gcid";
@@ -31,6 +31,36 @@ import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { arrange, isStarredFile, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
+
+const LOCAL_PAGE = 250;
+
+function asLocalPage(listed) {
+	if (Array.isArray(listed)) return { items: listed, total: listed.length, done: true };
+	const items = Array.isArray(listed?.items) ? listed.items : [];
+	const total = Number(listed?.total);
+	return { items, total: Number.isFinite(total) ? total : items.length, done: Boolean(listed?.done) };
+}
+
+function localFileFrom(file, relative) {
+	const child = relative ? `${relative}/${file.name}` : file.name;
+	return {
+		id: `local-root/${child}`,
+		name: file.name,
+		kind: file.kind,
+		size: file.size,
+		modifiedTime: file.modifiedTime,
+		thumbnailLink: "",
+		category: "",
+		mimeType: "",
+		extension: file.name.includes(".") ? file.name.split(".").pop() : "",
+		duration: 0,
+		width: 0,
+		height: 0,
+		starred: false,
+		local: true,
+		localPath: file.kind === "drive#file" ? file.path || "" : ""
+	};
+}
 
 
 export function Library() {
@@ -183,6 +213,8 @@ export function Library() {
 	const marqueeMoved = useRef(false);
 	const moveIds = useRef([]);
 	const scrollerRef = useRef(null);
+	const localPage = useRef(null);
+	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
 	const [covers, setCovers] = useState(() => readCovers());
@@ -202,12 +234,64 @@ export function Library() {
 	readyRef.current = readyKey;
 	const cardSizeRef = useRef(cardSize);
 	cardSizeRef.current = cardSize;
+	const moreLocal = useCallback(async () => {
+		const page = localPage.current;
+		const listDir = desktopBridge()?.listDir;
+		if (!page || page.done || page.busy || !listDir) return;
+		page.busy = true;
+		setLocalPaging(true);
+		try {
+			const next = asLocalPage(await listDir({
+				directory: page.directory,
+				relative: page.relative,
+				limit: LOCAL_PAGE,
+				offset: page.offset,
+				sort: page.sort
+			}));
+			if (localPage.current !== page || page.id !== requestId.current) return;
+			const mapped = next.items.map((file) => localFileFrom(file, page.relative));
+			setFiles((current) => {
+				const seen = new Set(current.map((file) => file.id));
+				const files = current.concat(mapped.filter((file) => !seen.has(file.id)));
+				void writeLocalList(page.key, {
+					files,
+					total: next.total,
+					done: next.done || next.items.length === 0,
+					at: Date.now()
+				});
+				return files;
+			});
+			page.offset += next.items.length;
+			page.done = next.done || next.items.length === 0;
+			const videos = next.items.filter((file) => file.kind === "drive#file" && file.path && isVideo({
+				kind: "drive#file",
+				name: file.name,
+				extension: file.name.includes(".") ? file.name.split(".").pop() : "",
+				category: "",
+				mimeType: ""
+			}));
+			if (videos.length) {
+				void desktopBridge()?.thumbs?.({
+					directory: page.directory,
+					files: videos.map((file) => ({
+						path: file.path,
+						size: file.size,
+						modifiedTime: file.modifiedTime
+					}))
+				});
+			}
+		} finally {
+			if (localPage.current === page) page.busy = false;
+			setLocalPaging(false);
+		}
+	}, []);
 	const noteAuth = useCallback((result) => {
 		if (result.creds) setCreds(result.creds);
 		if (result.code === "auth") expire();
 		if (result.code === "captcha" && result.captchaUrl) setCaptchaUrl(result.captchaUrl);
 	}, [expire, setCreds]);
 	const load = useCallback(async () => {
+		if (view !== "local") localPage.current = null;
 		if (view === "tags") {
 			++requestId.current;
 			setError("");
@@ -223,41 +307,55 @@ export function Library() {
 			const listDir = desktopBridge()?.listDir;
 			if (saved && listDir) {
 				const relative = localAt === "local-root" ? "" : localAt.slice("local-root/".length);
+				const cacheKey = `disk:${saved.path}:${relative}:${sort}`;
 				try {
-					const listed = await listDir({ directory: saved.path, relative });
+					const cached = await readLocalList(cacheKey);
 					if (id !== requestId.current) return;
-					setLocalNeedsGrant(false);
-					setFiles(listed.map((file) => {
-						const child = relative ? `${relative}/${file.name}` : file.name;
-						return {
-							id: `local-root/${child}`,
-							name: file.name,
-							kind: file.kind,
-							size: file.size,
-							modifiedTime: file.modifiedTime,
-							thumbnailLink: "",
-							category: "",
-							mimeType: "",
-							extension: file.name.includes(".") ? file.name.split(".").pop() : "",
-							duration: 0,
-							width: 0,
-							height: 0,
-							starred: false,
-							local: true,
-							localPath: file.kind === "drive#file" ? file.path || "" : ""
-						};
+					if (cached?.files?.length) {
+						setLocalNeedsGrant(false);
+						setFiles(cached.files);
+						setSettled(true);
+						setReadyKey(navKey);
+					}
+					const page = asLocalPage(await listDir({
+						directory: saved.path,
+						relative,
+						limit: LOCAL_PAGE,
+						offset: 0,
+						sort
 					}));
+					if (id !== requestId.current) return;
+					const mapped = page.items.map((file) => localFileFrom(file, relative));
+					setLocalNeedsGrant(false);
+					setFiles(mapped);
 					setSettled(true);
 					setReadyKey(navKey);
+					localPage.current = {
+						id,
+						key: cacheKey,
+						directory: saved.path,
+						relative,
+						sort,
+						offset: mapped.length,
+						done: page.done,
+						total: page.total,
+						busy: false
+					};
+					void writeLocalList(cacheKey, {
+						files: mapped,
+						total: page.total,
+						done: page.done,
+						at: Date.now()
+					});
 					thumbStop.current?.();
-					const videos = listed.filter((file) => file.kind === "drive#file" && file.path && isVideo({
+					const videos = page.items.filter((file) => file.kind === "drive#file" && file.path && isVideo({
 						kind: "drive#file",
 						name: file.name,
 						extension: file.name.includes(".") ? file.name.split(".").pop() : "",
 						category: "",
 						mimeType: ""
 					}));
-					if (videos.length && desktopBridge()?.thumbs) {
+					if (desktopBridge()?.thumbs) {
 						thumbStop.current = desktopBridge()?.onThumb?.((payload) => {
 							if (id !== requestId.current || !payload?.thumbnail) return;
 							setFiles((current) => current.map((file) => samePath(file.localPath, payload.path) ? {
@@ -265,6 +363,8 @@ export function Library() {
 								thumbnailLink: payload.thumbnail
 							} : file));
 						}) ?? null;
+					}
+					if (videos.length && desktopBridge()?.thumbs) {
 						const done = await desktopBridge()?.thumbs?.({
 							directory: saved.path,
 							files: videos.map((file) => ({
@@ -2529,7 +2629,12 @@ export function Library() {
 			}),
 			/* @__PURE__ */ jsx("div", {
 				ref: scrollerRef,
-				className: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+				className: "relative min-h-0 flex-1 overflow-y-auto overscroll-contain",
+				onScroll: (event) => {
+					const node = event.currentTarget;
+					if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
+					void moreLocal();
+				},
 				onPointerDown: (event) => {
 					if (event.button !== 0) return;
 					const target = event.target;
@@ -2569,7 +2674,11 @@ export function Library() {
 							onOpenType: (type) => openTagDetail("type", type),
 							onOpenTag: (tag) => openTagDetail("tag", tag),
 							onAddTag: (typeId, name) => addTagNamed(typeId, name)
-						}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
+						}) : null, !pageLeaving && !settled && !gridFiles.length ? /* @__PURE__ */ jsx("div", {
+						className: "shelf-grid",
+						"data-size": cardSize,
+						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
+					}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
 						children: frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
@@ -2590,7 +2699,9 @@ export function Library() {
 						desktop,
 						starredOverride,
 						starBook,
-						bridge: cardBridge
+						bridge: cardBridge,
+						scrollRef: scrollerRef,
+						paging: localPaging
 					})]
 				})
 				})

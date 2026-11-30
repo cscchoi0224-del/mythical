@@ -129,7 +129,7 @@ def main():
     if args.upload:
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--prerelease", "--title", "Mythical 3.0 Beta", "--notes", "Windows 版 3.0 Beta。預設啟動本機服務，殼與網頁分開更新。"])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--prerelease", "--title", "Mythical 3.1", "--notes", "Windows 版 3.1。檔案列表虛擬化，本機資料夾分頁載入。"])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

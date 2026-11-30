@@ -209,21 +209,84 @@ async function downloadFile({ url, directory, name, threads: wanted, onProgress,
   }
 }
 
-async function listDirectory(directory, relative) {
+const scans = new Map();
+const PAGE = 250;
+
+function byName(a, b) {
+  return String(a).localeCompare(String(b), "zh-Hant", { numeric: true, sensitivity: "base" });
+}
+
+function rowOf(folder, entry, stat) {
+  return {
+    name: entry.name,
+    path: path.join(folder, entry.name),
+    kind: entry.isDirectory() ? "drive#folder" : "drive#file",
+    size: stat?.size || 0,
+    modifiedTime: stat ? stat.mtime.toISOString() : "",
+  };
+}
+
+async function statPage(folder, entries, stats) {
+  const items = [];
+  for (const entry of entries) {
+    let row = stats.get(entry.name);
+    if (!row) {
+      const stat = await fs.promises.stat(path.join(folder, entry.name)).catch(() => null);
+      row = rowOf(folder, entry, stat);
+      stats.set(entry.name, row);
+    }
+    items.push(row);
+  }
+  return items;
+}
+
+async function statAll(folder, entries) {
+  const listed = [];
+  const queue = entries.slice();
+  const workers = Array.from({ length: Math.min(24, Math.max(1, queue.length)) }, async () => {
+    while (queue.length) {
+      const entry = queue.shift();
+      const stat = await fs.promises.stat(path.join(folder, entry.name)).catch(() => null);
+      listed.push(rowOf(folder, entry, stat));
+    }
+  });
+  await Promise.all(workers);
+  return listed;
+}
+
+async function listDirectory(directory, relative, options = {}) {
   const folder = safeJoin(directory, relative);
-  const entries = await fs.promises.readdir(folder, { withFileTypes: true });
-  const rows = await Promise.all(entries.filter((entry) => !entry.name.endsWith(".part")).map(async (entry) => {
-    const full = path.join(folder, entry.name);
-    const stat = await fs.promises.stat(full).catch(() => null);
-    return {
-      name: entry.name,
-      path: full,
-      kind: entry.isDirectory() ? "drive#folder" : "drive#file",
-      size: stat?.size || 0,
-      modifiedTime: stat ? stat.mtime.toISOString() : "",
-    };
-  }));
-  return rows;
+  const limit = Math.min(1000, Math.max(1, Number(options.limit) || PAGE));
+  const offset = Math.max(0, Number(options.offset) || 0);
+  const sort = options.sort === "name" || options.sort === "size" ? options.sort : "new";
+  const dirStat = await fs.promises.stat(folder);
+  const sig = `${folder}|${dirStat.mtimeMs}|${sort}`;
+  let scan = scans.get(sig);
+  if (!scan || Date.now() - scan.at > 30000) {
+    const entries = (await fs.promises.readdir(folder, { withFileTypes: true })).filter((entry) => !entry.name.endsWith(".part"));
+    if (sort === "name") {
+      entries.sort((a, b) => Number(!a.isDirectory()) - Number(!b.isDirectory()) || byName(a.name, b.name));
+      scan = { at: Date.now(), names: entries, stats: new Map(), partial: true };
+    } else {
+      const listed = await statAll(folder, entries);
+      listed.sort((a, b) => {
+        const folderRank = Number(a.kind !== "drive#folder") - Number(b.kind !== "drive#folder");
+        if (folderRank) return folderRank;
+        if (sort === "size") return b.size - a.size || byName(a.name, b.name);
+        return b.modifiedTime.localeCompare(a.modifiedTime) || byName(a.name, b.name);
+      });
+      scan = { at: Date.now(), listed, partial: false };
+    }
+    scans.set(sig, scan);
+    while (scans.size > 8) scans.delete(scans.keys().next().value);
+  } else scan.at = Date.now();
+  if (scan.partial) {
+    const items = await statPage(folder, scan.names.slice(offset, offset + limit), scan.stats);
+    const total = scan.names.length;
+    return { items, total, done: offset + items.length >= total };
+  }
+  const items = scan.listed.slice(offset, offset + limit);
+  return { items, total: scan.listed.length, done: offset + items.length >= scan.listed.length };
 }
 
 module.exports = { downloadFile, listDirectory, makeDirectory, allowed };
