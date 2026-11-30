@@ -62,6 +62,19 @@ const pikpakHeaders = {
   "User-Agent": UA,
 };
 
+/** Desktop builds only answer the local app. Other sites on the machine cannot use this as an open proxy. */
+export function localMediaAllowed(request: Request) {
+  if (typeof process === "undefined" || process.env.MYTHICAL_DESKTOP !== "1") return true;
+  const site = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (!site || site === "same-origin" || site === "none") return true;
+  try {
+    const host = new URL(request.headers.get("referer") || "").hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 export async function proxyMedia(target: string, range: string) {
   const headers: Record<string, string> = { ...pikpakHeaders, Accept: "*/*" };
   if (range) headers.Range = range;

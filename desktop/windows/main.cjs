@@ -10,6 +10,9 @@ const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs")
 const { startUpdate } = require("./update.cjs");
 const { thumbs } = require("./thumb.cjs");
 const { installBrowser } = require("./browser.cjs");
+const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
+const { startLocalService, stopLocalService } = require("./local-server.cjs");
+const { startMediaProxy, stopMediaProxy, mediaFallback } = require("./media-proxy.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -96,6 +99,7 @@ function createWindow() {
   let browser;
   try {
     browser = installBrowser(win, readHome);
+    notifyHome = (info) => browser.applyHome?.(info);
   } catch (error) {
     const message = String(error && error.stack || error);
     void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<pre style="color:#f6f1e8;background:#14120e;padding:24px;white-space:pre-wrap">${message.replace(/[<>&]/g, (ch) => ({ "<": "<", ">": ">", "&": "&" }[ch]))}</pre>`)}`);
@@ -122,39 +126,154 @@ function createWindow() {
   return win;
 }
 
-app.whenReady().then(() => {
-  void warm();
-  createWindow();
-});
+function modeFile() {
+  return path.join(app.getPath("userData"), "home-mode.txt");
+}
+
+function linkFile() {
+  return path.join(app.getPath("userData"), "link.json");
+}
+
+function queueFile() {
+  return path.join(app.getPath("userData"), "magnet-queue.json");
+}
+
+function readMode(savedHome) {
+  try {
+    const mode = fs.readFileSync(modeFile(), "utf8").trim();
+    if (mode === "local" || mode === "remote") return mode;
+  } catch { /* first launch or an older shell */ }
+  if (savedHome && !isLoopback(savedHome)) return "remote";
+  return "local";
+}
+
+function writeMode(mode) {
+  fs.mkdirSync(path.dirname(modeFile()), { recursive: true });
+  fs.writeFileSync(modeFile(), mode);
+}
+
+let notifyHome = () => {};
+
+function publishLink(patch) {
+  const prev = readStatus(linkFile());
+  writeStatus(linkFile(), { ...prev, ...patch, at: Date.now() });
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+
+  app.whenReady().then(async () => {
+    void warm();
+    const userData = app.getPath("userData");
+    const saved = readHome();
+    const mode = readMode(saved);
+    const local = await startLocalService({ root: __dirname, userData });
+    const media = await startMediaProxy();
+    const versions = readVersions(__dirname);
+    let home = saved;
+    if (local.ok && mode !== "remote") {
+      home = local.url;
+      fs.mkdirSync(path.dirname(homeFile()), { recursive: true });
+      fs.writeFileSync(homeFile(), home);
+      writeMode("local");
+    }
+    const usingRemote = mode === "remote" && Boolean(home);
+    publishLink({
+      ok: Boolean(local.ok || usingRemote),
+      mode: usingRemote ? "remote" : local.ok ? "local" : "off",
+      url: local.url || "",
+      home,
+      error: local.ok || usingRemote ? "" : local.error,
+      localError: local.ok ? "" : local.error,
+      warning: versions.warning,
+      shell: versions.shell,
+      web: versions.web,
+      expectedWeb: versions.expectedWeb,
+      match: versions.match,
+      media: Boolean(media.ok),
+    });
+    createWindow();
+  });
+}
 
 app.on("before-quit", () => {
+  stopLocalService();
+  stopMediaProxy();
   void shutdown();
 });
 
 app.on("window-all-closed", () => {
+  stopLocalService();
+  stopMediaProxy();
   void shutdown();
   app.quit();
 });
 
-ipcMain.handle("pianxia:home", (event, url) => {
-  const next = String(url || "").trim();
-  if (!/^https?:\/\//i.test(next)) return { ok: false, message: "請貼上 http 或 https 網址。" };
+ipcMain.handle("pianxia:home", (_event, url) => {
+  const judged = classifyHome(url);
+  if (!judged.ok) return judged;
   fs.mkdirSync(path.dirname(homeFile()), { recursive: true });
-  fs.writeFileSync(homeFile(), next);
+  fs.writeFileSync(homeFile(), judged.url);
+  writeMode(judged.mode);
+  publishLink({ ok: true, mode: judged.mode, home: judged.url, error: "" });
+  notifyHome(judged);
+  return { ok: true, mode: judged.mode, url: judged.url };
+});
+
+ipcMain.handle("pianxia:link", () => readStatus(linkFile()));
+
+ipcMain.handle("pianxia:use-local", async () => {
+  const local = await startLocalService({ root: __dirname, userData: app.getPath("userData") });
+  if (!local.ok) {
+    publishLink({ ok: false, mode: "off", error: local.error });
+    return { ok: false, message: local.error || "本機服務沒有起來。" };
+  }
+  fs.mkdirSync(path.dirname(homeFile()), { recursive: true });
+  fs.writeFileSync(homeFile(), local.url);
+  writeMode("local");
+  publishLink({ ok: true, mode: "local", url: local.url, home: local.url, error: "" });
+  notifyHome({ ok: true, mode: "local", url: local.url });
+  return { ok: true, url: local.url, message: "已改回本機。" };
+});
+
+ipcMain.handle("pianxia:media-fallback", (_event, raw) => mediaFallback(raw));
+
+ipcMain.handle("pianxia:queue-save", (_event, cards) => {
+  const list = Array.isArray(cards) ? cards.slice(0, 8) : [];
+  fs.mkdirSync(path.dirname(queueFile()), { recursive: true });
+  fs.writeFileSync(queueFile(), JSON.stringify(list));
   return { ok: true };
 });
 
+ipcMain.handle("pianxia:queue-load", () => {
+  try {
+    const list = JSON.parse(fs.readFileSync(queueFile(), "utf8"));
+    return { ok: true, cards: Array.isArray(list) ? list : [] };
+  } catch {
+    return { ok: true, cards: [] };
+  }
+});
+
 ipcMain.handle("pianxia:update", async (event, body) => {
+  const kind = body?.kind === "web" ? "web" : "shell";
   const result = await startUpdate({
     url: body?.url,
     pageUrl: event.sender.getURL(),
     appDir: __dirname,
     exe: app.getPath("exe"),
+    kind,
   });
-  if (result.ok) {
-    app.relaunch();
-    app.exit(0);
-  }
+  if (!result.ok) return result;
+  app.relaunch();
+  app.exit(0);
   return result;
 });
 

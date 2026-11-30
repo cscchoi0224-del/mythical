@@ -2,11 +2,13 @@
 """Overlay desktop/windows onto the Mythical Windows zip.
 
 The Electron binary stays in the last GitHub release. Shell scripts in
-desktop/windows replace resources/app, then the zip can be uploaded again.
-Also writes public/windows-shell.zip for the in-app update button.
+desktop/windows replace resources/app. The web build under
+desktop/windows/web is a separate windows-web.zip so the emergency shell
+update stays small. A full installer still contains both.
 """
 
 import argparse
+import json
 import subprocess
 import sys
 import zipfile
@@ -14,35 +16,74 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
+WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-2.0.zip"
+ASSET = "Mythical-Windows-3.0-Beta.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v2.0"
+TAG = "v3.0-beta"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
 
+def ignored(path: Path) -> bool:
+    return path.name.startswith(".") or "__pycache__" in path.parts
+
+
 def shell_paths():
-    return [path for path in SHELL.rglob("*") if path.is_file() and not path.name.startswith(".")]
+    return [
+        path
+        for path in SHELL.rglob("*")
+        if path.is_file() and not ignored(path) and "web" not in path.relative_to(SHELL).parts
+    ]
+
+
+def web_paths():
+    if not (WEB / "server" / "index.mjs").is_file():
+        return []
+    return [path for path in WEB.rglob("*") if path.is_file() and not ignored(path)]
+
+
+def write_zip(dest: Path, files: list[tuple[str, Path]]):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for name, path in files:
+            zout.write(path, name)
+    print(f"packed {dest} ({dest.stat().st_size} bytes, {len(files)} files)")
+    return dest
 
 
 def write_shell_zip():
-    dest = ROOT / "public" / "windows-shell.zip"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-        for path in shell_paths():
-            zout.write(path, path.relative_to(SHELL).as_posix())
-    print(f"shell {dest} ({dest.stat().st_size} bytes)")
-    return dest
+    files = [(path.relative_to(SHELL).as_posix(), path) for path in shell_paths()]
+    return write_zip(ROOT / "public" / "windows-shell.zip", files)
+
+
+def write_web_zip():
+    paths = web_paths()
+    if not paths:
+        print("skip windows-web.zip：還沒有 desktop/windows/web，請先 npm run build:desktop")
+        return None
+    version = SHELL / "version.json"
+    files = [(path.relative_to(WEB).as_posix(), path) for path in paths]
+    if version.is_file() and not any(name == "version.json" for name, _path in files):
+        files.append(("version.json", version))
+    return write_zip(ROOT / "public" / "windows-web.zip", files)
 
 
 def shell_files():
     files = {}
     for path in shell_paths():
         files[PREFIX + path.relative_to(SHELL).as_posix()] = path.read_bytes()
+    for path in web_paths():
+        files[PREFIX + "web/" + path.relative_to(WEB).as_posix()] = path.read_bytes()
     icon = ROOT / "public" / "mythical.png"
     if icon.is_file():
         files[PREFIX + "mythical.png"] = icon.read_bytes()
+    version = json.loads((SHELL / "version.json").read_text(encoding="utf-8"))
+    web_version = WEB / "version.json"
+    if web_version.is_file():
+        built = json.loads(web_version.read_text(encoding="utf-8"))
+        if built.get("shell") != version.get("shell") or built.get("web") != version.get("web"):
+            raise SystemExit(f"版本不一致：殼 {version}，網頁 {built}")
     if not files:
         raise SystemExit(f"沒有殼檔案：{SHELL}")
     return files
@@ -73,6 +114,7 @@ def main():
     parser.add_argument("--shell-only", action="store_true")
     args = parser.parse_args()
     write_shell_zip()
+    web = write_web_zip()
     if args.shell_only:
         return
     base = args.base
@@ -87,11 +129,13 @@ def main():
     if args.upload:
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 2.0", "--notes", "Windows 版 2.0。"])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--prerelease", "--title", "Mythical 3.0 Beta", "--notes", "Windows 版 3.0 Beta。預設啟動本機服務，殼與網頁分開更新。"])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
-        print("uploaded", ASSET, "and windows-shell.zip")
+        if web:
+            subprocess.check_call(["gh", "release", "upload", TAG, str(web), "--clobber", "--repo", REPO])
+        print("uploaded", ASSET, "windows-shell.zip" + (" and windows-web.zip" if web else ""))
 
 
 if __name__ == "__main__":

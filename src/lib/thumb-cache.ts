@@ -1,10 +1,16 @@
 const DB_NAME = "phoenix-thumbs";
 const STORE = "thumbs";
-const DB_VERSION = 2;
+const META = "meta";
+const DB_VERSION = 3;
+const MAX_MEMORY = 240;
+const MAX_ROWS = 500;
+const MAX_BYTES = 96 * 1024 * 1024;
 
 const memory = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 let opening: Promise<IDBDatabase | null> | null = null;
+
+type Meta = { at: number; bytes: number; remote: string };
 
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -13,8 +19,10 @@ function openDb(): Promise<IDBDatabase | null> {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (db.objectStoreNames.contains(STORE)) db.deleteObjectStore(STORE);
-      db.createObjectStore(STORE);
+      for (const name of [STORE, META]) {
+        if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+        db.createObjectStore(name);
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => {
@@ -26,32 +34,88 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 function remember(id: string, url: string) {
-  if (memory.has(id)) return memory.get(id) ?? url;
+  if (memory.has(id)) memory.delete(id);
   memory.set(id, url);
+  while (memory.size > MAX_MEMORY) {
+    const oldest = memory.keys().next().value;
+    if (!oldest) break;
+    const prev = memory.get(oldest) ?? "";
+    memory.delete(oldest);
+    if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+  }
   return url;
 }
 
-async function readBlob(id: string): Promise<Blob | null> {
-  const db = await openDb();
-  if (!db) return null;
+function readRecord(db: IDBDatabase, store: string, id: string): Promise<unknown> {
   return new Promise((resolve) => {
-    const request = db.transaction(STORE).objectStore(STORE).get(id);
-    request.onsuccess = () => {
-      const blob = request.result as Blob | undefined;
-      resolve(blob instanceof Blob ? blob : null);
-    };
+    const request = db.transaction(store).objectStore(store).get(id);
+    request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(null);
   });
 }
 
-async function writeBlob(id: string, blob: Blob) {
+async function readBlob(id: string, remote: string): Promise<Blob | null> {
+  const db = await openDb();
+  if (!db) return null;
+  const meta = (await readRecord(db, META, id)) as Meta | null;
+  if (meta?.remote && remote && meta.remote !== remote) {
+    await drop(db, id);
+    return null;
+  }
+  const blob = await readRecord(db, STORE, id);
+  return blob instanceof Blob ? blob : null;
+}
+
+function drop(db: IDBDatabase, id: string) {
+  return new Promise<void>((resolve) => {
+    const tx = db.transaction([STORE, META], "readwrite");
+    tx.objectStore(STORE).delete(id);
+    tx.objectStore(META).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+    tx.onabort = () => resolve();
+  });
+}
+
+async function prune(db: IDBDatabase) {
+  const rows = await new Promise<{ id: string; meta: Meta }[]>((resolve) => {
+    const out: { id: string; meta: Meta }[] = [];
+    const request = db.transaction(META).objectStore(META).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(out);
+        return;
+      }
+      const meta = cursor.value as Meta;
+      if (meta && typeof cursor.key === "string") out.push({ id: cursor.key, meta });
+      cursor.continue();
+    };
+    request.onerror = () => resolve(out);
+  });
+  rows.sort((a, b) => b.meta.at - a.meta.at);
+  let bytes = 0;
+  const stale: string[] = [];
+  rows.forEach((row, index) => {
+    bytes += row.meta.bytes || 0;
+    if (index >= MAX_ROWS || bytes > MAX_BYTES) stale.push(row.id);
+  });
+  for (const id of stale) await drop(db, id);
+}
+
+async function writeBlob(id: string, blob: Blob, remote: string) {
   const db = await openDb();
   if (!db) return;
+  const meta: Meta = { at: Date.now(), bytes: blob.size, remote };
   await new Promise<void>((resolve) => {
-    const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(blob, id);
-    request.onsuccess = () => resolve();
-    request.onerror = () => resolve();
+    const tx = db.transaction([STORE, META], "readwrite");
+    tx.objectStore(STORE).put(blob, id);
+    tx.objectStore(META).put(meta, id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+    tx.onabort = () => resolve();
   });
+  await prune(db);
 }
 
 export function peekThumb(id: string) {
@@ -65,7 +129,7 @@ export function loadThumb(id: string, remote: string): Promise<string> {
   if (running) return running;
   const task = (async () => {
     try {
-      const cached = await readBlob(id);
+      const cached = await readBlob(id, remote);
       if (cached) return remember(id, URL.createObjectURL(cached));
       if (!remote) return "";
       if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote);
@@ -73,7 +137,7 @@ export function loadThumb(id: string, remote: string): Promise<string> {
       if (!response.ok) return "";
       const blob = await response.blob();
       if (!blob.type.startsWith("image/") || blob.size < 32) return "";
-      await writeBlob(id, blob);
+      await writeBlob(id, blob, remote);
       return remember(id, URL.createObjectURL(blob));
     } catch {
       return "";

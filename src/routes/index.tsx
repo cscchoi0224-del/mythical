@@ -1,5 +1,6 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { LinkMode } from "@/components/link-mode";
 import { MistRoot } from "@/components/mist/MistApp";
 import { MagnetDock } from "@/components/magnet-dock";
 import { SettingsHub } from "@/components/settings-hub";
@@ -45,6 +46,14 @@ function MythicalApp() {
   }, [theme]);
 
   useEffect(() => {
+    for (const file of ["/phoenix.png", "/chimera.png", "/mythical.png"]) {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = withAppPrefix(file);
+    }
+  }, []);
+
+  useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("realm");
     if (requested !== "phoenix" && requested !== "chimera") return;
     const apply = () => useRealm.getState().setRealm(requested);
@@ -86,6 +95,7 @@ function MythicalApp() {
         </>
       )}
       <SettingsHub shell={settingsShell} initial={mode} />
+      <LinkMode />
     </div>
   );
 }

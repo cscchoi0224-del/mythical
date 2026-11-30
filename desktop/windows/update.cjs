@@ -5,12 +5,14 @@ const os = require("node:os");
 const path = require("node:path");
 const zlib = require("node:zlib");
 
-const MAX_BYTES = 30 * 1024 * 1024;
+const MAX_SHELL = 30 * 1024 * 1024;
+const MAX_WEB = 180 * 1024 * 1024;
 let busy = false;
 
-const RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-shell\.zip$/i;
+const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-shell\.zip$/i;
+const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-web\.zip$/i;
 
-function allowed(url, pageUrl) {
+function allowed(url, pageUrl, kind) {
   let target;
   let page;
   try {
@@ -19,26 +21,28 @@ function allowed(url, pageUrl) {
   } catch {
     return false;
   }
-  if (target.protocol !== "https:" || !target.pathname.endsWith("/windows-shell.zip")) return false;
-  if (target.hostname === "github.com" && RELEASE.test(target.pathname)) return true;
+  const name = kind === "web" ? "/windows-web.zip" : "/windows-shell.zip";
+  const release = kind === "web" ? WEB_RELEASE : SHELL_RELEASE;
+  if (target.protocol !== "https:" || !target.pathname.endsWith(name)) return false;
+  if (target.hostname === "github.com" && release.test(target.pathname)) return true;
   if (target.hostname === "mythical-2.grok.me") return true;
   if (page && target.origin === page.origin) return true;
   return false;
 }
 
-function download(url, dest, left = 5) {
+function download(url, dest, maxBytes, left = 5) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/2.0",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.0-Beta",
         Accept: "application/octet-stream,application/zip,*/*",
       },
     }, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location && left > 0) {
         res.resume();
-        resolve(download(new URL(res.headers.location, url).href, dest, left - 1));
+        resolve(download(new URL(res.headers.location, url).href, dest, maxBytes, left - 1));
         return;
       }
       if (code !== 200) {
@@ -50,13 +54,13 @@ function download(url, dest, left = 5) {
       let got = 0;
       res.on("data", (chunk) => {
         got += chunk.length;
-        if (got > MAX_BYTES) req.destroy(new Error("更新包太大。"));
+        if (got > maxBytes) req.destroy(new Error("更新包太大。"));
       });
       res.pipe(file);
       file.on("finish", () => file.close(() => resolve()));
       file.on("error", reject);
     });
-    req.setTimeout(60000, () => req.destroy(new Error("下載更新逾時。")));
+    req.setTimeout(120000, () => req.destroy(new Error("下載更新逾時。")));
     req.on("error", reject);
   });
 }
@@ -99,6 +103,7 @@ function installInto(from, appDir) {
   if (!fs.existsSync(path.join(from, "main.cjs"))) throw new Error("更新包不完整。");
   fs.mkdirSync(appDir, { recursive: true });
   for (const name of fs.readdirSync(from)) {
+    if (name === "web") continue;
     const source = path.join(from, name);
     const target = path.join(appDir, name);
     fs.cpSync(source, target, { recursive: true, force: true });
@@ -106,23 +111,47 @@ function installInto(from, appDir) {
   if (!fs.existsSync(path.join(appDir, "main.cjs"))) throw new Error("複製後找不到主程式。");
 }
 
-async function startUpdate({ url, pageUrl, appDir }) {
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function installWeb(from, appDir) {
+  const incoming = readJson(path.join(from, "version.json")) || readJson(path.join(from, "public", "desktop-version.json"));
+  const shell = readJson(path.join(appDir, "version.json"));
+  if (!incoming?.web || !incoming?.shell) throw new Error("網頁包沒有版本號，已停止安裝。");
+  if (!fs.existsSync(path.join(from, "server", "index.mjs"))) throw new Error("網頁包不完整，找不到伺服器。");
+  if (shell?.shell && incoming.shell !== shell.shell) {
+    throw new Error(`這個網頁包要配合殼 ${incoming.shell}，現在的殼是 ${shell.shell}。請先更新殼，或改下同一版的網頁包。`);
+  }
+  const dest = path.join(appDir, "web");
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.cpSync(from, dest, { recursive: true });
+}
+
+async function startUpdate({ url, pageUrl, appDir, kind = "shell" }) {
   if (busy) return { ok: false, message: "正在更新。" };
-  if (!allowed(url, pageUrl)) return { ok: false, message: "這不是 Mythical 的更新包。" };
+  const web = kind === "web";
+  if (!allowed(url, pageUrl, web ? "web" : "shell")) return { ok: false, message: "這不是 Mythical 的更新包。" };
   if (!appDir) return { ok: false, message: "找不到程式資料夾。" };
   busy = true;
+  const maxBytes = web ? MAX_WEB : MAX_SHELL;
   const work = path.join(os.tmpdir(), `mythical-update-${Date.now()}`);
-  const zip = path.join(work, "windows-shell.zip");
+  const zip = path.join(work, web ? "windows-web.zip" : "windows-shell.zip");
   const out = path.join(work, "out");
   fs.mkdirSync(work, { recursive: true });
   try {
-    await download(url, zip);
+    await download(url, zip, maxBytes);
     const stat = fs.statSync(zip);
     const head = fs.readFileSync(zip).subarray(0, 2).toString();
-    if (stat.size < 1000 || stat.size > MAX_BYTES || head !== "PK") throw new Error("更新包不正確。");
+    if (stat.size < 1000 || stat.size > maxBytes || head !== "PK") throw new Error("更新包不正確。");
     unzip(zip, out);
-    installInto(out, appDir);
-    return { ok: true, message: "已換上新版本，正在重新開啟。" };
+    if (web) installWeb(out, appDir);
+    else installInto(out, appDir);
+    return { ok: true, message: web ? "已換上新的網頁，正在重新開啟。" : "已換上新版本，正在重新開啟。" };
   } catch (error) {
     busy = false;
     const text = error instanceof Error ? error.message : "沒有更新。";

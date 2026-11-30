@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 
 type SaveItem =
   | { kind: "magnet"; url: string; ask?: boolean }
@@ -25,12 +26,17 @@ export function magnetFolder() {
   return folderId;
 }
 
-export const useMagnetQueue = create<MagnetQueue>((set) => ({
-  item: null,
-  nonce: 0,
-  push: (url) => set((state) => ({ item: { kind: "magnet", url: url.trim() }, nonce: state.nonce + 1 })),
-  pushAsk: (url) => set((state) => ({ item: { kind: "magnet", url: url.trim(), ask: true }, nonce: state.nonce + 1 })),
-  pushShare: (url) => set((state) => ({ item: { kind: "share", url: url.trim() }, nonce: state.nonce + 1 })),
-  pushTorrent: (key, id, name) => set((state) => ({ item: { kind: "torrent", url: "", key, id, name }, nonce: state.nonce + 1 })),
-  clear: () => set({ item: null }),
-}));
+export const useMagnetQueue = create<MagnetQueue>()(
+  persist(
+    (set) => ({
+      item: null,
+      nonce: 0,
+      push: (url) => set((state) => ({ item: { kind: "magnet", url: url.trim() }, nonce: state.nonce + 1 })),
+      pushAsk: (url) => set((state) => ({ item: { kind: "magnet", url: url.trim(), ask: true }, nonce: state.nonce + 1 })),
+      pushShare: (url) => set((state) => ({ item: { kind: "share", url: url.trim() }, nonce: state.nonce + 1 })),
+      pushTorrent: (key, id, name) => set((state) => ({ item: { kind: "torrent", url: "", key, id, name }, nonce: state.nonce + 1 })),
+      clear: () => set({ item: null }),
+    }),
+    { name: "mythical-magnet-queue", partialize: (state) => ({ item: state.item, nonce: state.nonce }) },
+  ),
+);

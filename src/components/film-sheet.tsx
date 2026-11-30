@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { pikpakDetail, pikpakShareFile } from "@/lib/pikpak/fns";
 import { picturePayload, useShelf } from "@/lib/shelf";
+import { MediaVideo } from "@/components/media-video";
 import { desktopBridge, desktopPlay } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 import type { CloudFile, Creds, PlayChoice } from "@/lib/pikpak/types";
@@ -82,7 +83,6 @@ export function FilmSheet({
   }, [file, onAuthLost, onCaptcha, setCreds, share]);
 
   const current = choices.find((choice) => choice.id === picked) ?? choices[0];
-  const src = current ? withAppPrefix(`/api/media?u=${encodeURIComponent(current.url)}`) : "";
 
   async function openMpv() {
     const urls = choices.filter((choice) => choice.origin).map((choice) => choice.url);
@@ -126,8 +126,8 @@ export function FilmSheet({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="overflow-hidden rounded-xl bg-ink">
-            {src ? (
-              <video key={src} src={src} controls playsInline className="aspect-video w-full bg-black" poster={detail.thumbnailLink ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(detail.thumbnailLink)}`) : undefined} />
+            {current ? (
+              <MediaVideo url={current.url} className="aspect-video w-full bg-black" poster={detail.thumbnailLink ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(detail.thumbnailLink)}`) : undefined} />
             ) : (
               <div className="grid aspect-video place-items-center text-sm text-mist">{busy ? "正在取得直鏈" : "這部影片暫時沒有可播放的連結。"}</div>
             )}

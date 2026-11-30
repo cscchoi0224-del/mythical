@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Settings } from "@/components/library";
-import { desktopBridge, desktopShellUpdate } from "@/lib/desktop";
+import { desktopBridge, desktopShellUpdate, desktopWebUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/Mythical-Windows-2.0.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/Mythical-Windows-3.0-Beta.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -210,26 +210,62 @@ function BrowserSetting() {
 function AppSetting() {
   const [homeUrl, setHomeUrl] = useState("");
   const [note, setNote] = useState("");
-  useEffect(() => setHomeUrl(window.location.href), []);
+  const [linkText, setLinkText] = useState("");
+  useEffect(() => {
+    setHomeUrl(window.location.href);
+    void desktopBridge()?.link?.().then((link) => {
+      if (!link) return;
+      const where = link.mode === "local" ? "本機" : link.mode === "remote" ? "遠端" : "未連上";
+      const versions = [link.shell ? `殼 ${link.shell}` : "", link.web ? `網頁 ${link.web}` : ""].filter(Boolean).join(" · ");
+      setLinkText([where, versions, link.warning, link.error].filter(Boolean).join("。"));
+    });
+  }, []);
+  const onLoopback = typeof window !== "undefined" && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
   return (
     <div className="mx-auto max-w-lg space-y-4 text-sm">
+      <p className="text-[#f6f1e8]">{linkText || (onLoopback ? "本機" : "遠端")}</p>
+      <p className="text-xs text-[#8c7f72]">沒有網路時介面仍可打開。列表、播放與離線任務仍要連上 PikPak。Windows 版 3.0 Beta</p>
       <label className="block text-[#b7ab9d]">
         網址
         <input value={homeUrl} onChange={(event) => setHomeUrl(event.target.value)} placeholder="https://" className="mt-1 h-11 w-full rounded-lg border border-[#3c342c] bg-[#110e0b] px-3 text-[#f6f1e8]" />
       </label>
       {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
-      <p className="text-xs text-[#8c7f72]">Windows 版 2.0</p>
       <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-11 items-center rounded-lg border border-[#d4a15a] bg-[#3a2e22] px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download="Mythical-Windows-2.0.zip">下載 Windows 版</a>
+        <a className="inline-flex h-11 items-center rounded-lg border border-[#d4a15a] bg-[#3a2e22] px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download="Mythical-Windows-3.0-Beta.zip">下載 Windows 版</a>
         <button
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"
           onClick={() => {
-            setNote("正在下載更新…");
+            setNote("正在啟動本機服務…");
+            const useLocal = desktopBridge()?.useLocal;
+            if (!useLocal) {
+              setNote("本機服務只在 Windows 版裡。");
+              return;
+            }
+            void useLocal().then((result) => setNote(result?.ok ? "已改回本機。" : result?.message || "本機服務沒有起來。"));
+          }}
+        >
+          使用本機
+        </button>
+        <button
+          type="button"
+          className="h-11 rounded-lg border border-[#3c342c] px-4"
+          onClick={() => {
+            setNote("正在下載殼更新…");
             void desktopShellUpdate().then((result) => setNote(result.message));
           }}
         >
-          自動更新
+          只更新殼
+        </button>
+        <button
+          type="button"
+          className="h-11 rounded-lg border border-[#3c342c] px-4"
+          onClick={() => {
+            setNote("正在下載網頁更新…");
+            void desktopWebUpdate().then((result) => setNote(result.message));
+          }}
+        >
+          更新網頁
         </button>
         <button
           type="button"
@@ -237,7 +273,7 @@ function AppSetting() {
           onClick={() => {
             const next = homeUrl.trim();
             if (!/^https?:\/\//i.test(next)) {
-              setNote("請貼上 http 或 https 網址。");
+              setNote("請貼上 http 或 https 網址。檔案路徑不行。");
               return;
             }
             const setHome = desktopBridge()?.setHome;
@@ -245,7 +281,7 @@ function AppSetting() {
               setNote("更換網址只在 Windows 版裡生效。");
               return;
             }
-            void setHome(next).then((result) => setNote(result?.ok ? "已更換網址。" : result?.message || "沒有更換。"));
+            void setHome(next).then((result) => setNote(result?.ok ? (result.mode === "local" ? "已改用本機。" : "已改用遠端。") : result?.message || "沒有更換。"));
           }}
         >
           更換網址

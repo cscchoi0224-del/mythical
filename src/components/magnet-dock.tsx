@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { pikpakOfflineCancel, pikpakOfflineList, pikpakOfflineSave, pikpakShareOpen, pikpakShareSave } from "@/lib/pikpak/fns";
 import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
+import { desktopBridge } from "@/lib/desktop";
 import { useShelf, preferredFolder } from "@/lib/shelf";
 import { formatBytes, parseShare } from "@/lib/files";
 import { originalFile } from "@/lib/mist/tg";
@@ -76,13 +77,34 @@ function matches(card: Card, task: Task) {
   return hay.includes(needle) || needle.includes(taskUrl);
 }
 
+const CARD_KEY = "mythical-offline-cards";
+
+function reviveCards(raw: unknown): Card[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item, index) => {
+    const card = item as Card;
+    if (!card?.url || card.leaving || card.phase === "PHASE_TYPE_COMPLETE") return [];
+    if (card.kind !== "magnet" && card.kind !== "share" && card.kind !== "torrent") return [];
+    return [{ ...card, id: Date.now() + index, leaving: false }];
+  }).slice(0, 4);
+}
+
+function readStoredCards() {
+  try {
+    return reviveCards(JSON.parse(localStorage.getItem(CARD_KEY) || "[]"));
+  } catch {
+    return [];
+  }
+}
+
 export function MagnetDock() {
   const nonce = useMagnetQueue((state) => state.nonce);
-  const [cards, setCards] = useState<Card[]>([]);
+  const [cards, setCards] = useState<Card[]>(() => readStoredCards());
   const cardsRef = useRef(cards);
   const seen = useRef(0);
   const armed = useRef(new Set<number>());
   const dropped = useRef(new Set<number>());
+  const resumed = useRef(false);
   cardsRef.current = cards;
 
   function stopped(id: number) {
@@ -338,6 +360,35 @@ export function MagnetDock() {
       });
     }, 2000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const keep = cards.filter((card) => !card.leaving && card.phase !== "PHASE_TYPE_COMPLETE" && card.url).slice(0, 4);
+    try {
+      localStorage.setItem(CARD_KEY, JSON.stringify(keep));
+    } catch { /* the shell file is the second copy */ }
+    if (keep.length || resumed.current) void desktopBridge()?.saveQueue?.(keep);
+  }, [cards]);
+
+  const bootCards = useRef(cards);
+  useEffect(() => {
+    if (resumed.current) return;
+    resumed.current = true;
+    const resume = (list: Card[]) => {
+      for (const card of list) {
+        if (card.kind === "magnet" && card.phase !== "ask" && card.url && !card.taskId) void saveMagnet(card.id, card.url);
+      }
+    };
+    if (bootCards.current.length) {
+      resume(bootCards.current);
+      return;
+    }
+    void desktopBridge()?.loadQueue?.().then((result) => {
+      const list = reviveCards(result?.cards);
+      if (!list.length) return;
+      setCards(list);
+      resume(list);
+    });
   }, []);
 
   useEffect(() => {

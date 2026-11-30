@@ -134,7 +134,28 @@ async function asData(file, video) {
   return `data:image/jpeg;base64,${data.toString("base64")}`;
 }
 
+function pruneCache(cacheDir) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(cacheDir).filter((name) => name.endsWith(".jpg")).map((name) => {
+      const full = path.join(cacheDir, name);
+      const stat = fs.statSync(full);
+      return { full, mtime: stat.mtimeMs, size: stat.size };
+    });
+  } catch {
+    return;
+  }
+  entries.sort((a, b) => b.mtime - a.mtime);
+  let used = 0;
+  entries.forEach((entry, index) => {
+    used += entry.size;
+    if (index >= 800 || used > 180 * 1024 * 1024) fs.rmSync(entry.full, { force: true });
+  });
+}
+
 async function thumbs(cacheDir, directory, files, onOne, canceled) {
+  fs.mkdirSync(cacheDir, { recursive: true });
+  pruneCache(cacheDir);
   const queue = (Array.isArray(files) ? files : []).filter((file) => {
     const ext = path.extname(String(file.path || "")).slice(1).toLowerCase();
     return VIDEO.has(ext) && file.path && inside(directory, file.path);

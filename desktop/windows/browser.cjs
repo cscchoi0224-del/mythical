@@ -4,6 +4,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { installBlock } = require("./block.cjs");
 const { createExtensions } = require("./extensions.cjs");
+const { isLoopback, readStatus } = require("./link.cjs");
 
 const PARTITION = "persist:mythical-browser";
 
@@ -89,6 +90,10 @@ function magnetName(url) {
 
 function startPage() {
   return pathToFileURL(path.join(__dirname, "start.html")).href;
+}
+
+function linkStatus() {
+  return readStatus(path.join(app.getPath("userData"), "link.json"));
 }
 
 function readEdgeFavorites() {
@@ -490,6 +495,7 @@ function installBrowser(win, readHome) {
     return {
       activeId,
       home: readHome(),
+      link: linkStatus(),
       favorites: readEdgeFavorites(),
       tabs: [...tabs.values()].map((tab) => ({
         id: tab.id,
@@ -1217,7 +1223,26 @@ function installBrowser(win, readHome) {
     openStart() {
       if (started) return;
       started = true;
+      const home = readHome();
+      const status = linkStatus();
+      const deadLocal = Boolean(home) && isLoopback(home) && status.ok === false;
+      if (home && !deadLocal) {
+        const opened = openApp("phoenix");
+        if (opened && opened.ok) return;
+      }
       createTab(startPage(), "start");
+    },
+    applyHome() {
+      const home = readHome();
+      let opened = false;
+      for (const tab of tabs.values()) {
+        if (tab.kind !== "phoenix" && tab.kind !== "chimera") continue;
+        const next = appUrl(tab.kind);
+        if (next) void tab.view.webContents.loadURL(next);
+        opened = true;
+      }
+      if (!opened && home) openApp("phoenix");
+      push();
     },
     isDock(sender) {
       return Boolean(dockView && sender && sender.id === dockView.webContents.id);

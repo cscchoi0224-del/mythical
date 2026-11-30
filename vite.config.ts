@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -175,7 +176,11 @@ function authPopupPlugin(): Plugin {
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
-export default defineConfig(({ command, isPreview }) => ({
+export default defineConfig(({ command, isPreview, mode }) => {
+  const desktop = mode === "desktop";
+  const stub = fileURLToPath(new URL("./src/lib/desktop-pglite-stub.ts", import.meta.url));
+  const desktopOut = fileURLToPath(new URL("./desktop/windows/web", import.meta.url));
+  return {
   server: {
     host: "0.0.0.0",
     port: 8080,
@@ -186,7 +191,16 @@ export default defineConfig(({ command, isPreview }) => ({
     port: 8081,
     strictPort: true,
   },
-  resolve: { tsconfigPaths: true },
+  resolve: {
+    tsconfigPaths: true,
+    alias: desktop ? { "@electric-sql/pglite": stub } : {},
+  },
+  define: desktop
+    ? {
+        "process.env.MYTHICAL_DESKTOP": JSON.stringify("1"),
+        "import.meta.env.VITE_MYTHICAL_DESKTOP": JSON.stringify("1"),
+      }
+    : undefined,
   plugins: [
     teleprotoMediaPlugin(),
     pgliteBootstrapPlugin(),
@@ -201,14 +215,20 @@ export default defineConfig(({ command, isPreview }) => ({
     ...(command === "build" || isPreview
       ? [
           nitro({
-            preset: "vercel",
-            // Auto-registers server/middleware/* (the PWA install page +
-            // manifest + head-tag middleware). Nitro v3 defaults serverDir to
-            // false, so removing this silently unwires /?install=1 on deploys.
+            preset: desktop ? "node-server" : "vercel",
             serverDir: "./server",
+            ...(desktop
+              ? {
+                  serveStatic: true,
+                  minify: true,
+                  output: { dir: desktopOut },
+                  alias: { "@electric-sql/pglite": stub },
+                }
+              : {}),
           }),
         ]
       : []),
     viteReact(),
   ],
-}));
+  };
+});

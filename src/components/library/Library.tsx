@@ -1723,15 +1723,15 @@ export function Library() {
 			...picturePayload()
 		};
 		const local = await desktopPlay(payload);
-		if (local) {
-			setNote(local.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local.message || "沒有打開。");
+		if (local?.ok) {
+			setNote([local.dlss, local.hdr].filter(Boolean).join(" "));
 			return;
 		}
 		setWebPlay({
 			items: result.links.map((link) => ({ url: link.url, title: file.name, blob: false })),
 			index: 0
 		});
-		setNote("");
+		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
 	}
 	function clickCard(file) {
 		if (file.kind === "drive#folder" || !isVideo(file)) {
@@ -1892,8 +1892,8 @@ export function Library() {
 			...picturePayload()
 		};
 		const local = await desktopPlay(payload);
-		if (local) {
-			setNote(local.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local.message || "清單直鏈取得失敗。");
+		if (local?.ok) {
+			setNote([local.dlss, local.hdr].filter(Boolean).join(" "));
 			return;
 		}
 		setWebPlay({
@@ -1904,7 +1904,7 @@ export function Library() {
 			})),
 			index: 0
 		});
-		setNote("");
+		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
 	}
 	async function makeMcp() {
 		const creds = useShelf.getState().creds;

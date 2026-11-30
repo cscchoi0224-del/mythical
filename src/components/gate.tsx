@@ -5,7 +5,7 @@ import { pikpakLogin } from "@/lib/pikpak/fns";
 import { clearLogin, readLogin, useShelf, writeLogin } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/Mythical-Windows-2.0.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/Mythical-Windows-3.0-Beta.zip";
 
 function makeDeviceId() {
   const bytes = new Uint8Array(16);
@@ -126,7 +126,7 @@ export function Gate() {
             ) : null}
           </form>
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <a href={WINDOWS_PAGE} download="Mythical-Windows-2.0.zip" className="inline-flex text-sm text-mist underline underline-offset-4">
+            <a href={WINDOWS_PAGE} download="Mythical-Windows-3.0-Beta.zip" className="inline-flex text-sm text-mist underline underline-offset-4">
               下載 Windows 版
             </a>
             <button

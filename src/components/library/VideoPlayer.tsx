@@ -1,12 +1,11 @@
 // @ts-nocheck
 import { jsx, jsxs } from "react/jsx-runtime";
 import { X } from "lucide-react";
-import { withAppPrefix } from "@/lib/prefix";
+import { MediaVideo } from "@/components/media-video";
 
 export function WebPlayer({ items, index, onIndex, onClose }) {
 	const item = items[index];
 	if (!item) return null;
-	const src = item.blob ? item.url : withAppPrefix(`/api/media?u=${encodeURIComponent(item.url)}`);
 	return /* @__PURE__ */ jsxs("div", {
 		className: "fixed inset-0 z-40 flex flex-col bg-ink",
 		role: "dialog",
@@ -24,12 +23,10 @@ export function WebPlayer({ items, index, onIndex, onClose }) {
 				onClick: onClose,
 				children: /* @__PURE__ */ jsx(X, { className: "size-5" })
 			})]
-		}), /* @__PURE__ */ jsx("video", {
-			key: src,
-			src,
-			controls: true,
+		}), /* @__PURE__ */ jsx(MediaVideo, {
+			url: item.url,
+			blob: Boolean(item.blob),
 			autoPlay: true,
-			playsInline: true,
 			className: "min-h-0 w-full flex-1 bg-black",
 			onWheel: (event) => {
 				const video = event.currentTarget;

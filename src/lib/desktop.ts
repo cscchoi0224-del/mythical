@@ -35,6 +35,21 @@ export type DesktopDownloadProgress = {
   threads: number;
 };
 
+export type DesktopLink = {
+  ok?: boolean;
+  mode?: "local" | "remote" | "off" | string;
+  url?: string;
+  home?: string;
+  error?: string;
+  localError?: string;
+  warning?: string;
+  shell?: string;
+  web?: string;
+  expectedWeb?: string;
+  match?: boolean;
+  media?: boolean;
+};
+
 type DesktopBridge = {
   desktop?: boolean;
   play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
@@ -44,10 +59,15 @@ type DesktopBridge = {
   playLocalFinish?: (body: { id: string } & Partial<DesktopPlayBody>) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
   browserSettings?: () => Promise<{ ok?: boolean; message?: string }>;
   closeSettings?: () => Promise<{ ok?: boolean }>;
-  setHome?: (url: string) => Promise<{ ok?: boolean; message?: string }>;
+  setHome?: (url: string) => Promise<{ ok?: boolean; message?: string; mode?: string; url?: string }>;
+  link?: () => Promise<DesktopLink>;
+  useLocal?: () => Promise<{ ok?: boolean; message?: string; url?: string }>;
+  mediaFallback?: (url: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
+  saveQueue?: (cards: unknown) => Promise<{ ok?: boolean }>;
+  loadQueue?: () => Promise<{ ok?: boolean; cards?: unknown[] }>;
   search?: () => Promise<{ engine?: string }>;
   setSearch?: (engine: string) => Promise<{ ok?: boolean; engine?: string }>;
-  update?: (body: { url: string }) => Promise<{ ok?: boolean; message?: string }>;
+  update?: (body: { url: string; kind?: "shell" | "web" }) => Promise<{ ok?: boolean; message?: string }>;
   pickFolder?: () => Promise<{ ok?: boolean; path?: string; name?: string }>;
   download?: (body: { id: string; url: string; directory: string; name: string; threads?: number }) => Promise<{ ok?: boolean; message?: string }>;
   cancelDownload?: (id: string) => Promise<{ ok?: boolean }>;
@@ -65,17 +85,17 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/windows-shell.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
 
-export async function desktopShellUpdate(): Promise<{ ok: boolean; message: string }> {
+async function runUpdate(kind: "shell" | "web", release: string, samePath: string) {
   const update = desktopBridge()?.update;
   if (!update) return { ok: false, message: "請先下載並安裝這一次新的 Windows 版。之後這個按鈕就會自動更新。" };
-  const sameOrigin = new URL("/windows-shell.zip", window.location.href).href;
-  const urls = [sameOrigin, SHELL_RELEASE];
+  const sameOrigin = new URL(samePath, window.location.href).href;
   let message = "沒有更新。";
-  for (const url of urls) {
+  for (const url of [sameOrigin, release]) {
     try {
-      const result = await update({ url });
+      const result = await update({ url, kind });
       if (result?.ok) return { ok: true, message: result.message || "正在更新，完成後會自己打開。" };
       message = result?.message || message;
     } catch {
@@ -83,6 +103,14 @@ export async function desktopShellUpdate(): Promise<{ ok: boolean; message: stri
     }
   }
   return { ok: false, message };
+}
+
+export async function desktopShellUpdate(): Promise<{ ok: boolean; message: string }> {
+  return runUpdate("shell", SHELL_RELEASE, "/windows-shell.zip");
+}
+
+export async function desktopWebUpdate(): Promise<{ ok: boolean; message: string }> {
+  return runUpdate("web", WEB_RELEASE, "/windows-web.zip");
 }
 
 export function desktopPlay(body: DesktopPlayBody) {
