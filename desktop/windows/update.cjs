@@ -15,7 +15,6 @@ const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/
 const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-web\.zip$/i;
 const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-shell.zip";
 const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
-const SITE = "https://mythical-2.grok.me";
 
 function allowed(url, pageUrl, kind) {
   let target;
@@ -74,82 +73,7 @@ function downloadWithNode(url, dest, maxBytes, left) {
   });
 }
 
-function downloadWithNet(net, url, dest, maxBytes, left) {
-  return new Promise((resolve, reject) => {
-    let request;
-    try {
-      request = net.request({ method: "GET", url, redirect: "manual" });
-    } catch {
-      resolve(downloadWithNode(url, dest, maxBytes, left));
-      return;
-    }
-    request.setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.0-Beta");
-    request.setHeader("Accept", "application/octet-stream,application/zip,*/*");
-    const timer = setTimeout(() => {
-      try { request.abort(); } catch { /* already closed */ }
-      reject(new Error("下載更新逾時。"));
-    }, 120000);
-    request.on("response", (res) => {
-      const code = res.statusCode || 0;
-      const location = res.headers.location || res.headers.Location;
-      if (code >= 300 && code < 400 && location && left > 0) {
-        res.on("data", () => {});
-        res.on("end", () => {
-          clearTimeout(timer);
-          resolve(downloadWithNet(net, new URL(location, url).href, dest, maxBytes, left - 1));
-        });
-        return;
-      }
-      if (code !== 200) {
-        res.on("data", () => {});
-        res.on("end", () => {
-          clearTimeout(timer);
-          reject(new Error(`更新包下載失敗（${code}）。`));
-        });
-        return;
-      }
-      const file = fs.createWriteStream(dest);
-      let got = 0;
-      let failed = false;
-      const fail = (error) => {
-        if (failed) return;
-        failed = true;
-        clearTimeout(timer);
-        file.destroy();
-        reject(error);
-      };
-      res.on("data", (chunk) => {
-        got += chunk.length;
-        if (got > maxBytes) {
-          try { request.abort(); } catch { /* already closed */ }
-          fail(new Error("更新包太大。"));
-          return;
-        }
-        file.write(chunk);
-      });
-      res.on("end", () => {
-        if (failed) return;
-        clearTimeout(timer);
-        file.end(() => resolve());
-      });
-      res.on("error", fail);
-      file.on("error", fail);
-    });
-    request.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error instanceof Error ? error : new Error("下載更新失敗。"));
-    });
-    request.end();
-  });
-}
-
 function download(url, dest, maxBytes, left = 5) {
-  if (left === 5) {
-    try {
-      const net = require("electron").net;
-      if (net?.request) return downloadWithNet(net, url, dest, maxBytes, left);
-    } catch { /* plain Node has no Electron network stack */ }
-  }
   return downloadWithNode(url, dest, maxBytes, left);
 }
 
@@ -284,7 +208,7 @@ async function installFrom({ url, pageUrl, appDir, exe, kind = "shell" }) {
         return { ok: true, defer: true, message: "檔案被佔用。正在退出後換上，請稍等它自己打開。" };
       } catch { /* the message below is clearer than a second failure */ }
     }
-    return { ok: false, message: locked ? "程式檔案被本機服務佔用。請完全退出後，到發布頁下載整包蓋掉。" : text };
+    return { ok: false, message: locked ? "程式檔案被本機服務佔用。請完全退出後，到發布頁下載整包蓋掉。" : /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN/i.test(`${code} ${text}`) ? "連不上更新伺服器。請用瀏覽器下載整包。" : text };
   }
 }
 
@@ -292,7 +216,7 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   if (busy) return { ok: false, message: "正在更新。" };
   const web = kind === "web";
   const urls = [];
-  for (const item of [url, ...(web ? [WEB_URL, `${SITE}/windows-web.zip`] : [SHELL_URL, `${SITE}/windows-shell.zip`])]) {
+  for (const item of [url, ...(web ? [WEB_URL] : [SHELL_URL])]) {
     if (item && !urls.includes(item)) urls.push(item);
   }
   busy = true;
