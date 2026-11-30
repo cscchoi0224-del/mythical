@@ -196,6 +196,7 @@ if (!gotLock) {
       warning: versions.warning,
       shell: versions.shell,
       web: versions.web,
+      build: versions.build,
       expectedWeb: versions.expectedWeb,
       match: versions.match,
       media: Boolean(media.ok),
@@ -264,6 +265,8 @@ ipcMain.handle("pianxia:queue-load", () => {
 
 ipcMain.handle("pianxia:update", async (event, body) => {
   const kind = body?.kind === "web" ? "web" : "shell";
+  await stopLocalService();
+  stopMediaProxy();
   const result = await startUpdate({
     url: body?.url,
     pageUrl: event.sender.getURL(),
@@ -271,8 +274,19 @@ ipcMain.handle("pianxia:update", async (event, body) => {
     exe: app.getPath("exe"),
     kind,
   });
-  if (!result.ok) return result;
-  app.relaunch();
+  if (!result.ok) {
+    const userData = app.getPath("userData");
+    const local = await startLocalService({ root: __dirname, userData, force: true });
+    publishLink({
+      ok: Boolean(local.ok),
+      mode: local.ok ? "local" : "off",
+      url: local.url || "",
+      error: local.ok ? "" : local.error,
+      localError: local.ok ? "" : local.error,
+    });
+    return result;
+  }
+  if (!result.defer) app.relaunch();
   app.exit(0);
   return result;
 });

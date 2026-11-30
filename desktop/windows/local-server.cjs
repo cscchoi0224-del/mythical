@@ -185,13 +185,32 @@ function stopLocalService() {
   generation += 1;
   clearTimeout(restartTimer);
   const pid = child?.pid || adoptedPid;
-  if (child && !child.killed) {
-    try { child.kill(); } catch { /* already gone */ }
+  const proc = child;
+  child = null;
+  adoptedPid = 0;
+  state = { ...state, ok: false, url: "", port: 0 };
+  if (proc && !proc.killed) {
+    try { proc.kill(); } catch { /* already gone */ }
   } else if (pid) {
     try { process.kill(pid); } catch { /* already gone */ }
   }
-  child = null;
-  adoptedPid = 0;
+  return new Promise((resolve) => {
+    if (!pid || !alive(pid)) {
+      resolve();
+      return;
+    }
+    const timer = setInterval(() => {
+      if (!alive(pid)) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 100);
+    setTimeout(() => {
+      clearInterval(timer);
+      try { process.kill(pid); } catch { /* already gone */ }
+      resolve();
+    }, 2500);
+  });
 }
 
 function localServiceState() {

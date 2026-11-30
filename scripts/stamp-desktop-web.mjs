@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,8 +11,11 @@ try {
   console.error("找不到本機伺服器。請先完成 vite build --mode desktop。");
   process.exit(1);
 }
-const pair = { shell: shellVersion.shell, web: shellVersion.web };
+const pair = { shell: shellVersion.shell, web: shellVersion.web, build: shellVersion.build || "" };
 mkdirSync(join(webRoot, "public"), { recursive: true });
 writeFileSync(join(webRoot, "version.json"), JSON.stringify(pair));
 writeFileSync(join(webRoot, "public/desktop-version.json"), JSON.stringify({ ...pair, kind: "desktop" }));
-console.log(`stamped desktop web ${pair.shell}`);
+for (const name of ["windows-shell.zip", "windows-web.zip"]) {
+  rmSync(join(webRoot, "public", name), { force: true });
+}
+console.log(`stamped desktop web ${pair.shell}${pair.build ? ` ${pair.build}` : ""}`);

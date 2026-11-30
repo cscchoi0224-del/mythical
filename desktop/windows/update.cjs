@@ -1,8 +1,10 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 const zlib = require("node:zlib");
 
 const MAX_SHELL = 30 * 1024 * 1024;
@@ -132,7 +134,30 @@ function installWeb(from, appDir) {
   fs.cpSync(from, dest, { recursive: true });
 }
 
-async function startUpdate({ url, pageUrl, appDir, kind = "shell" }) {
+function fileHash(file) {
+  try {
+    return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  } catch {
+    return "";
+  }
+}
+
+function scheduleWindowsApply({ from, appDir, exe, web }) {
+  const cmd = path.join(os.tmpdir(), "mythical-apply-update.cmd");
+  const dest = web ? path.join(appDir, "web") : appDir;
+  const skipWeb = web ? "" : " /XD web";
+  const lines = [
+    "@echo off",
+    "timeout /t 3 /nobreak >nul",
+    `robocopy "${from}" "${dest}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS${skipWeb}`,
+    `if exist "${exe}" start "" "${exe}"`,
+  ];
+  fs.writeFileSync(cmd, `${lines.join("\r\n")}\r\n`, "utf8");
+  const proc = spawn("cmd.exe", ["/d", "/c", cmd], { detached: true, stdio: "ignore", windowsHide: true });
+  proc.unref();
+}
+
+async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   if (busy) return { ok: false, message: "正在更新。" };
   const web = kind === "web";
   if (!allowed(url, pageUrl, web ? "web" : "shell")) return { ok: false, message: "這不是 Mythical 的更新包。" };
@@ -145,6 +170,13 @@ async function startUpdate({ url, pageUrl, appDir, kind = "shell" }) {
   fs.mkdirSync(work, { recursive: true });
   try {
     await download(url, zip, maxBytes);
+    const baked = path.join(appDir, "web", "public", web ? "windows-web.zip" : "windows-shell.zip");
+    const got = fileHash(zip);
+    const old = fileHash(baked);
+    if (got && old && got === old) {
+      busy = false;
+      return { ok: false, message: "抓到的是程式自己帶的舊包，已略過。" };
+    }
     const stat = fs.statSync(zip);
     const head = fs.readFileSync(zip).subarray(0, 2).toString();
     if (stat.size < 1000 || stat.size > maxBytes || head !== "PK") throw new Error("更新包不正確。");
@@ -153,9 +185,16 @@ async function startUpdate({ url, pageUrl, appDir, kind = "shell" }) {
     else installInto(out, appDir);
     return { ok: true, message: web ? "已換上新的網頁，正在重新開啟。" : "已換上新版本，正在重新開啟。" };
   } catch (error) {
-    busy = false;
     const text = error instanceof Error ? error.message : "沒有更新。";
-    return { ok: false, message: text.includes("EPERM") || text.includes("EBUSY") ? "程式檔案被佔用，請先完全退出再按一次自動更新。" : text };
+    const locked = /EPERM|EBUSY|EACCES/i.test(text);
+    if (locked && process.platform === "win32" && exe && fs.existsSync(path.join(out, web ? "server" : "main.cjs"))) {
+      try {
+        scheduleWindowsApply({ from: out, appDir, exe, web });
+        return { ok: true, defer: true, message: "檔案被佔用。正在退出後換上，請稍等它自己打開。" };
+      } catch { /* the message below is clearer than a second failure */ }
+    }
+    busy = false;
+    return { ok: false, message: locked ? "程式檔案被本機服務佔用。請完全退出後，到發布頁下載整包蓋掉。" : text };
   }
 }
 
