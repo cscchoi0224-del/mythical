@@ -71,6 +71,8 @@ export function Library() {
 	const defaultSort = useShelf((s) => s.defaultSort);
 	const cardSize = useShelf((s) => s.cardSize);
 	const setCardSize = useShelf((s) => s.setCardSize);
+	const fileKind = useShelf((s) => s.fileKind);
+	const setFileKind = useShelf((s) => s.setFileKind);
 	const pins = useShelf((s) => s.pins);
 	const addPins = useShelf((s) => s.addPins);
 	const removePin = useShelf((s) => s.removePin);
@@ -816,7 +818,7 @@ export function Library() {
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
 	const frameView = pageLeaving ? shownView : view;
-	const gridFiles = pageLeaving ? presentFiles(held, tagBook, shownView, pageShot.current.tags, pageShot.current.query, pageShot.current.sort) : visible;
+	const gridFiles = (pageLeaving ? presentFiles(held, tagBook, shownView, pageShot.current.tags, pageShot.current.query, pageShot.current.sort) : visible).filter((file) => fileKind === "all" || file.kind === "drive#folder" || (fileKind === "video" ? isVideo(file) : isImage(file)));
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
@@ -2462,6 +2464,17 @@ export function Library() {
 											value: "size",
 											children: "檔案大小"
 										})
+									]
+								}),
+								/* @__PURE__ */ jsxs("select", {
+									value: fileKind,
+									onChange: (event) => setFileKind(event.target.value),
+									"aria-label": "檔案類型",
+									className: "h-10 min-w-0 rounded-lg border border-line bg-panel px-2 text-sm max-lg:flex-1",
+									children: [
+										/* @__PURE__ */ jsx("option", { value: "all", children: "全部" }),
+										/* @__PURE__ */ jsx("option", { value: "video", children: "影片" }),
+										/* @__PURE__ */ jsx("option", { value: "image", children: "圖片" })
 									]
 								}),
 								/* @__PURE__ */ jsxs("select", {

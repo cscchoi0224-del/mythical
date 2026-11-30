@@ -11,10 +11,14 @@ const MAX_SHELL = 30 * 1024 * 1024;
 const MAX_WEB = 180 * 1024 * 1024;
 let busy = false;
 
-const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-shell\.zip$/i;
-const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/download\/[^/]+\/windows-web\.zip$/i;
+const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/(?:download\/[^/]+|latest\/download)\/windows-shell\.zip$/i;
+const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/(?:download\/[^/]+|latest\/download)\/windows-web\.zip$/i;
 const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-shell.zip";
 const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
+const VERSION_URLS = [
+  "https://github.com/cscchoi0224-del/mythical/releases/latest/download/version.json",
+  "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/version.json",
+];
 
 function allowed(url, pageUrl, kind) {
   let target;
@@ -36,6 +40,74 @@ function allowed(url, pageUrl, kind) {
   if (host === "mythical-2.grok.me") return true;
   if (page && target.origin === page.origin) return true;
   return false;
+}
+
+function downloadText(url, left = 5) {
+  return new Promise((resolve, reject) => {
+    const lib = url.startsWith("https:") ? https : http;
+    const req = lib.get(url, {
+      headers: { "User-Agent": "Mozilla/5.0 Mythical/3.1", Accept: "application/json,text/plain,*/*" },
+    }, (res) => {
+      const code = res.statusCode || 0;
+      if (code >= 300 && code < 400 && res.headers.location && left > 0) {
+        res.resume();
+        resolve(downloadText(new URL(res.headers.location, url).href, left - 1));
+        return;
+      }
+      if (code !== 200) {
+        res.resume();
+        reject(new Error(`版本檢查失敗（${code}）。`));
+        return;
+      }
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      res.on("error", reject);
+    });
+    req.setTimeout(20000, () => req.destroy(new Error("版本檢查逾時。")));
+    req.on("error", reject);
+  });
+}
+
+function versionParts(value) {
+  return String(value || "").match(/\d+/g)?.map((part) => Number(part)) || [];
+}
+
+function compareVersion(left, right) {
+  const a = versionParts(left);
+  const b = versionParts(right);
+  const count = Math.max(a.length, b.length);
+  for (let index = 0; index < count; index += 1) {
+    const diff = (a[index] || 0) - (b[index] || 0);
+    if (diff) return diff;
+  }
+  return 0;
+}
+
+function isNewer(remote, local) {
+  if (!remote?.build && !remote?.shell && !remote?.web) return false;
+  const byName = compareVersion(remote.shell || remote.web, local?.shell || local?.web);
+  if (byName > 0) return true;
+  if (byName < 0) return false;
+  return Number(remote.build || 0) > Number(local?.build || 0);
+}
+
+async function readRemoteVersion() {
+  for (const url of VERSION_URLS) {
+    try {
+      const parsed = JSON.parse(await downloadText(url));
+      if (parsed && (parsed.build || parsed.shell || parsed.web)) return parsed;
+    } catch { /* try the next published address */ }
+  }
+  return null;
+}
+
+function releaseZip(kind) {
+  const name = kind === "web" ? "windows-web.zip" : "windows-shell.zip";
+  return [
+    `https://github.com/cscchoi0224-del/mythical/releases/latest/download/${name}`,
+    kind === "web" ? WEB_URL : SHELL_URL,
+  ];
 }
 
 function downloadWithNode(url, dest, maxBytes, left) {
@@ -216,7 +288,7 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   if (busy) return { ok: false, message: "正在更新。" };
   const web = kind === "web";
   const urls = [];
-  for (const item of [url, ...(web ? [WEB_URL] : [SHELL_URL])]) {
+  for (const item of [...releaseZip(web ? "web" : "shell"), url]) {
     if (item && !urls.includes(item)) urls.push(item);
   }
   busy = true;
@@ -225,7 +297,7 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
     for (const item of urls) {
       const result = await installFrom({ url: item, pageUrl, appDir, exe, kind });
       if (result.ok) return result;
-      if (result.message) notes.push(result.message);
+      if (result.message && result.message !== "抓到的是程式自己帶的舊包，已略過。") notes.push(result.message);
     }
     const useful = notes.filter((item) => !item.startsWith("這不是 Mythical 的更新包"));
     const shown = useful.length ? useful : notes;
@@ -235,4 +307,23 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   }
 }
 
-module.exports = { startUpdate, allowed, WEB_URL };
+async function pullLatest({ appDir, exe, local }) {
+  const remote = await readRemoteVersion();
+  if (!remote) return { ok: false, message: "" };
+  const shellOld = isNewer(remote, { shell: local?.shell, web: local?.shell, build: local?.build });
+  const webOld = isNewer(remote, { shell: local?.web || local?.shell, web: local?.web, build: local?.webBuild || local?.build });
+  if (!shellOld && !webOld) return { ok: false, message: "" };
+  if (shellOld) {
+    const shell = await startUpdate({ url: SHELL_URL, pageUrl: "https://github.com/cscchoi0224-del/mythical/", appDir, exe, kind: "shell" });
+    if (!shell.ok) return shell;
+    if (shell.defer) return shell;
+  }
+  if (webOld || shellOld) {
+    const web = await startUpdate({ url: WEB_URL, pageUrl: "https://github.com/cscchoi0224-del/mythical/", appDir, exe, kind: "web" });
+    if (!web.ok) return shellOld ? { ok: true, message: "殼已更新，網頁稍後再換。" } : web;
+    return web;
+  }
+  return { ok: true, message: "已換上新版本，正在重新開啟。" };
+}
+
+module.exports = { startUpdate, pullLatest, allowed, WEB_URL, isNewer };

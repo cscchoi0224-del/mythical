@@ -133,6 +133,8 @@ def main():
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
+        version = SHELL / "version.json"
+        subprocess.check_call(["gh", "release", "upload", TAG, str(version), "--clobber", "--repo", REPO])
         if web:
             subprocess.check_call(["gh", "release", "upload", TAG, str(web), "--clobber", "--repo", REPO])
         print("uploaded", ASSET, "windows-shell.zip" + (" and windows-web.zip" if web else ""))

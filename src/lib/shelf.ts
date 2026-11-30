@@ -4,6 +4,7 @@ import type { Creds, Pin } from "@/lib/pikpak/types";
 
 export type SortKey = "new" | "name" | "size";
 export type CardSize = "sm" | "md" | "lg";
+export type FileKind = "all" | "video" | "image";
 export type ThemeName = "dark" | "light";
 export type Level = "low" | "mid" | "high" | "ultra";
 
@@ -69,6 +70,7 @@ type Shelf = {
   theme: ThemeName;
   defaultSort: SortKey;
   cardSize: CardSize;
+  fileKind: FileKind;
   nvidiaSr: boolean;
   nvidiaHdr: boolean;
   openHdr: boolean;
@@ -104,6 +106,7 @@ type Shelf = {
   setTheme: (theme: ThemeName) => void;
   setDefaultSort: (defaultSort: SortKey) => void;
   setCardSize: (cardSize: CardSize) => void;
+  setFileKind: (fileKind: FileKind) => void;
   setNvidiaSr: (nvidiaSr: boolean) => void;
   setNvidiaHdr: (nvidiaHdr: boolean) => void;
   setOpenHdr: (openHdr: boolean) => void;
@@ -149,6 +152,7 @@ export const useShelf = create<Shelf>()(
       theme: "dark",
       defaultSort: "new",
       cardSize: "lg",
+      fileKind: "all",
       nvidiaSr: true,
       nvidiaHdr: false,
       openHdr: false,
@@ -184,6 +188,7 @@ export const useShelf = create<Shelf>()(
       setTheme: (theme) => set({ theme }),
       setDefaultSort: (defaultSort) => set({ defaultSort }),
       setCardSize: (cardSize) => set({ cardSize }),
+      setFileKind: (fileKind) => set({ fileKind }),
       setNvidiaSr: (nvidiaSr) => set({ nvidiaSr }),
       setNvidiaHdr: (nvidiaHdr) => set({ nvidiaHdr }),
       setOpenHdr: (openHdr) => set({ openHdr }),
@@ -274,6 +279,7 @@ export const useShelf = create<Shelf>()(
         theme: state.theme,
         defaultSort: state.defaultSort,
         cardSize: state.cardSize,
+        fileKind: state.fileKind,
         nvidiaSr: state.nvidiaSr,
         nvidiaHdr: state.nvidiaHdr,
         openHdr: state.openHdr,

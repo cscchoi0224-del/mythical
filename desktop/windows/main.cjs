@@ -7,7 +7,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { play, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
-const { startUpdate, WEB_URL } = require("./update.cjs");
+const { startUpdate, pullLatest } = require("./update.cjs");
 const { thumbs } = require("./thumb.cjs");
 const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
@@ -174,22 +174,13 @@ if (!gotLock) {
     void warm();
     const userData = app.getPath("userData");
     const versions = readVersions(__dirname);
-    if (versions.build && versions.webBuild !== versions.build) {
-      await stopLocalService();
-      const result = await startUpdate({
-        url: WEB_URL,
-        pageUrl: "https://github.com/cscchoi0224-del/mythical/",
-        appDir: __dirname,
-        exe: app.getPath("exe"),
-        kind: "web",
-      });
-      if (result.ok) {
-        if (!result.defer) app.relaunch();
-        app.exit(0);
-        return;
-      }
-      versions.warning = [versions.warning, result.message].filter(Boolean).join(" ");
+    const pulled = await pullLatest({ appDir: __dirname, exe: app.getPath("exe"), local: versions });
+    if (pulled.ok) {
+      if (!pulled.defer) app.relaunch();
+      app.exit(0);
+      return;
     }
+    if (pulled.message) versions.warning = [versions.warning, pulled.message].filter(Boolean).join(" ");
     const saved = readHome();
     const mode = readMode(saved);
     const local = await startLocalService({ root: __dirname, userData });
