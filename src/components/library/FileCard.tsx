@@ -1,0 +1,234 @@
+import { memo, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { Check, Folder, Menu, Pencil, Star, X } from "lucide-react";
+import { FilmThumb, FolderCover } from "@/components/library/PhotoViewer";
+import { formatBytes, formatDuration } from "@/lib/files";
+import type { LibraryFile } from "@/lib/library/types";
+
+/** 卡片不直接關狀態。事件發生時才讀最新的 bridge，所以 note／上傳進度不會讓每張卡重繪。 */
+export type FileCardBridge = {
+  onCardPointerDown: (event: PointerEvent<HTMLButtonElement>, file: LibraryFile) => void;
+  onCardClick: (event: MouseEvent<HTMLButtonElement>, file: LibraryFile) => void;
+  onCardDoubleClick: (event: MouseEvent<HTMLButtonElement>, file: LibraryFile) => void;
+  onCardContextMenu: (event: MouseEvent<HTMLElement>, file: LibraryFile) => void;
+  onPrefetch: (file: LibraryFile) => void;
+  onNamePointerDown: (event: PointerEvent<HTMLDivElement>, file: LibraryFile) => void;
+  onNameContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
+  onNameClick: (event: MouseEvent<HTMLDivElement>, file: LibraryFile) => void;
+  onDraft: (value: string) => void;
+  onCommit: (file: LibraryFile) => void;
+  onCancelName: () => void;
+  onCoverFail: (file: LibraryFile) => void;
+  onToggleStar: (file: LibraryFile) => void;
+  onOpenMenuButton: (file: LibraryFile, x: number, y: number) => void;
+  onToggle: (id: string) => void;
+  onRename: (file: LibraryFile) => void;
+  onUnpin: (id: string) => void;
+};
+
+export type FileCardProps = {
+  file: LibraryFile;
+  selected: boolean;
+  held: boolean;
+  intoHere: boolean;
+  placeHere: boolean;
+  thumb: string;
+  cover: string;
+  naming: boolean;
+  draft: string;
+  view: string;
+  pinAt: string;
+  fade: boolean;
+  starred: boolean;
+  bridge: RefObject<FileCardBridge | null>;
+};
+
+function sameCard(prev: FileCardProps, next: FileCardProps) {
+  if (prev.naming || next.naming) {
+    if (prev.draft !== next.draft || prev.naming !== next.naming) return false;
+  }
+  return (
+    prev.file === next.file &&
+    prev.selected === next.selected &&
+    prev.held === next.held &&
+    prev.intoHere === next.intoHere &&
+    prev.placeHere === next.placeHere &&
+    prev.thumb === next.thumb &&
+    prev.cover === next.cover &&
+    prev.naming === next.naming &&
+    prev.view === next.view &&
+    prev.pinAt === next.pinAt &&
+    prev.fade === next.fade &&
+    prev.starred === next.starred &&
+    prev.bridge === next.bridge
+  );
+}
+
+export const FileCard = memo(function FileCard({
+  file,
+  selected,
+  held,
+  intoHere,
+  placeHere,
+  thumb,
+  cover,
+  naming,
+  draft,
+  view,
+  pinAt,
+  fade,
+  starred,
+  bridge,
+}: FileCardProps) {
+  const duration = formatDuration(file.duration);
+  return (
+    <article
+      className={`group relative overflow-hidden rounded-card border border-line bg-panel ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot ring-2 ring-brass" : ""} ${intoHere ? "ring-2 ring-brass" : ""} ${held ? "opacity-40" : ""}`}
+      data-file-card=""
+      data-file-id={file.id}
+      data-file-kind={file.kind}
+      data-selection-keep={selected ? "" : undefined}
+      onContextMenu={(event) => bridge.current?.onCardContextMenu(event, file)}
+    >
+      <button
+        type="button"
+        className="block w-full text-left"
+        data-drop={file.kind === "drive#folder" ? "into" : "place"}
+        onDragStart={(event) => event.preventDefault()}
+        onPointerDown={(event) => bridge.current?.onCardPointerDown(event, file)}
+        onClick={(event) => bridge.current?.onCardClick(event, file)}
+        onDoubleClick={(event) => bridge.current?.onCardDoubleClick(event, file)}
+        onMouseEnter={() => bridge.current?.onPrefetch(file)}
+        onFocus={() => bridge.current?.onPrefetch(file)}
+      >
+        <div className="relative aspect-video bg-panel-2">
+          {file.kind === "drive#folder" ? (
+            <FolderCover name={file.name} thumb={cover} onFail={() => bridge.current?.onCoverFail(file)} />
+          ) : file.local && !thumb ? (
+            <div className="grid h-full place-items-center text-mist">
+              <Folder className="size-6" />
+            </div>
+          ) : (
+            <FilmThumb
+              id={file.id}
+              remote={thumb}
+              raw={file.thumbnailLink || ""}
+              alt={file.thumbAlt || ""}
+              cloud={!file.local}
+              fade={fade}
+            />
+          )}
+          {duration ? (
+            <span className="absolute right-2 bottom-12 rounded-md bg-ink/75 px-2 py-1 text-xs tabular-nums">{duration}</span>
+          ) : null}
+        </div>
+      </button>
+      <div
+        className={`space-y-1 p-3 ${placeHere ? "is-drop-place" : ""}`}
+        data-drop="place"
+        data-namebar=""
+        onPointerDown={(event) => bridge.current?.onNamePointerDown(event, file)}
+        onContextMenu={(event) => bridge.current?.onNameContextMenu(event)}
+        onClick={(event) => bridge.current?.onNameClick(event, file)}
+      >
+        {naming ? (
+          <input
+            autoFocus
+            value={draft}
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) => bridge.current?.onDraft(event.target.value)}
+            onBlur={() => bridge.current?.onCommit(file)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") bridge.current?.onCommit(file);
+              if (event.key === "Escape") bridge.current?.onCancelName();
+            }}
+            className="h-8 w-full rounded-md border border-line bg-ink px-2 text-sm"
+          />
+        ) : file.kind === "drive#folder" ? (
+          <div className="flex items-center gap-2">
+            <Folder className="size-4 shrink-0 text-brass" />
+            <h2 className="min-w-0 flex-1 truncate text-sm select-text">{file.name}</h2>
+            <span className="shrink-0 text-xs text-mist">資料夾</span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <h2 className="min-w-0 flex-1 truncate cursor-text text-sm select-text">{file.name}</h2>
+            <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{formatBytes(file.size)}</span>
+          </div>
+        )}
+        {file.tagLabel ? <p className="truncate text-xs text-brass">{file.tagLabel}</p> : null}
+      </div>
+      {file.kind === "drive#file" && !file.local ? (
+        <button
+          type="button"
+          aria-label={starred ? "已收藏" : "未收藏"}
+          title={starred ? "已收藏" : "未收藏"}
+          className="absolute top-2 left-2 z-20 grid size-8 place-items-center rounded-full bg-ink/70"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            bridge.current?.onToggleStar(file);
+          }}
+        >
+          <Star className={`size-3.5 ${starred ? "fill-brass text-brass" : "fill-none text-white/45"}`} strokeWidth={1.75} />
+        </button>
+      ) : null}
+      <div
+        className={`pointer-events-none absolute top-2 right-2 flex flex-wrap justify-end gap-1 opacity-100 max-lg:left-auto lg:opacity-0 lg:group-hover:opacity-100 ${file.kind === "drive#file" ? "lg:left-10" : "lg:left-2"}`}
+      >
+        <button
+          type="button"
+          aria-label="選單"
+          title="選單"
+          className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+          onClick={(event) => {
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            bridge.current?.onOpenMenuButton(file, rect.left, rect.bottom + 6);
+          }}
+        >
+          <Menu className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="選取"
+          title="選取"
+          className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+          onClick={(event) => {
+            event.stopPropagation();
+            bridge.current?.onToggle(file.id);
+          }}
+        >
+          <Check className={`size-4 ${selected ? "text-brass" : ""}`} />
+        </button>
+        {view !== "local" ? (
+          <button
+            type="button"
+            aria-label="重新命名"
+            title="重新命名"
+            className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+            onClick={(event) => {
+              event.stopPropagation();
+              bridge.current?.onRename(file);
+            }}
+          >
+            <Pencil className="size-4" />
+          </button>
+        ) : null}
+        {view === "pins" && !pinAt ? (
+          <button
+            type="button"
+            aria-label="移出常用"
+            className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+            onClick={(event) => {
+              event.stopPropagation();
+              bridge.current?.onUnpin(file.id);
+            }}
+          >
+            <X className="size-4" />
+          </button>
+        ) : null}
+      </div>
+    </article>
+  );
+}, sameCard);

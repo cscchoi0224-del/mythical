@@ -1,12 +1,12 @@
 // @ts-nocheck
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { Check, CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, KeyRound, ListVideo, LogOut, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Upload, X } from "lucide-react";
+import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, KeyRound, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Upload, X } from "lucide-react";
 import { FilmSheet } from "@/components/film-sheet";
 import { DownloadsPage } from "@/components/downloads";
 import { MagnetsPage } from "@/components/magnets";
 import { enqueueDownloads, clearDownloadDir, clearDownloadPath, chooseDownloadPlace, grantDownloadDir, listLocalDirectory, readDownloadDir, readDownloadPath, resolveDownloadTarget, saveDownloadDir } from "@/lib/download-manager";
-import { formatBytes, formatDuration, isImage, isVideo, parseShare, quotaLabel } from "@/lib/files";
+import { isImage, isVideo, parseShare } from "@/lib/files";
 import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
@@ -16,258 +16,24 @@ import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { gcidOf } from "@/lib/gcid";
 import { putOss } from "@/lib/oss-upload";
-import { createTag, createType, filmHasTag, filmsAsFiles, labelFor, namesFor, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
+import { Breadcrumbs } from "@/components/library/Breadcrumbs";
+import { FileGrid } from "@/components/library/FileGrid";
+import { SelectionBar } from "@/components/library/SelectionBar";
+import { TagFilter } from "@/components/library/TagFilter";
+import { PhotoFrame, SlideShow } from "@/components/library/PhotoViewer";
+import { WebPlayer } from "@/components/library/VideoPlayer";
+import { usePresentedFiles } from "@/hooks/useLibraryFiles";
+import { useSelection } from "@/hooks/useSelection";
+import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected } from "@/lib/library/dom";
+import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
+import { arrange, isStarredFile, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
 
-var WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v2.0/Mythical-Windows-2.0.zip";
-var COVER_KEY = "pianxia-covers";
-var STAR_KEY = "phoenix-stars";
-function samePath(a, b) {
-	const left = String(a || "").replace(/[\\/]+/g, "/").toLowerCase();
-	const right = String(b || "").replace(/[\\/]+/g, "/").toLowerCase();
-	return Boolean(left) && left === right;
-}
-function readCovers() {
-	try {
-		const raw = localStorage.getItem(COVER_KEY);
-		const parsed = raw ? JSON.parse(raw) : {};
-		return parsed && typeof parsed === "object" ? parsed : {};
-	} catch {
-		return {};
-	}
-}
-function writeCover(id, url) {
-	const all = readCovers();
-	all[id] = url;
-	localStorage.setItem(COVER_KEY, JSON.stringify(all));
-}
-function forgetCover(id) {
-	const all = readCovers();
-	if (!all[id]) return;
-	delete all[id];
-	localStorage.setItem(COVER_KEY, JSON.stringify(all));
-}
-function readStars() {
-	try {
-		const raw = localStorage.getItem(STAR_KEY);
-		const parsed = raw ? JSON.parse(raw) : {};
-		return parsed && typeof parsed === "object" ? parsed : {};
-	} catch {
-		return {};
-	}
-}
-function writeStars(all) {
-	const keys = Object.keys(all);
-	if (keys.length > 4e3) for (const key of keys.slice(0, keys.length - 4e3)) delete all[key];
-	localStorage.setItem(STAR_KEY, JSON.stringify(all));
-}
-function toPin(file) {
-	return {
-		id: file.id,
-		name: file.name,
-		kind: file.kind,
-		category: file.category,
-		mimeType: file.mimeType,
-		extension: file.extension
-	};
-}
-function pinAsFile(pin) {
-	return {
-		id: pin.id,
-		name: pin.name,
-		kind: pin.kind,
-		size: 0,
-		modifiedTime: "",
-		thumbnailLink: "",
-		category: pin.category,
-		mimeType: pin.mimeType,
-		extension: pin.extension,
-		duration: 0,
-		width: 0,
-		height: 0,
-		starred: false
-	};
-}
-function orderOf(sort) {
-	if (sort === "name") return "name asc";
-	if (sort === "size") return "size desc";
-	return "modified_time desc";
-}
-function arrange(list, needle, sort) {
-	const filtered = list.filter((file) => {
-		if (!needle) return true;
-		if (file.name.toLowerCase().includes(needle)) return true;
-		return String(file.tagNames || "").toLowerCase().includes(needle);
-	});
-	const rank = (file) => file.kind === "drive#folder" ? 0 : 1;
-	return filtered.slice().sort((a, b) => {
-		const folder = rank(a) - rank(b);
-		if (folder) return folder;
-		if (sort === "name") return a.name.localeCompare(b.name, "zh-Hant", {
-			numeric: true,
-			sensitivity: "base"
-		});
-		if (sort === "size") return b.size - a.size;
-		return b.modifiedTime.localeCompare(a.modifiedTime);
-	});
-}
-function applyHand(list, order) {
-	if (!Array.isArray(order) || !order.length) return list;
-	const byId = new Map(list.map((file) => [file.id, file]));
-	const used = new Set();
-	const next = [];
-	for (const id of order) {
-		const file = byId.get(id);
-		if (!file || used.has(id)) continue;
-		used.add(id);
-		next.push(file);
-	}
-	for (const file of list) if (!used.has(file.id)) next.push(file);
-	return next;
-}
-const SLIDE_KEY = "mythical-slide";
-function readSlidePref() {
-	try {
-		const raw = JSON.parse(localStorage.getItem(SLIDE_KEY) || "");
-		const pace = raw?.pace === "mid" || raw?.pace === "slow" ? raw.pace : "fast";
-		return { auto: raw?.auto !== false, pace };
-	} catch {
-		return { auto: true, pace: "fast" };
-	}
-}
-function writeSlidePref(auto, pace) {
-	localStorage.setItem(SLIDE_KEY, JSON.stringify({ auto: Boolean(auto), pace: pace === "mid" || pace === "slow" ? pace : "fast" }));
-}
-const HAND_KEY = "mythical-hand-order";
-function readHand() {
-	try {
-		const data = JSON.parse(localStorage.getItem(HAND_KEY) || "{}");
-		return data && typeof data === "object" ? data : {};
-	} catch {
-		return {};
-	}
-}
-function writeHand(next) {
-	const slim = {};
-	for (const key of Object.keys(next).slice(-40)) {
-		const ids = next[key];
-		if (Array.isArray(ids) && ids.length) slim[key] = ids.slice(0, 2000);
-	}
-	localStorage.setItem(HAND_KEY, JSON.stringify(slim));
-	return slim;
-}
-function mergeFiles(current, incoming) {
-	if (!current.length) return incoming;
-	const seen = new Set(current.map((file) => file.id));
-	const next = current.slice();
-	for (const file of incoming) {
-		if (seen.has(file.id)) continue;
-		seen.add(file.id);
-		next.push(file);
-	}
-	return next;
-}
-function rowCount(size) {
-	if (size === "sm") return 10;
-	if (size === "md") return 8;
-	return 6;
-}
-function enrichFiles(prevFiles, incoming) {
-	const byId = new Map(incoming.map((file) => [file.id, file]));
-	const seen = new Set();
-	const merged = prevFiles.map((file) => {
-		seen.add(file.id);
-		const next = byId.get(file.id);
-		if (!next) return file;
-		return {
-			...file,
-			...next,
-			thumbnailLink: next.thumbnailLink || file.thumbnailLink,
-			thumbAlt: next.thumbAlt || file.thumbAlt
-		};
-	});
-	for (const file of incoming) if (!seen.has(file.id)) merged.push(file);
-	return merged;
-}
-function publishList(cache, key, incoming, done) {
-	const prev = cache.get(key);
-	const files = prev && !done && incoming.length < prev.files.length ? enrichFiles(prev.files, incoming) : incoming;
-	if (!cache.has(key) && cache.size >= 48) {
-		const oldest = cache.keys().next().value;
-		if (oldest) cache.delete(oldest);
-	}
-	cache.set(key, {
-		files,
-		done: done || Boolean(prev?.done && files === prev.files)
-	});
-	return files;
-}
-function snapKey(snap) {
-	return `${snap.view}|${snap.crumbs.map((crumb) => crumb.id).join("/")}|${snap.pinCrumbs.map((crumb) => crumb.id).join("/")}|${(snap.localCrumbs || []).map((crumb) => crumb.id).join("/")}`;
-}
-function placeMenu(x, y) {
-	const width = 240;
-	const height = 480;
-	const maxX = Math.max(8, window.innerWidth - width - 8);
-	const maxY = Math.max(8, window.innerHeight - height - 8);
-	return {
-		x: Math.min(Math.max(8, x), maxX),
-		y: Math.min(Math.max(8, y), maxY)
-	};
-}
-function presentFiles(list, book, view, pickedTags, query, sort) {
-	const needle = query.trim().toLowerCase();
-	const decorated = list.map((file) => ({
-		...file,
-		tagLabel: labelFor(book, file),
-		tagNames: namesFor(book, file)
-	}));
-	if (view !== "tags") return arrange(decorated, needle, sort);
-	const wanted = (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id));
-	const matched = decorated.filter((file) => {
-		const names = String(file.tagNames || "").toLowerCase();
-		if (needle && !file.name.toLowerCase().includes(needle) && !names.includes(needle)) return false;
-		const ids = file.tagIds || [];
-		return !wanted.length || wanted.every((id) => ids.includes(id));
-	});
-	return arrange(matched, "", sort);
-}
-function isTextField(target) {
-	return target instanceof Element && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
-}
-function textSelected() {
-	const sel = typeof window === "undefined" ? null : window.getSelection();
-	return Boolean(sel && !sel.isCollapsed && sel.toString().length);
-}
-function keepTextMenu(event) {
-	return isTextField(event.target) || textSelected();
-}
-async function collectDrop(data) {
-	if (!data) return [];
-	const entries = Array.from(data.items ?? []).map((item) => item.kind === "file" ? item.webkitGetAsEntry?.() ?? null : null).filter((entry) => Boolean(entry));
-	if (!entries.length) return Array.from(data.files);
-	const files = [];
-	const walk = async (entry) => {
-		if (files.length >= 2e3) return;
-		if (entry.isFile) {
-			const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-			files.push(file);
-			return;
-		}
-		if (!entry.isDirectory) return;
-		const reader = entry.createReader();
-		while (files.length < 2e3) {
-			const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-			if (!batch.length) break;
-			for (const child of batch) await walk(child);
-		}
-	};
-	for (const entry of entries) await walk(entry);
-	return files;
-}
-function Library() {
+
+export function Library() {
 	const expire = useShelf((s) => s.expire);
 	const setCreds = useShelf((s) => s.setCreds);
 	const sorts = useShelf((s) => s.sorts);
@@ -318,7 +84,7 @@ function Library() {
 	const [mcpToken, setMcpToken] = useState("");
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState(() => readStars());
-	const [picked, setPicked] = useState(/* @__PURE__ */ new Set());
+	const { picked, setPicked, toggle } = useSelection();
 	const [clip, setClip] = useState(null);
 	const [naming, setNaming] = useState(null);
 	const [draft, setDraft] = useState("");
@@ -415,6 +181,7 @@ function Library() {
 	const marqueeMoved = useRef(false);
 	const moveIds = useRef([]);
 	const scrollerRef = useRef(null);
+	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
 	const [covers, setCovers] = useState(() => readCovers());
 	const [coverTick, setCoverTick] = useState(0);
@@ -942,16 +709,7 @@ function Library() {
 			prefetching.current.delete(key);
 		});
 	}, [noteAuth]);
-	const visible = useMemo(() => applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort), handOrder[sortKey]), [
-		files,
-		handOrder,
-		pickedTags,
-		query,
-		sort,
-		sortKey,
-		tagBook,
-		view
-	]);
+	const visible = usePresentedFiles(files, tagBook, view, pickedTags, query, sort, handOrder, sortKey);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
@@ -1480,14 +1238,6 @@ function Library() {
 			fileId: file.id
 		});
 	}
-	function toggle(id) {
-		setPicked((current) => {
-			const next = new Set(current);
-			if (next.has(id)) next.delete(id);
-			else next.add(id);
-			return next;
-		});
-	}
 	function rememberStars(ids, starred) {
 		if (!ids.length) return;
 		setStarBook((current) => {
@@ -1498,9 +1248,7 @@ function Library() {
 		});
 	}
 	function isStarred(file) {
-		if (file.id in starredOverride) return starredOverride[file.id];
-		if (file.id in starBook) return starBook[file.id];
-		return file.starred || view === "star";
+		return isStarredFile(file, starredOverride, starBook, view);
 	}
 	async function toggleStar(file) {
 		const next = !isStarred(file);
@@ -2277,6 +2025,110 @@ function Library() {
 			setFileMenu(null);
 		}
 	};
+	// 卡片回呼每輪渲染寫進 ref。身份不變，FileCard 的 memo 才不會被上傳進度或提示洗掉。
+	cardBridge.current = {
+		onCardPointerDown: (event, file) => {
+			if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
+			beginCarry(event, file);
+			if (picked.size && !picked.has(file.id)) {
+				skipOpen.current = true;
+				return;
+			}
+			skipOpen.current = false;
+		},
+		onCardClick: (event, file) => {
+			if (marqueeMoved.current) {
+				marqueeMoved.current = false;
+				event.preventDefault();
+				return;
+			}
+			if (textSelected()) return;
+			if (event.ctrlKey || event.metaKey) {
+				event.preventDefault();
+				toggle(file.id);
+				return;
+			}
+			if (skipOpen.current) {
+				const clear = picked.size && !picked.has(file.id);
+				skipOpen.current = false;
+				if (clear) setPicked(/* @__PURE__ */ new Set());
+				return;
+			}
+			if (picked.size && !picked.has(file.id)) {
+				setPicked(/* @__PURE__ */ new Set());
+				return;
+			}
+			clickCard(file);
+		},
+		onCardDoubleClick: (event, file) => {
+			if (event.ctrlKey || event.metaKey) return;
+			doubleCard(file);
+		},
+		onCardContextMenu: (event, file) => {
+			if (keepTextMenu(event)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			openFileMenu(file, event.clientX, event.clientY);
+		},
+		onPrefetch: (file) => {
+			if (file.kind === "drive#folder" && !file.local) prefetchFolder(file.id);
+		},
+		onNamePointerDown: (event, file) => {
+			event.stopPropagation();
+			if (naming === file.id) return;
+			beginCarry(event, file);
+		},
+		onNameContextMenu: (event) => {
+			if (keepTextMenu(event)) event.stopPropagation();
+		},
+		onNameClick: (event, file) => {
+			if (marqueeMoved.current) {
+				marqueeMoved.current = false;
+				return;
+			}
+			if (textSelected() || isTextField(event.target)) return;
+			if (event.ctrlKey || event.metaKey) {
+				event.preventDefault();
+				toggle(file.id);
+				return;
+			}
+			setPicked(/* @__PURE__ */ new Set([file.id]));
+		},
+		onDraft: (value) => setDraft(value),
+		onCommit: (file) => {
+			void commitName(file);
+		},
+		onCancelName: () => setNaming(null),
+		onCoverFail: (file) => {
+			const pool = (coverPool.current.get(file.id) ?? []).filter((url) => url && url !== covers[file.id]);
+			coverPool.current.set(file.id, pool);
+			if (pool[0]) {
+				writeCover(file.id, pool[0]);
+				setCovers((current) => ({ ...current, [file.id]: pool[0] }));
+				return;
+			}
+			const tries = coverTries.current.get(file.id) ?? 0;
+			if (tries >= 1) return;
+			coverTries.current.set(file.id, tries + 1);
+			forgetCover(file.id);
+			coverBusy.current.delete(file.id);
+			setCovers((current) => {
+				if (!current[file.id]) return current;
+				const next = { ...current };
+				delete next[file.id];
+				return next;
+			});
+			setCoverTick((value) => value + 1);
+		},
+		onToggleStar: (file) => toggleStar(file),
+		onOpenMenuButton: (file, x, y) => openFileMenu(file, x, y),
+		onToggle: (id) => toggle(id),
+		onRename: (file) => {
+			setNaming(file.id);
+			setDraft(file.name);
+		},
+		onUnpin: (id) => removePin(id)
+	};
 	return /* @__PURE__ */ jsxs("div", {
 		className: `shelf-app relative flex h-dvh max-h-dvh flex-col bg-ink text-ivory ${desktop ? "is-desktop" : ""}`,
 		onDragEnter: (event) => {
@@ -2399,29 +2251,24 @@ function Library() {
 						/* @__PURE__ */ jsxs("div", {
 							className: "shelf-tools flex flex-wrap items-center gap-2",
 							children: [
-								/* @__PURE__ */ jsx("div", {
-									className: "flex min-w-0 basis-full items-center gap-1 text-sm sm:basis-auto sm:flex-1",
-									children: trail.map((crumb, index) => /* @__PURE__ */ jsxs("button", {
-										type: "button",
-										className: `max-w-40 truncate rounded-md px-1 ${carry?.overMode === "crumb" && carry.overIndex === index ? "bg-brass/40 text-ivory" : "text-mist"}`,
-										"data-crumb": view === "folder" ? "" : void 0,
-										"data-crumb-id": crumb.id,
-										"data-crumb-index": index,
-										"data-crumb-name": crumb.name,
-										onClick: () => {
-											if (view === "tags") {
-												if (index === 0) setPickedTags([]);
-												else setPickedTags((current) => current.filter((id) => id !== crumb.id));
-												setTrailTick((tick) => tick + 1);
-												return;
-											}
-											if (view === "local") setLocalCrumbs(localCrumbs.slice(0, index + 1));
-											else if (view === "pins") setPinCrumbs(pinCrumbs.slice(0, index + 1));
-											else if (view === "folder") setCrumbs(crumbs.slice(0, index + 1));
-										},
-										children: [index ? " / " : "", crumb.name]
-									}, `${crumb.id}-${index}`))
-								}),
+							/* @__PURE__ */ jsx(Breadcrumbs, {
+								trail,
+								view,
+								carry,
+								onCrumb: (index) => {
+									const crumb = trail[index];
+									if (!crumb) return;
+									if (view === "tags") {
+										if (index === 0) setPickedTags([]);
+										else setPickedTags((current) => current.filter((id) => id !== crumb.id));
+										setTrailTick((tick) => tick + 1);
+										return;
+									}
+									if (view === "local") setLocalCrumbs(localCrumbs.slice(0, index + 1));
+									else if (view === "pins") setPinCrumbs(pinCrumbs.slice(0, index + 1));
+									else if (view === "folder") setCrumbs(crumbs.slice(0, index + 1));
+								}
+							}),
 								/* @__PURE__ */ jsxs("label", {
 									className: "shelf-search relative min-w-0 flex-1 sm:max-w-xs",
 									children: [/* @__PURE__ */ jsx(Search, { className: "pointer-events-none absolute top-3 left-3 size-4 text-mist" }), /* @__PURE__ */ jsx("input", {
@@ -2610,85 +2457,31 @@ function Library() {
 								children: "取消"
 							})]
 						}) : null,
-						selected.length || clip ? /* @__PURE__ */ jsxs("div", {
-							"data-selection-keep": "",
-							className: "flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-sm",
-							children: [
-								/* @__PURE__ */ jsxs("span", { children: [selected.length, " 個"] }),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									disabled: !selected.length,
-									onClick: copySelection,
-									children: "複製"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									disabled: !selected.length,
-									onClick: cutSelection,
-									children: "剪下"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									disabled: !canPaste || busy,
-									onClick: () => void paste(),
-									children: "貼上"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									disabled: !selected.length || view === "local" || busy,
-									onClick: openMove,
-									children: "移動"
-								}),
-								selected.some((file) => file.kind === "drive#file") ? /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									onClick: () => {
+						selected.length || clip ? /* @__PURE__ */ jsx(SelectionBar, {
+									count: selected.length,
+									copyDisabled: !selected.length,
+									cutDisabled: !selected.length,
+									pasteDisabled: !canPaste || busy,
+									moveDisabled: !selected.length || view === "local" || busy,
+									starLabel: selected.some((file) => file.kind === "drive#file") ? selected.filter((file) => file.kind === "drive#file").every((file) => isStarred(file)) ? "取消收藏" : "加入收藏" : "",
+									showPin: selected.some((file) => file.kind === "drive#folder"),
+									downloadDisabled: view === "local" || !selected.some((file) => file.kind === "drive#file" && !file.local),
+									tagDisabled: !selected.some((file) => isVideo(file)),
+									deleteDisabled: !selected.length || view === "local",
+									onCopy: copySelection,
+									onCut: cutSelection,
+									onPaste: () => void paste(),
+									onMove: openMove,
+									onStar: () => {
 										const filesOnly = selected.filter((file) => file.kind === "drive#file");
 										starMany(filesOnly, !filesOnly.every((file) => isStarred(file)));
 									},
-									children: selected.filter((file) => file.kind === "drive#file").every((file) => isStarred(file)) ? "取消收藏" : "加入收藏"
-								}) : null,
-								selected.some((file) => file.kind === "drive#folder") ? /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									onClick: () => addPins(selected.filter((file) => file.kind === "drive#folder").map(toPin)),
-									children: "加入常用"
-								}) : null,
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									disabled: view === "local" || !selected.some((file) => file.kind === "drive#file" && !file.local),
-									onClick: () => {
-										startDownloads(selected);
-									},
-									children: "下載"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2",
-									disabled: !selected.some((file) => isVideo(file)),
-									onClick: () => openTagPanel(selected),
-									children: "標籤"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-9 px-2 text-danger",
-									disabled: !selected.length || view === "local",
-									onClick: () => setDeleteAsk(true),
-									children: "刪除"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "ml-auto h-9 px-2",
-									onClick: () => setPicked(/* @__PURE__ */ new Set()),
-									children: "取消選取"
-								})
-							]
-						}) : null
+									onPin: () => addPins(selected.filter((file) => file.kind === "drive#folder").map(toPin)),
+									onDownload: () => startDownloads(selected),
+									onTag: () => openTagPanel(selected),
+									onDelete: () => setDeleteAsk(true),
+									onClear: () => setPicked(/* @__PURE__ */ new Set())
+								}) : null
 					]
 				})
 			}),
@@ -2716,98 +2509,23 @@ function Library() {
 					onCaptcha: setCaptchaUrl
 				}) : /* @__PURE__ */ jsxs("div", {
 					className: `shelf-pane flex w-full flex-col gap-4 px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
-					children: [frameView === "tags" ? /* @__PURE__ */ jsxs("div", {
-						"data-tag-browser": "",
-						className: "space-y-3",
-						children: [/* @__PURE__ */ jsxs("div", {
-							className: "flex flex-wrap items-center gap-2",
-							children: [/* @__PURE__ */ jsxs("form", {
-								className: "flex items-center gap-2",
-								onSubmit: (event) => {
-									event.preventDefault();
-									addTypeNamed(typeName);
-								},
-								children: [/* @__PURE__ */ jsx("input", {
-									value: typeName,
-									onChange: (event) => setTypeName(event.target.value),
-									placeholder: "類型名稱，用、分開",
-									"aria-label": "類型名稱",
-									className: "h-9 w-36 rounded-lg border border-line bg-ink px-2 text-sm"
-								}), /* @__PURE__ */ jsx("button", {
-									type: "submit",
-									className: "h-9 rounded-lg border border-line px-3 text-sm",
-									children: "新增類型"
-								})]
-							}), pickedTags.length ? /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-9 px-2 text-sm text-danger",
-								onClick: () => setTagWipe("picked"),
-								children: "刪除已選"
-							}) : null, pickedTags.length ? /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-9 px-2 text-sm text-mist",
-								onClick: () => setPickedTags([]),
-								children: "清除篩選"
-							}) : null, tagBook.tags.length || tagBook.types.length ? /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-9 px-2 text-sm text-danger",
-								onClick: () => setTagWipe("all"),
-								children: "全部刪除"
-							}) : null, /* @__PURE__ */ jsx("span", {
-								className: "text-xs text-mist",
-								children: "可同時選不同類型的標籤，影片要全部符合。"
-							})]
-						}), tagBook.types.map((type) => {
-							const tags = tagBook.tags.filter((tag) => tag.typeId === type.id);
-							return /* @__PURE__ */ jsxs("div", {
-								className: "space-y-2",
-								children: [/* @__PURE__ */ jsxs("div", {
-									className: "flex flex-wrap items-center gap-2",
-									children: [/* @__PURE__ */ jsx("span", {
-										className: "text-sm",
-										onContextMenu: (event) => {
-											event.preventDefault();
-											event.stopPropagation();
-											openTagDetail("type", type);
-										},
-										children: type.name
-									}), /* @__PURE__ */ jsxs("form", {
-										className: "flex items-center gap-2",
-										onSubmit: (event) => {
-											event.preventDefault();
-											const input = event.currentTarget.elements.namedItem("tag");
-											if (addTagNamed(type.id, input.value)) input.value = "";
-										},
-										children: [/* @__PURE__ */ jsx("input", {
-											name: "tag",
-											placeholder: "標籤名稱，用、分開",
-											"aria-label": `${type.name}的標籤名稱`,
-											className: "h-9 w-36 rounded-lg border border-line bg-ink px-2 text-sm"
-										}), /* @__PURE__ */ jsx("button", {
-											type: "submit",
-											className: "h-9 rounded-lg border border-line px-3 text-sm",
-											children: "新增標籤"
-										})]
-									})]
-								}), tags.length ? /* @__PURE__ */ jsx("div", {
-									className: "flex flex-wrap items-center gap-2 pl-3",
-									children: tags.map((tag) => /* @__PURE__ */ jsx("button", {
-										type: "button",
-										onClick: () => {
-											setPickedTags((current) => current.includes(tag.id) ? current.filter((id) => id !== tag.id) : current.concat(tag.id));
-										},
-										onContextMenu: (event) => {
-											event.preventDefault();
-											event.stopPropagation();
-											openTagDetail("tag", tag);
-										},
-										className: `h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
-										children: tag.name
-									}, tag.id))
-								}) : null]
-							}, type.id);
-						})]
-					}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
+					children: [frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
+							tagBook,
+							typeName,
+							pickedTags,
+							onTypeName: setTypeName,
+							onAddType: (name) => {
+								addTypeNamed(name);
+							},
+							onClearTags: () => setPickedTags([]),
+							onWipe: setTagWipe,
+							onToggleTag: (tagId) => {
+								setPickedTags((current) => current.includes(tagId) ? current.filter((id) => id !== tagId) : current.concat(tagId));
+							},
+							onOpenType: (type) => openTagDetail("type", type),
+							onOpenTag: (tag) => openTagDetail("tag", tag),
+							onAddTag: (typeId, name) => addTagNamed(typeId, name)
+						}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
 						children: frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
@@ -2815,251 +2533,24 @@ function Library() {
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
 						onClick: () => void enterLocal(),
 						children: "選擇本地資料夾"
-					}) : null, /* @__PURE__ */ jsx("div", {
-						className: "shelf-grid",
-						"data-size": cardSize,
-						style: { "--cols": String(rowCount(cardSize)) },
-						children: gridFiles.map((file) => {
-							const hot = picked.has(file.id);
-							const heldCard = carry?.ids.includes(file.id);
-							const intoHere = carry?.overMode === "into" && carry.overId === file.id;
-							const placeHere = carry?.overMode === "place" && carry.overId === file.id;
-							const thumb = file.thumbnailLink ? file.local ? file.thumbnailLink : withAppPrefix(`/api/thumb?u=${encodeURIComponent(file.thumbnailLink)}`) : "";
-							return /* @__PURE__ */ jsxs("article", {
-								className: `group relative overflow-hidden rounded-card border border-line bg-panel ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${hot ? "is-hot ring-2 ring-brass" : ""} ${intoHere ? "ring-2 ring-brass" : ""} ${heldCard ? "opacity-40" : ""}`,
-								"data-file-card": "",
-								"data-file-id": file.id,
-								"data-file-kind": file.kind,
-								"data-selection-keep": hot ? "" : void 0,
-								onContextMenu: (event) => {
-									if (keepTextMenu(event)) return;
-									event.preventDefault();
-									event.stopPropagation();
-									openFileMenu(file, event.clientX, event.clientY);
-								},
-								children: [
-									/* @__PURE__ */ jsxs("button", {
-										type: "button",
-										className: "block w-full text-left",
-										"data-drop": file.kind === "drive#folder" ? "into" : "place",
-										onDragStart: (event) => event.preventDefault(),
-										onPointerDown: (event) => {
-											if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
-											beginCarry(event, file);
-											if (picked.size && !hot) {
-												skipOpen.current = true;
-												return;
-											}
-											skipOpen.current = false;
-										},
-										onClick: (event) => {
-											if (marqueeMoved.current) {
-												marqueeMoved.current = false;
-												event.preventDefault();
-												return;
-											}
-											if (textSelected()) return;
-											if (event.ctrlKey || event.metaKey) {
-												event.preventDefault();
-												toggle(file.id);
-												return;
-											}
-											if (skipOpen.current) {
-												const clear = picked.size && !hot;
-												skipOpen.current = false;
-												if (clear) setPicked(/* @__PURE__ */ new Set());
-												return;
-											}
-											if (picked.size && !hot) {
-												setPicked(/* @__PURE__ */ new Set());
-												return;
-											}
-											clickCard(file);
-										},
-										onDoubleClick: (event) => {
-											if (event.ctrlKey || event.metaKey) return;
-											doubleCard(file);
-										},
-										onMouseEnter: () => {
-											if (file.kind === "drive#folder" && !file.local) prefetchFolder(file.id);
-										},
-										onFocus: () => {
-											if (file.kind === "drive#folder" && !file.local) prefetchFolder(file.id);
-										},
-										children: [/* @__PURE__ */ jsxs("div", {
-											className: "relative aspect-video bg-panel-2",
-											children: [file.kind === "drive#folder" ? /* @__PURE__ */ jsx(FolderCover, {
-												name: file.name,
-												thumb: covers[file.id] && covers[file.id] !== file.thumbnailLink ? covers[file.id] : "",
-												onFail: () => {
-													const pool = (coverPool.current.get(file.id) ?? []).filter((url) => url && url !== covers[file.id]);
-													coverPool.current.set(file.id, pool);
-													if (pool[0]) {
-														writeCover(file.id, pool[0]);
-														setCovers((current) => ({ ...current, [file.id]: pool[0] }));
-														return;
-													}
-													const tries = coverTries.current.get(file.id) ?? 0;
-													if (tries >= 1) return;
-													coverTries.current.set(file.id, tries + 1);
-													forgetCover(file.id);
-													coverBusy.current.delete(file.id);
-													setCovers((current) => {
-														if (!current[file.id]) return current;
-														const next = { ...current };
-														delete next[file.id];
-														return next;
-													});
-													setCoverTick((value) => value + 1);
-												}
-											}) : file.local && !thumb ? /* @__PURE__ */ jsx("div", {
-												className: "grid h-full place-items-center text-mist",
-												children: /* @__PURE__ */ jsx(Folder, { className: "size-6" })
-											}) : /* @__PURE__ */ jsx(FilmThumb, {
-												id: file.id,
-												remote: thumb,
-												raw: file.thumbnailLink || "",
-												alt: file.thumbAlt || "",
-												cloud: !file.local,
-												fade: desktop
-											}), formatDuration(file.duration) ? /* @__PURE__ */ jsx("span", {
-												className: "absolute right-2 bottom-12 rounded-md bg-ink/75 px-2 py-1 text-xs tabular-nums",
-												children: formatDuration(file.duration)
-											}) : null]
-										})]
-									}),
-									/* @__PURE__ */ jsxs("div", {
-										className: `space-y-1 p-3 ${placeHere ? "is-drop-place" : ""}`,
-										"data-drop": "place",
-										"data-namebar": "",
-										onPointerDown: (event) => {
-											event.stopPropagation();
-											if (naming === file.id) return;
-											beginCarry(event, file);
-										},
-										onContextMenu: (event) => {
-											if (keepTextMenu(event)) event.stopPropagation();
-										},
-										onClick: (event) => {
-											if (marqueeMoved.current) {
-												marqueeMoved.current = false;
-												return;
-											}
-											if (textSelected() || isTextField(event.target)) return;
-											if (event.ctrlKey || event.metaKey) {
-												event.preventDefault();
-												toggle(file.id);
-												return;
-											}
-											setPicked(/* @__PURE__ */ new Set([file.id]));
-										},
-										children: [naming === file.id ? /* @__PURE__ */ jsx("input", {
-											autoFocus: true,
-											value: draft,
-											onClick: (event) => event.stopPropagation(),
-											onChange: (event) => setDraft(event.target.value),
-											onBlur: () => void commitName(file),
-											onKeyDown: (event) => {
-												if (event.key === "Enter") commitName(file);
-												if (event.key === "Escape") setNaming(null);
-											},
-											className: "h-8 w-full rounded-md border border-line bg-ink px-2 text-sm"
-										}) : file.kind === "drive#folder" ? /* @__PURE__ */ jsxs("div", {
-											className: "flex items-center gap-2",
-											children: [/* @__PURE__ */ jsx(Folder, { className: "size-4 shrink-0 text-brass" }), /* @__PURE__ */ jsx("h2", {
-												className: "min-w-0 flex-1 truncate text-sm select-text",
-												children: file.name
-											}), /* @__PURE__ */ jsx("span", {
-												className: "shrink-0 text-xs text-mist",
-												children: "資料夾"
-											})]
-										}) : /* @__PURE__ */ jsxs("div", {
-											className: "flex items-center gap-2",
-											children: [/* @__PURE__ */ jsx("h2", {
-												className: "min-w-0 flex-1 truncate cursor-text text-sm select-text",
-												children: file.name
-											}), /* @__PURE__ */ jsx("span", {
-												className: "shrink-0 cursor-text text-xs text-mist tabular-nums select-text",
-												children: formatBytes(file.size)
-											})]
-										}), file.tagLabel ? /* @__PURE__ */ jsx("p", {
-											className: "truncate text-xs text-brass",
-											children: file.tagLabel
-										}) : null]
-									}),
-									file.kind === "drive#file" && !file.local ? /* @__PURE__ */ jsx("button", {
-										type: "button",
-										"aria-label": isStarred(file) ? "已收藏" : "未收藏",
-										title: isStarred(file) ? "已收藏" : "未收藏",
-										className: "absolute top-2 left-2 z-20 grid size-8 place-items-center rounded-full bg-ink/70",
-										onPointerDown: (event) => event.stopPropagation(),
-										onClick: (event) => {
-											event.preventDefault();
-											event.stopPropagation();
-											toggleStar(file);
-										},
-										children: /* @__PURE__ */ jsx(Star, {
-											className: `size-3.5 ${isStarred(file) ? "fill-brass text-brass" : "fill-none text-white/45"}`,
-											strokeWidth: 1.75
-										})
-									}) : null,
-									/* @__PURE__ */ jsxs("div", {
-										className: `pointer-events-none absolute top-2 right-2 flex flex-wrap justify-end gap-1 opacity-100 max-lg:left-auto lg:opacity-0 lg:group-hover:opacity-100 ${file.kind === "drive#file" ? "lg:left-10" : "lg:left-2"}`,
-										children: [
-											/* @__PURE__ */ jsx("button", {
-												type: "button",
-												"aria-label": "選單",
-												title: "選單",
-												className: "pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80",
-												onClick: (event) => {
-													event.stopPropagation();
-													const rect = event.currentTarget.getBoundingClientRect();
-													openFileMenu(file, rect.left, rect.bottom + 6);
-												},
-												children: /* @__PURE__ */ jsx(Menu, { className: "size-4" })
-											}),
-											/* @__PURE__ */ jsx("button", {
-												type: "button",
-												"aria-label": "選取",
-												title: "選取",
-												className: "pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80",
-												onClick: (event) => {
-													event.stopPropagation();
-													toggle(file.id);
-												},
-												children: /* @__PURE__ */ jsx(Check, { className: `size-4 ${hot ? "text-brass" : ""}` })
-											}),
-											view !== "local" ? /* @__PURE__ */ jsx("button", {
-												type: "button",
-												"aria-label": "重新命名",
-												title: "重新命名",
-												className: "pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80",
-												onClick: (event) => {
-													event.stopPropagation();
-													setNaming(file.id);
-													setDraft(file.name);
-												},
-												children: /* @__PURE__ */ jsx(Pencil, { className: "size-4" })
-											}) : null,
-											view === "pins" && !pinAt ? /* @__PURE__ */ jsx("button", {
-												type: "button",
-												"aria-label": "移出常用",
-												className: "pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80",
-												onClick: (event) => {
-													event.stopPropagation();
-													removePin(file.id);
-												},
-												children: /* @__PURE__ */ jsx(X, { className: "size-4" })
-											}) : null
-										]
-									})
-								]
-							}, file.id);
-						})
+					}) : null, /* @__PURE__ */ jsx(FileGrid, {
+						files: gridFiles,
+						cardSize,
+						picked,
+						carry,
+						covers,
+						naming,
+						draft,
+						view,
+						pinAt,
+						desktop,
+						starredOverride,
+						starBook,
+						bridge: cardBridge
 					})]
 				})
 			}),
-			fileMenu ? /* @__PURE__ */ jsx("div", {
+			/* 右鍵選單留在這裡：它同時用到剪貼簿、標籤與移動，拆出去只是把同一包狀態再傳一次。 */ fileMenu ? /* @__PURE__ */ jsx("div", {
 				className: "fixed inset-0 z-50",
 				onMouseDown: () => setFileMenu(null),
 				onContextMenu: (event) => {
@@ -3826,654 +3317,3 @@ function Library() {
 		]
 	});
 }
-function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose }) {
-	const at = items.length ? ((index % items.length) + items.length) % items.length : 0;
-	const shown = items[at];
-	const [sizes, setSizes] = useState({});
-	const [frame, setFrame] = useState({ w: 0, h: 0 });
-	useEffect(() => {
-		const measure = () => setFrame({ w: window.innerWidth, h: window.innerHeight });
-		measure();
-		window.addEventListener("resize", measure);
-		return () => window.removeEventListener("resize", measure);
-	}, []);
-	useEffect(() => {
-		const onKey = (event) => {
-			if (event.key === "Escape") onClose();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose]);
-	if (!shown) return null;
-	return /* @__PURE__ */ jsxs("div", {
-		className: "fixed inset-0 z-40 grid place-items-center bg-ink/40",
-		role: "dialog",
-		"aria-modal": "true",
-		"aria-label": "投影片",
-		onClick: onClose,
-		children: [/* @__PURE__ */ jsxs("div", {
-			className: "absolute top-3 right-3 z-10 flex items-center gap-2",
-			onClick: (event) => event.stopPropagation(),
-			children: [/* @__PURE__ */ jsx("span", {
-				className: "text-sm text-ivory",
-				children: "自動下一張"
-			}), /* @__PURE__ */ jsx("button", {
-				type: "button",
-				role: "switch",
-				"aria-checked": auto,
-				"aria-label": "自動下一張",
-				onClick: () => onAuto(!auto),
-				className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${auto ? "border-brass bg-[#3a2e22]" : "border-line bg-[#26201b]"}`,
-				children: /* @__PURE__ */ jsx("span", {
-					className: `block size-5 rounded-full bg-[#f6f1e8] transition-transform duration-200 ${auto ? "translate-x-5" : "translate-x-0"}`
-				})
-			}), /* @__PURE__ */ jsx("span", {
-				className: "flex rounded-full bg-[#26201b] p-0.5",
-				children: [["fast", "快"], ["mid", "中"], ["slow", "慢"]].map(([id, name]) => /* @__PURE__ */ jsx("button", {
-					type: "button",
-					onClick: () => onPace(id),
-					className: `h-7 rounded-full px-2.5 text-xs ${pace === id ? "border border-brass bg-[#3a2e22] font-semibold text-brass" : "text-mist"}`,
-					children: name
-				}, id))
-			}), /* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "grid size-11 place-items-center text-ivory",
-				"aria-label": "關閉",
-				onClick: onClose,
-				children: /* @__PURE__ */ jsx(X, { className: "size-5" })
-			})]
-		}), items.map((item, itemIndex) => {
-			const size = sizes[itemIndex];
-			const box = size && frame.w && frame.h ? (() => {
-				const scale = Math.min(frame.w / size.w, frame.h / size.h);
-				return { width: Math.max(1, Math.floor(size.w * scale)), height: Math.max(1, Math.floor(size.h * scale)) };
-			})() : { width: "100vw", height: "auto", maxHeight: "100dvh" };
-			return /* @__PURE__ */ jsx("img", {
-				alt: itemIndex === at ? item.title || "" : "",
-				src: item.src,
-				className: "col-start-1 row-start-1 object-contain",
-				style: {
-					...box,
-					opacity: itemIndex === at ? 1 : 0,
-					transition: "opacity 500ms ease",
-					pointerEvents: itemIndex === at ? "auto" : "none"
-				},
-				onLoad: (event) => {
-					const img = event.currentTarget;
-					if (!img.naturalWidth || sizes[itemIndex]) return;
-					setSizes((current) => current[itemIndex] ? current : { ...current, [itemIndex]: { w: img.naturalWidth, h: img.naturalHeight } });
-				},
-				onClick: (event) => event.stopPropagation()
-			}, `${itemIndex}-${item.src}`);
-		}), /* @__PURE__ */ jsx("p", {
-			className: "pointer-events-none absolute right-0 bottom-3 left-0 z-10 text-center text-sm text-ivory/80",
-			children: `${shown.title || "圖片"} · ${at + 1} / ${items.length}`
-		})]
-	});
-}
-function WebPlayer({ items, index, onIndex, onClose }) {
-	const item = items[index];
-	if (!item) return null;
-	const src = item.blob ? item.url : withAppPrefix(`/api/media?u=${encodeURIComponent(item.url)}`);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "fixed inset-0 z-40 flex flex-col bg-ink",
-		role: "dialog",
-		"aria-modal": "true",
-		"aria-label": item.title || "播放",
-		children: [/* @__PURE__ */ jsxs("div", {
-			className: "flex items-center justify-between gap-3 px-4 py-3",
-			children: [/* @__PURE__ */ jsx("p", {
-				className: "min-w-0 truncate text-sm text-ivory",
-				children: item.title || "影片"
-			}), /* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "grid size-11 shrink-0 place-items-center rounded-lg text-ivory",
-				"aria-label": "關閉",
-				onClick: onClose,
-				children: /* @__PURE__ */ jsx(X, { className: "size-5" })
-			})]
-		}), /* @__PURE__ */ jsx("video", {
-			key: src,
-			src,
-			controls: true,
-			autoPlay: true,
-			playsInline: true,
-			className: "min-h-0 w-full flex-1 bg-black",
-			onWheel: (event) => {
-				const video = event.currentTarget;
-				if (!video.duration || !Number.isFinite(video.duration)) return;
-				event.preventDefault();
-				const delta = event.deltaY || event.deltaX;
-				if (!delta) return;
-				const scale = Math.min(8, Math.max(0.2, Math.abs(delta) / 100));
-				const step = Math.sign(delta) * 5 * scale;
-				video.currentTime = Math.min(video.duration, Math.max(0, (video.currentTime || 0) + step));
-			},
-			onEnded: () => {
-				if (index + 1 < items.length) onIndex(index + 1);
-			}
-		}), items.length > 1 ? /* @__PURE__ */ jsxs("div", {
-			className: "flex items-center gap-2 px-4 py-3",
-			children: [/* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40",
-				disabled: index <= 0,
-				onClick: () => onIndex(index - 1),
-				children: "上一支"
-			}), /* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40",
-				disabled: index + 1 >= items.length,
-				onClick: () => onIndex(index + 1),
-				children: "下一支"
-			}), /* @__PURE__ */ jsx("p", {
-				className: "text-sm text-mist",
-				children: `${index + 1} / ${items.length}`
-			})]
-		}) : null]
-	});
-}
-const thumbWait = [];
-let thumbActive = 0;
-function photoRemote(file) {
-	if (!file?.thumbnailLink) return "";
-	if (file.local) return file.thumbnailLink;
-	return withAppPrefix(`/api/thumb?u=${encodeURIComponent(file.thumbnailLink)}`);
-}
-function PhotoFrame({ file }) {
-	const remote = photoRemote(file);
-	const [src, setSrc] = useState(() => peekThumb(file.id) || remote);
-	useEffect(() => {
-		const known = peekThumb(file.id);
-		if (known) {
-			setSrc(known);
-			return;
-		}
-		setSrc(remote);
-		if (!remote) return;
-		let stop = false;
-		loadThumb(file.id, remote).then((url) => {
-			if (!stop && url) setSrc(url);
-		});
-		return () => {
-			stop = true;
-		};
-	}, [file.id, remote]);
-	return /* @__PURE__ */ jsx("img", {
-		alt: file.name,
-		src,
-		decoding: "async",
-		className: "max-h-[85vh] max-w-full rounded-card object-contain",
-		onClick: (event) => event.stopPropagation()
-	});
-}
-function thumbSlot() {
-	if (thumbActive < 3) {
-		thumbActive += 1;
-		return Promise.resolve();
-	}
-	return new Promise((resolve) => thumbWait.push(resolve));
-}
-function thumbDone() {
-	const next = thumbWait.shift();
-	if (next) next();
-	else thumbActive -= 1;
-}
-function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
-	const [chosen, setChosen] = useState(remote);
-	const [src, setSrc] = useState(() => peekThumb(id) || remote);
-	const tried = useRef(false);
-	const usedAlt = useRef(false);
-	useEffect(() => {
-		usedAlt.current = false;
-		tried.current = false;
-		setChosen(remote);
-		const known = peekThumb(id);
-		setSrc(known || remote);
-		if (known || remote || !cloud) return;
-		let stop = false;
-		void fallback(() => stop);
-		return () => {
-			stop = true;
-		};
-	}, [id, remote, cloud]);
-	function useAlt() {
-		if (usedAlt.current || !alt || alt === raw) return false;
-		usedAlt.current = true;
-		const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(alt)}`);
-		setChosen(next);
-		setSrc(next);
-		return true;
-	}
-	async function fallback(stopped) {
-		if (useAlt()) return;
-		if (tried.current) return;
-		tried.current = true;
-		const creds = useShelf.getState().creds;
-		if (!creds) return;
-		await thumbSlot();
-		try {
-			const result = await pikpakThumb({ data: { creds, fileId: id, skip: raw || "" } });
-			if (result?.creds) useShelf.getState().setCreds(result.creds);
-			if (stopped?.() || !result?.ok || !result.thumbnailLink || result.thumbnailLink === raw || result.thumbnailLink === alt) {
-				if (!useAlt()) setSrc("");
-				return;
-			}
-			const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
-			setChosen(next);
-			setSrc(next);
-		} catch {
-			if (!useAlt()) setSrc("");
-		} finally {
-			thumbDone();
-		}
-	}
-	useEffect(() => {
-		if (!chosen) return;
-		const known = peekThumb(id);
-		if (known) {
-			setSrc(known);
-			return;
-		}
-		let stop = false;
-		loadThumb(id, chosen).then((url) => {
-			if (!stop && url) setSrc(url);
-		});
-		return () => {
-			stop = true;
-		};
-	}, [id, chosen]);
-	if (!src) return null;
-	return /* @__PURE__ */ jsx("img", {
-		src,
-		alt: "",
-		decoding: "async",
-		className: `h-full w-full object-cover ${fade ? "cover-in" : ""}`,
-		onError: () => {
-			if (!tried.current && cloud) {
-				void fallback();
-				return;
-			}
-			setSrc((current) => current === chosen ? "" : current);
-		}
-	});
-}
-function FolderCover({ name, thumb, onFail }) {
-	const remote = thumb ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`) : "";
-	const id = thumb ? coverId(thumb) : "";
-	const [src, setSrc] = useState(() => id && peekThumb(id) || remote);
-	const failed = useRef(false);
-	useEffect(() => {
-		failed.current = false;
-		if (!remote) {
-			setSrc("");
-			return;
-		}
-		const known = id ? peekThumb(id) : "";
-		setSrc(known || remote);
-		if (known) return;
-		let stop = false;
-		loadThumb(id, remote).then((url) => {
-			if (!stop && url) setSrc(url);
-		});
-		return () => {
-			stop = true;
-		};
-	}, [id, remote]);
-	return /* @__PURE__ */ jsx("div", {
-		className: "relative grid h-full place-items-center bg-panel-2",
-		children: src ? /* @__PURE__ */ jsx("img", {
-			src,
-			alt: "",
-			decoding: "async",
-			className: "cover-in absolute inset-0 h-full w-full object-cover",
-			onError: () => {
-				setSrc((current) => current === remote ? "" : current);
-				if (failed.current) return;
-				failed.current = true;
-				onFail?.();
-			}
-		}) : /* @__PURE__ */ jsx(Folder, { className: "size-10 text-brass" })
-	});
-}
-function coverId(url) {
-	try {
-		return `cover:${new URL(url).pathname}`;
-	} catch {
-		return `cover:${url.slice(0, 160)}`;
-	}
-}
-function Fold({ title, open, onToggle, children }) {
-	return /* @__PURE__ */ jsxs("section", {
-		className: "overflow-hidden rounded-lg border border-line",
-		children: [/* @__PURE__ */ jsxs("button", {
-			type: "button",
-			className: "flex w-full items-center gap-2 px-3 text-left",
-			"aria-expanded": open,
-			onClick: onToggle,
-			children: [/* @__PURE__ */ jsx("span", {
-				className: "min-w-0 flex-1 py-3 font-semibold text-ivory",
-				children: title
-			}), /* @__PURE__ */ jsx(ChevronRight, { className: `fold-chevron size-4 ${open ? "is-open" : ""}` })]
-		}), /* @__PURE__ */ jsx("div", {
-			className: `fold-body ${open ? "is-open" : ""}`,
-			children: /* @__PURE__ */ jsx("div", {
-				className: "fold-body-inner",
-				children: /* @__PURE__ */ jsx("div", {
-					className: "space-y-4 border-t border-line px-3 py-3",
-					children
-				})
-			})
-		})]
-	});
-}
-function SaveFolderSetting() {
-	const saveFolder = useShelf((s) => s.saveFolder);
-	const setSaveFolder = useShelf((s) => s.setSaveFolder);
-	const [open, setOpen] = useState(false);
-	const [crumbs, setCrumbs] = useState([{ id: "", name: "雲端" }]);
-	const [folders, setFolders] = useState([]);
-	const [error, setError] = useState("");
-	const at = crumbs[crumbs.length - 1] ?? { id: "", name: "雲端" };
-	async function openAt(next) {
-		setCrumbs(next);
-		setOpen(true);
-		setError("");
-		const creds = useShelf.getState().creds;
-		if (!creds) {
-			setFolders([]);
-			setError("請先登入。");
-			return;
-		}
-		const result = await pikpakList({ data: {
-			creds,
-			parentId: next[next.length - 1]?.id ?? "",
-			scope: "folder",
-			onlyFolders: true,
-			limit: 100,
-			pages: 1,
-			order: "name asc"
-		} });
-		if (result?.creds) useShelf.getState().setCreds(result.creds);
-		if (!result?.ok) {
-			setFolders([]);
-			setError(result?.message || "讀不到資料夾。");
-			return;
-		}
-		setFolders((result.files || []).filter((file) => file.kind === "drive#folder"));
-	}
-	return /* @__PURE__ */ jsxs("div", {
-		className: "space-y-2",
-		children: [
-			/* @__PURE__ */ jsxs("div", {
-				className: "flex items-center gap-2",
-				children: [
-					/* @__PURE__ */ jsxs("p", {
-						className: "min-w-0 flex-1 truncate text-mist",
-						children: ["預設保存資料夾 ", /* @__PURE__ */ jsx("span", { className: "text-ivory", children: saveFolder?.name || "未設定" })]
-					}),
-					/* @__PURE__ */ jsx("button", {
-						type: "button",
-						className: "h-9 shrink-0 rounded-lg border border-line px-3 text-ivory",
-						onClick: () => void openAt(crumbs),
-						children: "選擇"
-					}),
-					saveFolder ? /* @__PURE__ */ jsx("button", {
-						type: "button",
-						className: "h-9 shrink-0 rounded-lg border border-line px-3 text-ivory",
-						onClick: () => setSaveFolder(null),
-						children: "清除"
-					}) : null
-				]
-			}),
-			open ? /* @__PURE__ */ jsxs("div", {
-				className: "rounded-lg border border-line p-2",
-				children: [
-					/* @__PURE__ */ jsx("div", {
-						className: "mb-2 flex flex-wrap gap-2 text-xs text-mist",
-						children: crumbs.map((crumb, index) => /* @__PURE__ */ jsx("button", {
-							type: "button",
-							className: "underline",
-							onClick: () => void openAt(crumbs.slice(0, index + 1)),
-							children: crumb.name
-						}, crumb.id || "root"))
-					}),
-					error ? /* @__PURE__ */ jsx("p", { className: "text-xs text-danger", children: error }) : null,
-					/* @__PURE__ */ jsx("div", {
-						className: "max-h-48 space-y-1 overflow-y-auto",
-						children: folders.length ? folders.map((folder) => /* @__PURE__ */ jsx("button", {
-							type: "button",
-							className: "flex h-9 w-full items-center rounded-md px-2 text-left text-ivory hover:bg-mist",
-							onClick: () => void openAt([...crumbs, { id: folder.id, name: folder.name }]),
-							children: folder.name
-						}, folder.id)) : /* @__PURE__ */ jsx("p", { className: "px-2 py-2 text-xs text-mist", children: "沒有子資料夾。" })
-					}),
-					/* @__PURE__ */ jsx("button", {
-						type: "button",
-						className: "mt-2 h-9 w-full rounded-lg border border-brass bg-[#3a2e22] font-semibold text-brass",
-						onClick: () => {
-							setSaveFolder(at.id ? { id: at.id, name: at.name } : null);
-							setOpen(false);
-						},
-						children: at.id ? `設為「${at.name}」` : "改回雲端根目錄"
-					})
-				]
-			}) : null
-		]
-	});
-}
-export function Settings({ quota, startOpen = false, onLogout }) {
-	const username = useShelf((s) => s.username);
-	const theme = useShelf((s) => s.theme);
-	const setTheme = useShelf((s) => s.setTheme);
-	const defaultSort = useShelf((s) => s.defaultSort);
-	const setDefaultSort = useShelf((s) => s.setDefaultSort);
-	const openHdr = useShelf((s) => s.openHdr);
-	const fullscreen = useShelf((s) => s.fullscreen);
-	const closeOnEnd = useShelf((s) => s.closeOnEnd);
-	const autoplay = useShelf((s) => s.autoplay);
-	const interpolate = useShelf((s) => s.interpolate);
-	const renderer = useShelf((s) => s.renderer);
-	const gpuApi = useShelf((s) => s.gpuApi);
-	const set = useShelf;
-	const [downloadDir, setDownloadDir] = useState("");
-	const logout = useShelf((s) => s.logout);
-	const [openGroups, setOpenGroups] = useState(() => startOpen ? new Set(["shelf", "play"]) : new Set());
-	function toggleGroup(id) {
-		setOpenGroups((current) => {
-			const next = new Set(current);
-			if (next.has(id)) next.delete(id);
-			else next.add(id);
-			return next;
-		});
-	}
-	useEffect(() => {
-		const named = readDownloadPath()?.name || "";
-		readDownloadDir().then((handle) => setDownloadDir(named || handle?.name || ""));
-	}, []);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "space-y-2 text-sm",
-		children: [
-			/* @__PURE__ */ jsxs("div", {
-				className: "mb-3 space-y-1 border-b border-line pb-3",
-				children: [
-					/* @__PURE__ */ jsxs("p", {
-						className: "text-mist",
-						children: ["帳戶 ", /* @__PURE__ */ jsx("span", { className: "text-ivory", children: username || "未登入" })]
-					}),
-					/* @__PURE__ */ jsxs("p", {
-						className: "text-mist",
-						children: ["空間 ", /* @__PURE__ */ jsx("span", { className: "text-ivory", children: quotaLabel(quota) })]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsx(Fold, {
-				title: "片庫",
-				open: openGroups.has("shelf"),
-				onToggle: () => toggleGroup("shelf"),
-				children: [
-					/* @__PURE__ */ jsx(SaveFolderSetting, {}),
-					/* @__PURE__ */ jsxs("label", {
-						className: "block text-mist",
-						children: ["外觀", /* @__PURE__ */ jsxs("select", {
-							value: theme,
-							onChange: (event) => setTheme(event.target.value),
-							className: "mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-ivory",
-							children: [/* @__PURE__ */ jsx("option", {
-								value: "dark",
-								children: "黑夜"
-							}), /* @__PURE__ */ jsx("option", {
-								value: "light",
-								children: "白天"
-							})]
-						})]
-					}),
-					/* @__PURE__ */ jsxs("label", {
-						className: "block text-mist",
-						children: ["預設排序", /* @__PURE__ */ jsxs("select", {
-							value: defaultSort,
-							onChange: (event) => setDefaultSort(event.target.value),
-							className: "mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-ivory",
-							children: [
-								/* @__PURE__ */ jsx("option", {
-									value: "new",
-									children: "最近更新"
-								}),
-								/* @__PURE__ */ jsx("option", {
-									value: "name",
-									children: "名稱"
-								}),
-								/* @__PURE__ */ jsx("option", {
-									value: "size",
-									children: "檔案大小"
-								})
-							]
-						})]
-					}),
-					/* @__PURE__ */ jsxs("div", {
-						className: "block text-mist",
-						children: ["本地資料夾", /* @__PURE__ */ jsxs("div", {
-							className: "mt-1 flex items-center gap-2",
-							children: [
-								/* @__PURE__ */ jsx("p", {
-									className: "min-w-0 flex-1 truncate text-ivory",
-									children: downloadDir || "尚未選擇"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-11 shrink-0 rounded-lg border border-line px-3 text-ivory",
-									onClick: () => {
-										chooseDownloadPlace().then((picked) => {
-											if (picked?.name) setDownloadDir(picked.name);
-										}).catch((error) => {
-											if (error instanceof DOMException && error.name === "AbortError") return;
-										});
-									},
-									children: downloadDir ? "更改" : "選擇"
-								}),
-								downloadDir ? /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-11 shrink-0 rounded-lg border border-line px-3 text-ivory",
-									onClick: () => {
-										clearDownloadPath();
-										clearDownloadDir().then(() => setDownloadDir(""));
-									},
-									children: "清除"
-								}) : null
-							]
-						})]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsx(Fold, {
-				title: "播放",
-				open: openGroups.has("play"),
-				onToggle: () => toggleGroup("play"),
-				children: [
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "播放時開啟 HDR",
-						on: openHdr,
-						set: (value) => set.getState().setOpenHdr(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "預設全螢幕",
-						on: fullscreen,
-						set: (value) => set.getState().setFullscreen(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "播完關閉",
-						on: closeOnEnd,
-						set: (value) => set.getState().setCloseOnEnd(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "打開後自動開始播放",
-						on: autoplay !== false,
-						set: (value) => set.getState().setAutoplay(value)
-					}),
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "補幀（SVP）",
-						on: Boolean(interpolate),
-						set: (value) => set.getState().setInterpolate(value)
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "渲染器",
-						value: renderer,
-						onChange: (value) => set.getState().setRenderer(value),
-						options: [["gpu-next", "gpu-next"], ["gpu", "gpu"]]
-					}),
-					/* @__PURE__ */ jsx(Select, {
-						label: "GPU API",
-						value: gpuApi || "d3d11",
-						onChange: (value) => set.getState().setGpuApi(value),
-						options: [
-							["d3d11", "D3D11"],
-							["vulkan", "Vulkan"],
-							["opengl", "OpenGL"]
-						]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "inline-flex h-11 items-center gap-2 rounded-lg border border-line px-4 text-ivory",
-				onClick: () => {
-					logout();
-					onLogout?.();
-				},
-				children: [/* @__PURE__ */ jsx(LogOut, { className: "size-4" }), "登出"]
-			})
-		]
-	});
-}
-function Toggle({ label, on, set }) {
-	return /* @__PURE__ */ jsxs("div", {
-		className: "flex items-center justify-between gap-3 text-ivory",
-		children: [/* @__PURE__ */ jsx("span", { children: label }), /* @__PURE__ */ jsx("button", {
-			type: "button",
-			role: "switch",
-			"aria-checked": Boolean(on),
-			"aria-label": label,
-			onClick: () => set(!on),
-			className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${on ? "border-brass bg-[#3a2e22]" : "border-line bg-[#26201b]"}`,
-			children: /* @__PURE__ */ jsx("span", {
-				className: `block size-5 rounded-full bg-[#f6f1e8] transition-transform duration-200 ${on ? "translate-x-5" : "translate-x-0"}`
-			})
-		})]
-	});
-}
-function Select({ label, value, onChange, options }) {
-	return /* @__PURE__ */ jsxs("label", {
-		className: "block text-mist",
-		children: [label, /* @__PURE__ */ jsx("select", {
-			value,
-			onChange: (event) => onChange(event.target.value),
-			className: "mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-ivory",
-			children: options.map(([id, name]) => /* @__PURE__ */ jsx("option", {
-				value: id,
-				children: name
-			}, id))
-		})]
-	});
-}
-//#endregion
-export { Library };

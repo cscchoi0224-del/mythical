@@ -1,0 +1,127 @@
+import type { FilmTag, TagBook, TagType } from "@/lib/tags";
+
+type TagFilterProps = {
+  tagBook: TagBook;
+  typeName: string;
+  pickedTags: string[];
+  onTypeName: (value: string) => void;
+  onAddType: (name: string) => void;
+  onClearTags: () => void;
+  onWipe: (mode: "picked" | "all") => void;
+  onToggleTag: (tagId: string) => void;
+  onOpenType: (type: TagType) => void;
+  onOpenTag: (tag: FilmTag) => void;
+  onAddTag: (typeId: string, name: string) => boolean;
+};
+
+export function TagFilter({
+  tagBook,
+  typeName,
+  pickedTags,
+  onTypeName,
+  onAddType,
+  onClearTags,
+  onWipe,
+  onToggleTag,
+  onOpenType,
+  onOpenTag,
+  onAddTag,
+}: TagFilterProps) {
+  return (
+    <div data-tag-browser="" className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onAddType(typeName);
+          }}
+        >
+          <input
+            value={typeName}
+            onChange={(event) => onTypeName(event.target.value)}
+            placeholder="類型名稱，用、分開"
+            aria-label="類型名稱"
+            className="h-9 w-36 rounded-lg border border-line bg-ink px-2 text-sm"
+          />
+          <button type="submit" className="h-9 rounded-lg border border-line px-3 text-sm">
+            新增類型
+          </button>
+        </form>
+        {pickedTags.length ? (
+          <button type="button" className="h-9 px-2 text-sm text-danger" onClick={() => onWipe("picked")}>
+            刪除已選
+          </button>
+        ) : null}
+        {pickedTags.length ? (
+          <button type="button" className="h-9 px-2 text-sm text-mist" onClick={onClearTags}>
+            清除篩選
+          </button>
+        ) : null}
+        {tagBook.tags.length || tagBook.types.length ? (
+          <button type="button" className="h-9 px-2 text-sm text-danger" onClick={() => onWipe("all")}>
+            全部刪除
+          </button>
+        ) : null}
+        <span className="text-xs text-mist">可同時選不同類型的標籤，影片要全部符合。</span>
+      </div>
+      {tagBook.types.map((type) => {
+        const tags = tagBook.tags.filter((tag) => tag.typeId === type.id);
+        return (
+          <div key={type.id} className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="text-sm"
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onOpenType(type);
+                }}
+              >
+                {type.name}
+              </span>
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const input = event.currentTarget.elements.namedItem("tag");
+                  if (!(input instanceof HTMLInputElement)) return;
+                  if (onAddTag(type.id, input.value)) input.value = "";
+                }}
+              >
+                <input
+                  name="tag"
+                  placeholder="標籤名稱，用、分開"
+                  aria-label={`${type.name}的標籤名稱`}
+                  className="h-9 w-36 rounded-lg border border-line bg-ink px-2 text-sm"
+                />
+                <button type="submit" className="h-9 rounded-lg border border-line px-3 text-sm">
+                  新增標籤
+                </button>
+              </form>
+            </div>
+            {tags.length ? (
+              <div className="flex flex-wrap items-center gap-2 pl-3">
+                {tags.map((tag) => (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => onToggleTag(tag.id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onOpenTag(tag);
+                    }}
+                    className={`h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`}
+                  >
+                    {tag.name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
