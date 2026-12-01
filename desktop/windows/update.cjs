@@ -168,8 +168,9 @@ function unzip(zipPath, dest) {
     const local = buf.readUInt32LE(cursor + 42);
     const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
     cursor += 46 + nameLen + extraLen + commentLen;
-    if (!name || name.endsWith("/")) continue;
-    if (name.includes("..") || path.isAbsolute(name)) throw new Error("更新包不正確。");
+    if (!name || name.endsWith("/") || name.endsWith("\\")) continue;
+    const parts = name.split(/[/\\]/);
+    if (parts.some((part) => part === ".." || part === ".") || path.isAbsolute(name) || /^[a-zA-Z]:/.test(name)) throw new Error("更新包不正確。");
     const nameLenLocal = buf.readUInt16LE(local + 26);
     const extraLocal = buf.readUInt16LE(local + 28);
     const start = local + 30 + nameLenLocal + extraLocal;
@@ -239,6 +240,15 @@ function scheduleWindowsApply({ from, appDir, exe, web }) {
   proc.unref();
 }
 
+function loopback(url) {
+  try {
+    const host = new URL(String(url)).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 function where(url) {
   try {
     const target = new URL(String(url));
@@ -289,7 +299,8 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   const web = kind === "web";
   const urls = [];
   for (const item of [...releaseZip(web ? "web" : "shell"), url]) {
-    if (item && !urls.includes(item)) urls.push(item);
+    if (!item || urls.includes(item) || loopback(item)) continue;
+    urls.push(item);
   }
   busy = true;
   const notes = [];

@@ -89,12 +89,22 @@ export function desktopBridge(): DesktopBridge | null {
 const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-shell.zip";
 const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
 
+function isLoopback(url: string) {
+  try {
+    const host = new URL(url).hostname;
+    return host === "127.0.0.1" || host === "localhost" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 async function runUpdate(kind: "shell" | "web", release: string, samePath: string) {
   const update = desktopBridge()?.update;
   if (!update) return { ok: false, message: "請先下載並安裝這一次新的 Windows 版。之後這個按鈕就會自動更新。" };
   const sameOrigin = new URL(samePath, window.location.href).href;
   const notes = [];
   for (const url of [release, sameOrigin]) {
+    if (isLoopback(url)) continue;
     try {
       const result = await update({ url, kind });
       if (result?.ok) return { ok: true, message: result.message || "正在更新，完成後會自己打開。" };

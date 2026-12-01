@@ -43,11 +43,17 @@ def web_paths():
     return [path for path in WEB.rglob("*") if path.is_file() and not ignored(path)]
 
 
-def write_zip(dest: Path, files: list[tuple[str, Path]]):
+def write_zip(dest: Path, files: list[tuple[str, Path]], sanitize: bool = False):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zout:
         for name, path in files:
-            zout.write(path, name)
+            data = path.read_bytes()
+            if sanitize:
+                # The installed updater treats any ".." in a name as a path escape.
+                # Rolldown writes "[...]" into chunk names, so rename just for this zip.
+                name = name.replace("[...]", "[x]")
+                data = data.replace(b"[...]", b"[x]")
+            zout.writestr(name, data)
     print(f"packed {dest} ({dest.stat().st_size} bytes, {len(files)} files)")
     return dest
 
@@ -66,7 +72,7 @@ def write_web_zip():
     files = [(path.relative_to(WEB).as_posix(), path) for path in paths]
     if version.is_file() and not any(name == "version.json" for name, _path in files):
         files.append(("version.json", version))
-    return write_zip(ROOT / "public" / "windows-web.zip", files)
+    return write_zip(ROOT / "public" / "windows-web.zip", files, sanitize=True)
 
 
 def shell_files():
