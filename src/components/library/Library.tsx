@@ -303,11 +303,11 @@ export function Library() {
 				creds: page.creds,
 				parentId: page.parent,
 				scope: page.scope,
-				pages: 4,
+				pages: 2,
 				pageToken: page.token,
 				order: orderOf(page.sort),
 				limit: 100,
-				thumb: "large"
+				thumb: "medium"
 			} });
 			if (cloudPage.current !== page || page.id !== requestId.current) return;
 			noteAuth(result);
@@ -532,17 +532,18 @@ export function Library() {
 				busy: true
 			};
 		};
+		const wideList = view === "all" || view === "star" || view === "trash";
 		try {
-			for (let page = 0; page < 40; page += 1) {
+			for (let page = 0; page < (wideList ? 1 : 6); page += 1) {
 				const result = await pikpakList({ data: {
 					creds: current,
 					parentId: parent,
 					scope,
-					pages: all.length ? view === "folder" || inPinsFolder ? 8 : 4 : 1,
+					pages: all.length ? wideList ? 2 : 8 : 1,
 					pageToken: token || void 0,
 					order: orderOf(sort),
 					limit: 100,
-					thumb: "large"
+					thumb: "medium"
 				} });
 				if (id !== requestId.current) return;
 				noteAuth(result);

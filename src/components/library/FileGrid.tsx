@@ -77,8 +77,7 @@ export const FileGrid = memo(function FileGrid({
     count: rows,
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight(cardSize),
-    overscan: 6,
-    measureElement: (element) => element.getBoundingClientRect().height,
+    overscan: 2,
   });
   const setParent = (node: HTMLDivElement | null) => {
     parentRef.current = node;
@@ -86,10 +85,11 @@ export const FileGrid = memo(function FileGrid({
   };
   useEffect(() => {
     const node = parentRef.current;
-    if (!node || !files.length) return;
-    if (node.scrollHeight - node.clientHeight > 40) return;
+    if (!node || !files.length || paging) return;
+    const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
+    if (gap > 700) return;
     endRef.current?.();
-  }, [files.length, rows, paging]);
+  }, [files.length, paging]);
   if (!files.length && !paging) return null;
   const items = virtualizer.getVirtualItems();
   return (
@@ -107,7 +107,6 @@ export const FileGrid = memo(function FileGrid({
           <div
             key={row.key}
             data-index={row.index}
-            ref={virtualizer.measureElement}
             className="shelf-grid absolute top-0 left-0 w-full"
             data-size={cardSize}
             style={{
