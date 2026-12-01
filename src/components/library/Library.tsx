@@ -288,6 +288,11 @@ export function Library() {
 			setLocalPaging(false);
 		}
 	}, []);
+	const noteAuth = useCallback((result) => {
+		if (result.creds) setCreds(result.creds);
+		if (result.code === "auth") expire();
+		if (result.code === "captcha" && result.captchaUrl) setCaptchaUrl(result.captchaUrl);
+	}, [expire, setCreds]);
 	const moreCloud = useCallback(async () => {
 		const page = cloudPage.current;
 		if (!page || page.done || page.busy || !page.token || page.id !== requestId.current) return;
@@ -325,11 +330,6 @@ export function Library() {
 			setLocalPaging(false);
 		}
 	}, [noteAuth]);
-	const noteAuth = useCallback((result) => {
-		if (result.creds) setCreds(result.creds);
-		if (result.code === "auth") expire();
-		if (result.code === "captcha" && result.captchaUrl) setCaptchaUrl(result.captchaUrl);
-	}, [expire, setCreds]);
 	const load = useCallback(async () => {
 		if (view !== "local") localPage.current = null;
 		cloudPage.current = null;
