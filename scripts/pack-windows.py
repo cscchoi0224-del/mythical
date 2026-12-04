@@ -135,7 +135,7 @@ def main():
     if args.upload:
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 3.6", "--notes", "Windows 版 3.6。"])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 3.6", "--notes", "Windows 版 3.6。切換片庫與奇美拉只畫當前頁。奇美拉訊息只畫看得見的，往上載入舊訊息時畫面留在原地。"])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
