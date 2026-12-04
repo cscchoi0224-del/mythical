@@ -29,11 +29,15 @@
       .tab {
         height: 26px; flex: 0 0 auto; width: max-content; max-width: none; min-width: max-content;
         border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
-        padding: 0 2px 0 8px; color: #b7ab9d; cursor: grab; white-space: nowrap;
+        padding: 0 2px 0 8px; color: #b7ab9d; cursor: default; white-space: nowrap;
+        position: relative; user-select: none; touch-action: none;
+        transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
       }
       .tab.on { background: #26201b; color: #f6f1e8; }
-      .tab.drop-before { box-shadow: inset 2px 0 0 #d4a15a; }
-      .tab.drop-after { box-shadow: inset -2px 0 0 #d4a15a; }
+      .tab.dragging {
+        transition: none; z-index: 3; cursor: default;
+        background: #26201b; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+      }
       .tab .name { flex: 0 0 auto; white-space: nowrap; text-align: left; }
       .tab .x {
         flex: 0 0 18px; width: 18px; height: 18px; margin-left: 0;
@@ -137,6 +141,8 @@
       let state = { tabs: [], activeId: 0, favorites: [], home: "", link: {} };
       let favOpen = false;
       let dragId = 0;
+      let dragging = false;
+      let suppressClick = false;
       let crumb = [];
       let dockCards = [];
       let magnetAsks = [];
@@ -189,22 +195,94 @@
         return favoriteName(tab.url) || tab.title || "新分頁";
       }
 
+      function beginTabDrag(button, event) {
+        if (event.button !== 0 || event.target.closest(".x") || dragging) return;
+        const nodes = [...tabs.querySelectorAll(".tab")];
+        const index = nodes.indexOf(button);
+        if (index < 0) return;
+        const rects = nodes.map((node) => node.getBoundingClientRect());
+        const width = rects[index].width;
+        const gap = 4;
+        const startX = event.clientX;
+        const startY = event.clientY;
+        let moved = false;
+        let hover = index;
+        const shiftTo = (next) => {
+          hover = next;
+          nodes.forEach((node, item) => {
+            if (node === button) return;
+            let shift = 0;
+            if (hover > index && item > index && item <= hover) shift = -(width + gap);
+            else if (hover < index && item < index && item >= hover) shift = width + gap;
+            node.style.transform = shift ? `translateX(${shift}px)` : "";
+          });
+        };
+        const onMove = (ev) => {
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+          if (!moved) {
+            moved = true;
+            dragging = true;
+            dragId = Number(button.dataset.id);
+            button.classList.add("dragging");
+            try { button.setPointerCapture(event.pointerId); } catch { /* already released */ }
+          }
+          button.style.transform = `translateX(${dx}px)`;
+          const center = rects[index].left + width / 2 + dx;
+          let next = index;
+          for (let item = 0; item < nodes.length; item += 1) {
+            if (item === index) continue;
+            const mid = rects[item].left + rects[item].width / 2;
+            if (index < item && center > mid) next = item;
+            if (index > item && center < mid) next = Math.min(next, item);
+          }
+          if (next !== hover) shiftTo(next);
+        };
+        const finish = () => {
+          button.removeEventListener("pointermove", onMove);
+          button.removeEventListener("pointerup", finish);
+          button.removeEventListener("pointercancel", finish);
+          if (!moved) return;
+          suppressClick = true;
+          const ids = nodes.map((node) => Number(node.dataset.id));
+          const [movedId] = ids.splice(index, 1);
+          ids.splice(hover, 0, movedId);
+          nodes.forEach((node) => {
+            node.style.transform = "";
+            node.classList.remove("dragging");
+          });
+          dragging = false;
+          dragId = 0;
+          const changed = ids.some((id, item) => id !== Number(nodes[item].dataset.id));
+          if (!changed) return;
+          for (const id of ids) {
+            const node = nodes.find((item) => Number(item.dataset.id) === id);
+            if (node) tabs.append(node);
+          }
+          void bridge.browserReorder(ids);
+        };
+        button.addEventListener("pointermove", onMove);
+        button.addEventListener("pointerup", finish);
+        button.addEventListener("pointercancel", finish);
+      }
+
       function draw() {
-        tabs.replaceChildren(...state.tabs.map((tab) => {
+        if (!dragging) tabs.replaceChildren(...state.tabs.map((tab) => {
           const button = document.createElement("button");
           button.type = "button";
           button.className = `tab${tab.id === state.activeId ? " on" : ""}`;
+          button.dataset.id = String(tab.id);
           if (tab.icon && /^https?:/i.test(tab.icon)) {
             const img = document.createElement("img");
             img.src = tab.icon;
             img.alt = "";
+            img.draggable = false;
             button.append(img);
           }
           const label = document.createElement("span");
           label.className = "name";
-          const text = tabLabel(tab);
-          label.textContent = text;
-          button.title = text;
+          label.textContent = tabLabel(tab);
           const close = document.createElement("span");
           close.className = "x";
           close.textContent = "×";
@@ -212,41 +290,16 @@
             event.stopPropagation();
             void bridge.browserClose(tab.id);
           });
-          button.draggable = true;
           button.append(label, close);
-          button.addEventListener("click", () => void bridge.browserSelect(tab.id));
-          button.addEventListener("dragstart", (event) => {
-            if (event.target.classList.contains("x")) {
+          button.addEventListener("click", (event) => {
+            if (suppressClick) {
+              suppressClick = false;
               event.preventDefault();
               return;
             }
-            dragId = tab.id;
-            event.dataTransfer.effectAllowed = "move";
-            event.dataTransfer.setData("text/plain", String(tab.id));
+            void bridge.browserSelect(tab.id);
           });
-          button.addEventListener("dragover", (event) => {
-            event.preventDefault();
-            const rect = button.getBoundingClientRect();
-            const before = event.clientX < rect.left + rect.width / 2;
-            button.classList.toggle("drop-before", before);
-            button.classList.toggle("drop-after", !before);
-          });
-          button.addEventListener("dragleave", () => {
-            button.classList.remove("drop-before", "drop-after");
-          });
-          button.addEventListener("drop", (event) => {
-            event.preventDefault();
-            button.classList.remove("drop-before", "drop-after");
-            const from = Number(event.dataTransfer.getData("text/plain") || dragId);
-            if (!from || from === tab.id) return;
-            const rect = button.getBoundingClientRect();
-            const before = event.clientX < rect.left + rect.width / 2;
-            const ids = state.tabs.map((item) => item.id).filter((id) => id !== from);
-            const at = ids.indexOf(tab.id);
-            if (at < 0) return;
-            ids.splice(before ? at : at + 1, 0, from);
-            void bridge.browserReorder(ids);
-          });
+          button.addEventListener("pointerdown", (event) => beginTabDrag(button, event));
           return button;
         }));
         const active = state.tabs.find((tab) => tab.id === state.activeId);
