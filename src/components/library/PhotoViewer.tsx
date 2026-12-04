@@ -139,17 +139,51 @@ function thumbDone() {
 	if (next) next();
 	else thumbActive -= 1;
 }
+function thumbKey(url) {
+	if (!url) return "";
+	try {
+		const parsed = new URL(url, "http://mythical.local");
+		return parsed.searchParams.get("u") || url;
+	} catch {
+		return url;
+	}
+}
+function readyThumb(url, id) {
+	if (!url) return false;
+	if (url.startsWith("blob:") || url.startsWith("data:")) return true;
+	const known = peekThumb(id);
+	return Boolean(known) && url === known;
+}
 export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 	const [chosen, setChosen] = useState(remote);
 	const [src, setSrc] = useState(() => peekThumb(id) || remote);
 	const tried = useRef(false);
 	const usedAlt = useRef(false);
+	const idSeen = useRef(id);
+	const remoteSeen = useRef(remote);
+	const srcRef = useRef(src);
+	const fadeId = useRef(id);
+	const played = useRef(false);
+	srcRef.current = src;
+	if (fadeId.current !== id) {
+		fadeId.current = id;
+		played.current = false;
+	}
 	useEffect(() => {
+		const sameId = idSeen.current === id;
+		const sameRemote = thumbKey(remoteSeen.current) === thumbKey(remote);
+		if (sameId && sameRemote) return;
+		idSeen.current = id;
+		remoteSeen.current = remote;
+		if (sameId && readyThumb(srcRef.current, id)) return;
 		usedAlt.current = false;
 		tried.current = false;
-		setChosen(remote);
 		const known = peekThumb(id);
-		setSrc(known || remote);
+		setChosen(remote);
+		setSrc((current) => {
+			if (sameId && readyThumb(current, id)) return current;
+			return known || remote;
+		});
 		if (known || remote || !cloud) return;
 		let stop = false;
 		void fallback(() => stop);
@@ -189,15 +223,27 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 		}
 	}
 	useEffect(() => {
-		if (!chosen) return;
-		const known = peekThumb(id);
-		if (known) {
-			setSrc(known);
-			return;
-		}
+		if (!chosen || readyThumb(srcRef.current, id)) return;
 		let stop = false;
-		loadThumb(id, chosen).then((url) => {
-			if (!stop && url) setSrc(url);
+		loadThumb(id, chosen).then(async (url) => {
+			if (stop || !url) return;
+			if (readyThumb(srcRef.current, id)) return;
+			try {
+				if (url.startsWith("blob:") || url.startsWith("data:")) {
+					const img = new Image();
+					img.decoding = "async";
+					img.src = url;
+					if (img.decode) await img.decode();
+				}
+			} catch {
+				/* 解好再換，避免中間空白一幀 */
+			}
+			if (stop) return;
+			setSrc((current) => {
+				if (current === url) return current;
+				if (readyThumb(current, id)) return current;
+				return url;
+			});
 		});
 		return () => {
 			stop = true;
@@ -208,7 +254,10 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 		src,
 		alt: "",
 		decoding: "async",
-		className: `h-full w-full object-cover ${fade ? "cover-in" : ""}`,
+		className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
+		onLoad: () => {
+			played.current = true;
+		},
 		onError: () => {
 			if (!tried.current && cloud) {
 				void fallback();
