@@ -1,15 +1,16 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { LinkMode } from "@/components/link-mode";
-import { MistRoot } from "@/components/mist/MistApp";
 import { MagnetDock } from "@/components/magnet-dock";
 import { SettingsHub } from "@/components/settings-hub";
-import { ShelfApp } from "@/components/shelf-app";
 import { useMist } from "@/lib/mist/store";
 import { withAppPrefix } from "@/lib/prefix";
 import { useRealm } from "@/lib/realm";
 import { installSideRouter } from "@/lib/side-buttons";
 import { useShelf } from "@/lib/shelf";
+
+const ShelfApp = lazy(() => import("@/components/shelf-app").then((mod) => ({ default: mod.ShelfApp })));
+const MistRoot = lazy(() => import("@/components/mist/MistApp").then((mod) => ({ default: mod.MistRoot })));
 
 export const Route = createFileRoute("/")({ component: MythicalApp });
 
@@ -85,15 +86,17 @@ function MythicalApp() {
     <div className="relative h-dvh overflow-hidden bg-[#110e0b]">
       {settingsShell ? null : (
         <>
-          {realm === "phoenix" ? (
-            <div className="absolute inset-0">
-              <ShelfApp />
-            </div>
-          ) : (
-            <div className="realm-chimera absolute inset-0">
-              <MistRoot />
-            </div>
-          )}
+          <Suspense fallback={<div className="absolute inset-0 bg-[#110e0b]" />}>
+            {realm === "phoenix" ? (
+              <div className="absolute inset-0">
+                <ShelfApp />
+              </div>
+            ) : (
+              <div className="realm-chimera absolute inset-0">
+                <MistRoot />
+              </div>
+            )}
+          </Suspense>
           <MagnetDock />
         </>
       )}

@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings } from "@/components/library";
 import { desktopBridge, desktopShellUpdate, desktopWebUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
+const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
 const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/Mythical-Windows-3.0-Beta.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
@@ -112,7 +112,11 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
       </aside>
       <div key={tab} className="min-w-0 flex-1 overflow-y-auto p-6" style={{ animation: "mythical-settings-in 200ms ease" }}>
         {!ready ? <p className="text-sm text-[#b7ab9d]">正在讀取本機設定…</p> : null}
-        {ready && tab === "phoenix" ? <Settings quota={null} startOpen onLogout={shut} /> : null}
+        {ready && tab === "phoenix" ? (
+          <Suspense fallback={<p className="text-sm text-[#b7ab9d]">正在讀取本機設定…</p>}>
+            <PhoenixSettings quota={null} startOpen onLogout={shut} />
+          </Suspense>
+        ) : null}
         {ready && tab === "chimera" ? <ChimeraSetting onLogout={shut} /> : null}
         {ready && tab === "browser" ? <BrowserSetting /> : null}
         {ready && tab === "app" ? <AppSetting /> : null}

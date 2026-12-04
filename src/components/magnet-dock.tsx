@@ -5,7 +5,6 @@ import { magnetFolder, useMagnetQueue } from "@/lib/magnet-queue";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf, preferredFolder } from "@/lib/shelf";
 import { formatBytes, parseShare } from "@/lib/files";
-import { originalFile } from "@/lib/mist/tg";
 import { magnetFromTorrent } from "@/lib/torrent";
 
 type Task = {
@@ -263,6 +262,7 @@ export function MagnetDock() {
       return;
     }
     patch(id, { phase: "PHASE_TYPE_RUNNING", progress: 20, message: "正在讀取 torrent…", captchaUrl: "" });
+    const { originalFile } = await import("@/lib/mist/tg");
     const file = await originalFile(chatKey, messageId);
     if (stopped(id)) return;
     if (!file) {

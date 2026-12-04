@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-3.6.zip"
+ASSET = "Mythical-Windows-3.7.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v3.6"
+TAG = "v3.7"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -135,7 +135,7 @@ def main():
     if args.upload:
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 3.6", "--notes", "Windows 版 3.6。切換片庫與奇美拉只畫當前頁。奇美拉訊息只畫看得見的，往上載入舊訊息時畫面留在原地。"])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 3.7", "--notes", "Windows 版 3.7。Phoenix 與 Chimera 分開載入。長列表只畫看得見的。縮圖與舊訊息載入不再亂跳。"])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -122,29 +122,34 @@ export function peekThumb(id: string) {
   return memory.get(id) ?? "";
 }
 
-export function loadThumb(id: string, remote: string): Promise<string> {
+export function loadThumb(id: string, remote: string, signal?: AbortSignal): Promise<string> {
   const hit = memory.get(id);
   if (hit) return Promise.resolve(hit);
+  if (signal?.aborted) return Promise.resolve("");
   const running = inflight.get(id);
   if (running) return running;
+  const slot: { current: Promise<string> | null } = { current: null };
   const task = (async () => {
     try {
       const cached = await readBlob(id, remote);
+      if (signal?.aborted) return "";
       if (cached) return remember(id, URL.createObjectURL(cached));
       if (!remote) return "";
       if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote);
-      const response = await fetch(remote);
+      const response = await fetch(remote, { signal });
       if (!response.ok) return "";
       const blob = await response.blob();
+      if (signal?.aborted) return "";
       if (!blob.type.startsWith("image/") || blob.size < 32) return "";
       await writeBlob(id, blob, remote);
       return remember(id, URL.createObjectURL(blob));
     } catch {
       return "";
     } finally {
-      inflight.delete(id);
+      if (slot.current && inflight.get(id) === slot.current) inflight.delete(id);
     }
   })();
+  slot.current = task;
   inflight.set(id, task);
   return task;
 }

@@ -296,6 +296,9 @@ export function AccountApp() {
   }, [gate]);
 
   const refreshTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+  }, []);
   const scheduleRefresh = () => {
     if (refreshTimer.current) return;
     refreshTimer.current = window.setTimeout(() => {
@@ -1019,13 +1022,32 @@ function ListPane(props: {
   onNearEnd: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const prefixRef = useRef<HTMLDivElement>(null);
   const topSentinel = useRef<HTMLDivElement>(null);
   const endSentinel = useRef<HTMLDivElement>(null);
   const departed = useRef(false);
   const topAction = useRef(props.onNearTop);
   const endAction = useRef(props.onNearEnd);
+  const [scrollMargin, setScrollMargin] = useState(0);
   topAction.current = props.onNearTop;
   endAction.current = props.onNearEnd;
+  const showSections = props.mode === "inbox" && !props.query.trim() && props.rows.some((row) => row.pinned);
+  const entries = useMemo(() => props.rows.map((row, index) => {
+    const prev = props.rows[index - 1];
+    const label = showSections && row.pinned && !prev?.pinned ? "置頂" : showSections && prev?.pinned && !row.pinned ? "對話" : "";
+    return { key: row.key, row, label };
+  }), [props.rows, showSections]);
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: (index) => (entries[index]?.label ? (props.compact ? 92 : 108) : props.compact ? 68 : 80),
+    overscan: 8,
+    scrollMargin,
+    getItemKey: (index) => entries[index]?.key ?? index,
+  });
+  useLayoutEffect(() => {
+    setScrollMargin(prefixRef.current?.offsetHeight ?? 0);
+  }, [props.error, props.mode, props.archivedCount, props.query, props.synced, props.pickedTag, entries.length]);
   useEffect(() => {
     departed.current = false;
     const root = listRef.current;
@@ -1054,7 +1076,6 @@ function ListPane(props: {
     observer.observe(end);
     return () => observer.disconnect();
   }, [props.mode, props.rows.length]);
-  const showSections = props.mode === "inbox" && !props.query.trim() && props.rows.some((row) => row.pinned);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b border-line bg-bg/95 px-3 pt-safe backdrop-blur sm:px-4">
@@ -1128,48 +1149,59 @@ function ListPane(props: {
         }}
       >
         <div ref={topSentinel} className="h-px" aria-hidden="true" />
-        {props.error ? (
-          <div className="px-4 py-8 text-center">
-            <p className="text-sm text-muted">{props.error}</p>
-            <button type="button" className="mt-3 h-10 rounded-full bg-mist px-4 text-sm font-medium" onClick={props.onRetry}>
-              重試
+        <div ref={prefixRef}>
+          {props.error ? (
+            <div className="px-4 py-8 text-center">
+              <p className="text-sm text-muted">{props.error}</p>
+              <button type="button" className="mt-3 h-10 rounded-full bg-mist px-4 text-sm font-medium" onClick={props.onRetry}>
+                重試
+              </button>
+            </div>
+          ) : null}
+          {props.mode === "inbox" && props.archivedCount > 0 && !props.query.trim() ? (
+            <button type="button" onClick={() => props.onMode("archived")} className="flex h-14 w-full items-center gap-3 px-4 text-left">
+              <span className="grid size-12 place-items-center rounded-full bg-mist text-mint">
+                <Archive className="size-5" />
+              </span>
+              <span className="flex min-w-0 flex-1 items-center justify-between border-b border-line py-3">
+                <span className="font-medium">已封存</span>
+                <span className="text-sm tabular-nums text-muted">{props.archivedCount}</span>
+              </span>
             </button>
+          ) : null}
+          {!props.synced && !props.error ? <p className="px-6 py-16 text-center text-sm text-muted">正在同步對話…</p> : null}
+          {props.synced && props.rows.length === 0 ? (
+            <p className="px-6 py-16 text-center text-sm text-muted">{props.query.trim() || props.pickedTag ? "沒有符合的對話" : "這裡還沒有對話"}</p>
+          ) : null}
+        </div>
+        {entries.length ? (
+          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const entry = entries[item.index];
+              if (!entry) return null;
+              return (
+                <div
+                  key={item.key}
+                  data-index={item.index}
+                  ref={virtualizer.measureElement}
+                  className="absolute top-0 left-0 w-full"
+                  style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
+                >
+                  {entry.label ? <p className="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-faint">{entry.label}</p> : null}
+                  <DialogRow
+                    row={entry.row}
+                    tags={tagNames(props.chatTags, entry.row.key)}
+                    active={props.active === entry.row.key}
+                    compact={props.compact}
+                    preview={props.showPreview ? entry.row.preview : "訊息"}
+                    onOpen={() => props.onOpen(entry.row.key)}
+                    onMenu={() => props.onMenu(entry.row.key)}
+                  />
+                </div>
+              );
+            })}
           </div>
         ) : null}
-        {props.mode === "inbox" && props.archivedCount > 0 && !props.query.trim() ? (
-          <button type="button" onClick={() => props.onMode("archived")} className="flex h-14 w-full items-center gap-3 px-4 text-left">
-            <span className="grid size-12 place-items-center rounded-full bg-mist text-mint">
-              <Archive className="size-5" />
-            </span>
-            <span className="flex min-w-0 flex-1 items-center justify-between border-b border-line py-3">
-              <span className="font-medium">已封存</span>
-              <span className="text-sm tabular-nums text-muted">{props.archivedCount}</span>
-            </span>
-          </button>
-        ) : null}
-        {!props.synced && !props.error ? <p className="px-6 py-16 text-center text-sm text-muted">正在同步對話…</p> : null}
-        {props.synced && props.rows.length === 0 ? (
-          <p className="px-6 py-16 text-center text-sm text-muted">{props.query.trim() || props.pickedTag ? "沒有符合的對話" : "這裡還沒有對話"}</p>
-        ) : (
-          props.rows.map((row, index) => {
-            const prev = props.rows[index - 1];
-            const label = showSections && row.pinned && !prev?.pinned ? "置頂" : showSections && prev?.pinned && !row.pinned ? "對話" : null;
-            return (
-              <div key={row.key}>
-                {label ? <p className="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-faint">{label}</p> : null}
-                <DialogRow
-                  row={row}
-                  tags={tagNames(props.chatTags, row.key)}
-                  active={props.active === row.key}
-                  compact={props.compact}
-                  preview={props.showPreview ? row.preview : "訊息"}
-                  onOpen={() => props.onOpen(row.key)}
-                  onMenu={() => props.onMenu(row.key)}
-                />
-              </div>
-            );
-          })
-        )}
         <div ref={endSentinel} className="h-px" aria-hidden="true" />
       </div>
     </div>
@@ -1195,6 +1227,9 @@ function DialogRow({
 }) {
   const timer = useRef<number | null>(null);
   const held = useRef(false);
+  useEffect(() => () => {
+    if (timer.current) window.clearTimeout(timer.current);
+  }, []);
   const clear = () => {
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = null;
@@ -1294,7 +1329,8 @@ function Conversation({
   const frame = useMist((s) => s.frame);
   const stick = useRef(true);
   const anchoring = useRef(false);
-  const adjust = useRef<{ height: number; top: number } | null>(null);
+  const adjust = useRef<{ height: number; top: number; token: number } | null>(null);
+  const anchorToken = useRef(0);
   const seenKey = useRef(row.key);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -1366,7 +1402,10 @@ function Conversation({
     loadingRef.current = true;
     stick.current = false;
     const el = scroller.current;
-    if (el) adjust.current = { height: el.scrollHeight, top: el.scrollTop };
+    if (el) {
+      anchorToken.current += 1;
+      adjust.current = { height: el.scrollHeight, top: el.scrollTop, token: anchorToken.current };
+    }
     setLoadingOlder(true);
     try {
       const added = await onOlder();
@@ -1444,8 +1483,26 @@ function Conversation({
     };
     if (saved && !switched) {
       const delta = el.scrollHeight - saved.height;
-      adjust.current = null;
-      pin(saved.top + delta);
+      const top = saved.top + delta;
+      const token = saved.token;
+      adjust.current = { height: el.scrollHeight, top, token };
+      pin(top);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const node = scroller.current;
+          const live = adjust.current;
+          if (!node || !live || live.token !== token) return;
+          const delta2 = node.scrollHeight - live.height;
+          if (delta2) {
+            anchoring.current = true;
+            node.scrollTop = live.top + delta2;
+            requestAnimationFrame(() => {
+              anchoring.current = false;
+            });
+          }
+          if (adjust.current?.token === token) adjust.current = null;
+        });
+      });
       return;
     }
     adjust.current = null;

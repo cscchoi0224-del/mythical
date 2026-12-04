@@ -225,7 +225,8 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 	useEffect(() => {
 		if (!chosen || readyThumb(srcRef.current, id)) return;
 		let stop = false;
-		loadThumb(id, chosen).then(async (url) => {
+		const ctrl = new AbortController();
+		loadThumb(id, chosen, ctrl.signal).then(async (url) => {
 			if (stop || !url) return;
 			if (readyThumb(srcRef.current, id)) return;
 			try {
@@ -247,6 +248,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 		});
 		return () => {
 			stop = true;
+			ctrl.abort();
 		};
 	}, [id, chosen]);
 	if (!src) return null;
