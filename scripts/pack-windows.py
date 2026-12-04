@@ -20,7 +20,7 @@ WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
 ASSET = "Mythical-Windows-3.0-Beta.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v3.0-beta"
+TAG = "v3.3"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -135,7 +135,7 @@ def main():
     if args.upload:
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 3.2", "--notes", "Windows 版 3.2。奇美拉捲到頂會更新對話。"])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "Mythical 3.3", "--notes", "Windows 版 3.3。視窗改由 GPUI 交給 GPU。奇美拉捲回頂端會重新整理對話。"])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -17,7 +17,7 @@ const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download
 const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
 const VERSION_URLS = [
   "https://github.com/cscchoi0224-del/mythical/releases/latest/download/version.json",
-  "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/version.json",
+  "https://github.com/cscchoi0224-del/mythical/releases/download/v3.3/version.json",
 ];
 
 function allowed(url, pageUrl, kind) {
@@ -46,7 +46,7 @@ function downloadText(url, left = 5) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
-      headers: { "User-Agent": "Mozilla/5.0 Mythical/3.2", Accept: "application/json,text/plain,*/*" },
+      headers: { "User-Agent": "Mozilla/5.0 Mythical/3.3", Accept: "application/json,text/plain,*/*" },
     }, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location && left > 0) {
@@ -115,7 +115,7 @@ function downloadWithNode(url, dest, maxBytes, left) {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.2",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.3",
         Accept: "application/octet-stream,application/zip,*/*",
       },
     }, (res) => {

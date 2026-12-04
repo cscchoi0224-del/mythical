@@ -1,6 +1,6 @@
 [package]
 name = "mythical"
-version = "3.2.0"
+version = "3.3.0"
 edition = "2021"
 description = "Mythical Windows shell. GPU UI via GPUI. No Electron, no browser engine."
 publish = false
