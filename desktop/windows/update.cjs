@@ -13,8 +13,8 @@ let busy = false;
 
 const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/(?:download\/[^/]+|latest\/download)\/windows-shell\.zip$/i;
 const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/(?:download\/[^/]+|latest\/download)\/windows-web\.zip$/i;
-const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-shell.zip";
-const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/windows-web.zip";
+const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.4/windows-shell.zip";
+const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.4/windows-web.zip";
 const VERSION_URLS = [
   "https://github.com/cscchoi0224-del/mythical/releases/latest/download/version.json",
   "https://github.com/cscchoi0224-del/mythical/releases/download/v3.4/version.json",
