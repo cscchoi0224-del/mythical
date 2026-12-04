@@ -47,7 +47,7 @@ function downloadText(url, left = 5) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
-      headers: { "User-Agent": "Mozilla/5.0 Mythical/3.4", Accept: "application/json,text/plain,*/*" },
+      headers: { "User-Agent": "Mozilla/5.0 Mythical/3.6", Accept: "application/json,text/plain,*/*" },
     }, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location && left > 0) {
@@ -116,7 +116,7 @@ function downloadWithNode(url, dest, maxBytes, left) {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.4",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/3.6",
         Accept: "application/octet-stream,application/zip,*/*",
       },
     }, (res) => {

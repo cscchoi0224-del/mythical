@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Avatar } from "@/components/mist/Avatar";
 import { RealmSwitch } from "@/components/realm-switch";
 import { desktopBridge, desktopPlayBlob } from "@/lib/desktop";
@@ -1256,6 +1257,8 @@ function DialogRow({
   );
 }
 
+const EMPTY_THREAD: LiveMsg[] = [];
+
 function Conversation({
   row,
   messages,
@@ -1292,8 +1295,6 @@ function Conversation({
   const stick = useRef(true);
   const anchoring = useRef(false);
   const adjust = useRef<{ height: number; top: number } | null>(null);
-  const loadOlderRef = useRef<() => void>(() => undefined);
-  const leftTop = useRef(false);
   const seenKey = useRef(row.key);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -1348,7 +1349,6 @@ function Conversation({
   }, []);
 
   useEffect(() => {
-    leftTop.current = false;
     stick.current = true;
     setSelected(null);
     setSelectOne(false);
@@ -1360,33 +1360,6 @@ function Conversation({
     setThreadId(null);
     setThreadMsgs([]);
   }, [row.key]);
-
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const switched = seenKey.current !== row.key;
-    seenKey.current = row.key;
-    const saved = adjust.current;
-    adjust.current = null;
-    const pin = (top: number) => {
-      anchoring.current = true;
-      el.scrollTop = top;
-      anchoring.current = false;
-    };
-    if (saved && !switched) {
-      const delta = el.scrollHeight - saved.height;
-      pin(saved.top < 80 ? Math.max(0, delta - el.clientHeight + 24) : saved.top + delta);
-      return;
-    }
-    if (switched || stick.current) pin(el.scrollHeight);
-  }, [messages, row.key]);
-
-  useEffect(() => {
-    if (!focusId) return;
-    stick.current = false;
-    const el = scroller.current?.querySelector(`[data-mid="${focusId}"]`);
-    if (el instanceof HTMLElement) el.scrollIntoView({ block: "center" });
-  }, [focusId, messages, row.key]);
 
   const loadOlder = async () => {
     if (loadingRef.current || olderDone) return;
@@ -1406,28 +1379,6 @@ function Conversation({
       setLoadingOlder(false);
     }
   };
-  loadOlderRef.current = () => void loadOlder();
-
-  useEffect(() => {
-    if (tagQuery || olderDone) return;
-    const root = scroller.current;
-    const target = root?.querySelector("[data-older]");
-    if (!root || !(target instanceof Element)) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.some((entry) => entry.isIntersecting);
-        if (!visible) {
-          leftTop.current = true;
-          return;
-        }
-        if (!leftTop.current) return;
-        loadOlderRef.current();
-      },
-      { root, rootMargin: "120px 0px 0px 0px" },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [messages, olderDone, tagQuery, row.key]);
 
   const submit = async () => {
     const value = text.trim();
@@ -1453,7 +1404,59 @@ function Conversation({
   };
 
   const chosen = messages.find((item) => item.id === selected) ?? null;
-  const shown = tagQuery ? tagHits ?? [] : messages;
+  const shown = tagQuery ? tagHits ?? EMPTY_THREAD : messages;
+  const entries = useMemo(() => {
+    const list: Array<{ key: string; msg: LiveMsg; album: LiveMsg[]; day: boolean }> = [];
+    for (let index = 0; index < shown.length; index += 1) {
+      const msg = shown[index];
+      const prev = shown[index - 1];
+      if (msg.group && prev?.group === msg.group) continue;
+      const album = msg.group ? shown.filter((item) => item.group === msg.group) : [msg];
+      list.push({
+        key: String(msg.id),
+        msg,
+        album,
+        day: !prev || dayKey(prev.date) !== dayKey(msg.date),
+      });
+    }
+    return list;
+  }, [shown]);
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => 88,
+    overscan: 8,
+    getItemKey: (index) => entries[index]?.key ?? index,
+  });
+  const totalSize = virtualizer.getTotalSize();
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const switched = seenKey.current !== row.key;
+    seenKey.current = row.key;
+    const saved = adjust.current;
+    const pin = (top: number) => {
+      anchoring.current = true;
+      el.scrollTop = top;
+      requestAnimationFrame(() => {
+        anchoring.current = false;
+      });
+    };
+    if (saved && !switched) {
+      const delta = el.scrollHeight - saved.height;
+      adjust.current = null;
+      pin(saved.top + delta);
+      return;
+    }
+    adjust.current = null;
+    if (switched || stick.current) pin(el.scrollHeight);
+  }, [messages, row.key, totalSize]);
+  useEffect(() => {
+    if (!focusId) return;
+    stick.current = false;
+    const index = entries.findIndex((entry) => entry.msg.id === focusId || entry.album.some((item) => item.id === focusId));
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
+  }, [focusId, row.key, messages]);
   const pick = (id: number, one = false) => {
     setSelectOne(one);
     setSelected((current) => (current === id ? null : id));
@@ -1513,7 +1516,7 @@ function Conversation({
           if (anchoring.current) return;
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          if (el.scrollTop < 48 && !tagQuery) void loadOlder();
+          if (el.scrollTop < 80 && !loadingRef.current && !olderDone && !tagQuery) void loadOlder();
         }}
       >
         {!tagQuery && !olderDone && messages.length > 0 ? (
@@ -1529,17 +1532,23 @@ function Conversation({
             {tagQuery ? (tagBusy ? "正在搜尋…" : "沒有這個標籤的訊息") : loading ? "正在載入訊息…" : "還沒有訊息"}
           </p>
         ) : null}
-        {shown.map((msg, index) => {
-          const prev = shown[index - 1];
-          if (msg.group && prev?.group === msg.group) return null;
-          const album = msg.group ? shown.filter((item) => item.group === msg.group) : [msg];
-          const caption = album.map((item) => item.text).filter(Boolean).join("\n");
-          const stamp = album[album.length - 1] ?? msg;
-          const day = !prev || dayKey(prev.date) !== dayKey(msg.date);
-          const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
-          const picked = album.some((item) => item.id === selected);
-          return (
-            <div key={msg.id}>
+        <div className="relative w-full" style={{ height: totalSize }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const entry = entries[item.index];
+            if (!entry) return null;
+            const { msg, album, day } = entry;
+            const caption = album.map((item) => item.text).filter(Boolean).join("\n");
+            const stamp = album[album.length - 1] ?? msg;
+            const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
+            const picked = album.some((item) => item.id === selected);
+            return (
+              <div
+                key={item.key}
+                data-index={item.index}
+                ref={virtualizer.measureElement}
+                className="absolute top-0 left-0 w-full"
+                style={{ transform: `translateY(${item.start}px)` }}
+              >
               {day && msg.date ? <p className="my-3 text-center text-xs text-faint">{dayLabel(msg.date)}</p> : null}
               <div className={cn("mb-1.5 flex min-w-0", msg.out ? "justify-end" : "justify-start")}>
                 <div
@@ -1702,6 +1711,7 @@ function Conversation({
             </div>
           );
         })}
+        </div>
       </div>
       {chosen ? (
         <div className="flex items-center gap-1 overflow-x-auto border-t border-line bg-panel px-2 py-1">

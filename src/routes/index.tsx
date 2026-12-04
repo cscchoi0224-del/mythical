@@ -85,12 +85,15 @@ function MythicalApp() {
     <div className="relative h-dvh overflow-hidden bg-[#110e0b]">
       {settingsShell ? null : (
         <>
-          <div className={`realm-pane absolute inset-0 ${realm === "phoenix" ? "is-on" : ""}`} inert={realm !== "phoenix"} aria-hidden={realm !== "phoenix"}>
-            <ShelfApp />
-          </div>
-          <div className={`realm-chimera realm-pane absolute inset-0 ${realm === "chimera" ? "is-on" : ""}`} inert={realm !== "chimera"} aria-hidden={realm !== "chimera"}>
-            <MistRoot />
-          </div>
+          {realm === "phoenix" ? (
+            <div className="absolute inset-0">
+              <ShelfApp />
+            </div>
+          ) : (
+            <div className="realm-chimera absolute inset-0">
+              <MistRoot />
+            </div>
+          )}
           <MagnetDock />
         </>
       )}
