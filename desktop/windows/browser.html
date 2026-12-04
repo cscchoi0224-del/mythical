@@ -12,6 +12,11 @@
       html.dock #dock { position: static; display: flex; width: 100%; overflow: hidden; }
       button, input { font: inherit; color: inherit; }
       button { border: 0; background: transparent; cursor: pointer; }
+      button.tab,
+      button.tab:hover,
+      button.tab:active,
+      button.tab * { cursor: default !important; }
+      .tab img { -webkit-user-drag: none; pointer-events: none; }
       .chrome { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 2px; }
       .tabs, .nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
       .tabs { height: 28px; }
@@ -207,6 +212,8 @@
         const startY = event.clientY;
         let moved = false;
         let hover = index;
+        let settled = false;
+        try { button.setPointerCapture(event.pointerId); } catch { /* already released */ }
         const shiftTo = (next) => {
           hover = next;
           nodes.forEach((node, item) => {
@@ -217,8 +224,13 @@
             node.style.transform = shift ? `translateX(${shift}px)` : "";
           });
         };
+        const slotAt = (next) => {
+          if (next === index) return 0;
+          if (next > index) return rects[next].right - width - rects[index].left;
+          return rects[next].left - rects[index].left;
+        };
         const onMove = (ev) => {
-          const dx = ev.clientX - startX;
+          let dx = ev.clientX - startX;
           const dy = ev.clientY - startY;
           if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
           if (!moved) {
@@ -226,16 +238,17 @@
             dragging = true;
             dragId = Number(button.dataset.id);
             button.classList.add("dragging");
-            try { button.setPointerCapture(event.pointerId); } catch { /* already released */ }
           }
+          const minDx = rects[0].left - rects[index].left;
+          const last = rects[rects.length - 1];
+          const maxDx = last.right - rects[index].right;
+          dx = Math.max(minDx, Math.min(maxDx, dx));
           button.style.transform = `translateX(${dx}px)`;
           const center = rects[index].left + width / 2 + dx;
-          let next = index;
+          let next = 0;
           for (let item = 0; item < nodes.length; item += 1) {
-            if (item === index) continue;
             const mid = rects[item].left + rects[item].width / 2;
-            if (index < item && center > mid) next = item;
-            if (index > item && center < mid) next = Math.min(next, item);
+            if (center >= mid) next = item;
           }
           if (next !== hover) shiftTo(next);
         };
@@ -248,19 +261,37 @@
           const ids = nodes.map((node) => Number(node.dataset.id));
           const [movedId] = ids.splice(index, 1);
           ids.splice(hover, 0, movedId);
-          nodes.forEach((node) => {
-            node.style.transform = "";
-            node.classList.remove("dragging");
-          });
-          dragging = false;
-          dragId = 0;
           const changed = ids.some((id, item) => id !== Number(nodes[item].dataset.id));
-          if (!changed) return;
-          for (const id of ids) {
-            const node = nodes.find((item) => Number(item.dataset.id) === id);
-            if (node) tabs.append(node);
+          const commit = () => {
+            if (settled) return;
+            settled = true;
+            for (const id of ids) {
+              const node = nodes.find((item) => Number(item.dataset.id) === id);
+              if (node) tabs.append(node);
+            }
+            nodes.forEach((node) => {
+              node.style.transition = "none";
+              node.style.transform = "";
+              node.classList.remove("dragging");
+            });
+            tabs.offsetHeight;
+            nodes.forEach((node) => { node.style.transition = ""; });
+            dragging = false;
+            dragId = 0;
+            if (changed) void bridge.browserReorder(ids);
+          };
+          if (!changed) {
+            button.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
+            button.style.transform = "";
+            button.addEventListener("transitionend", commit, { once: true });
+            setTimeout(commit, 200);
+            return;
           }
-          void bridge.browserReorder(ids);
+          shiftTo(hover);
+          button.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
+          button.style.transform = `translateX(${slotAt(hover)}px)`;
+          button.addEventListener("transitionend", commit, { once: true });
+          setTimeout(commit, 200);
         };
         button.addEventListener("pointermove", onMove);
         button.addEventListener("pointerup", finish);
@@ -299,6 +330,8 @@
             }
             void bridge.browserSelect(tab.id);
           });
+          button.draggable = false;
+          button.addEventListener("dragstart", (event) => event.preventDefault());
           button.addEventListener("pointerdown", (event) => beginTabDrag(button, event));
           return button;
         }));
