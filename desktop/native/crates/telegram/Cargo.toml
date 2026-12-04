@@ -1,0 +1,13 @@
+[package]
+name = "mythical-telegram"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Telegram user client for the GPUI window. Replaces the in-page teleproto session."
+
+[dependencies]
+grammers-client = "=0.8.1"
+grammers-mtsender = "=0.8.1"
+grammers-session = "=0.8.0"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }

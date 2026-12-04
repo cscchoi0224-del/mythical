@@ -1,14 +1,15 @@
-Mythical Windows 版 3.4
-視窗仍是 desktop/windows 的 Electron 殼，裡面是原來的網頁介面。
-3.3 那個 GPUI 視窗沒有接上這套介面，3.4 拿掉了。
+Mythical 3.5 的視窗是 desktop/gpui。
+畫面由 GPUI 畫，沒有 Electron，也沒有瀏覽器引擎。
 
-下載在找得到 Rust 橋接程式時改走原生引擎，否則仍用 download.cjs。
-在倉庫裡編譯：
-  cd desktop\native
+Phoenix 登入 PikPak，列出雲端檔案。點資料夾進入，點檔案再點一次用 MPV 播放，下載存到本機 Mythical/downloads。
+PikPak 若要求驗證，會打開系統瀏覽器。完成後按「我已完成驗證」。
+
+Chimera 登入 Telegram。要先到 my.telegram.org 拿 api_id 和 api_hash，再填電話、驗證碼。有雲端密碼時再填一次。
+登入狀態存在本機，不在網頁裡。
+
+在 Windows 上編譯視窗：
+  cd desktop\gpui
   cargo build --release
-把 target\release\mythical-bridge.exe 放到這個資料夾（跟 main.cjs 一起）。
-沒有這個 exe 時，行為與 3.3 的下載相同。
+執行 target\release\mythical.exe。MPV 沿用 SVP 或 PIANXIA_MPV。
 
-播放參數的 Rust 版本在 desktop/native（SVP、HDR、DLSS、shader）。
-現在實際叫起 mpv 的仍是 mpv.cjs，兩邊的參數決定要保持一致。
-PikPak 登入、要直鏈、React 介面都沒有搬進 Rust。
+desktop/windows 的 Electron 殼還留著，給還沒編譯 GPUI 的人。那不是 3.5 的主視窗。
