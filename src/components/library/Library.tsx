@@ -114,6 +114,7 @@ export function Library() {
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [mcpToken, setMcpToken] = useState("");
+	const [mcpError, setMcpError] = useState("");
 	const [tunnelOrigin, setTunnelOrigin] = useState("");
 	const [tunnelNote, setTunnelNote] = useState("");
 	const [starredOverride, setStarredOverride] = useState({});
@@ -2123,14 +2124,18 @@ export function Library() {
 	}, [drawer]);
 	async function makeMcp() {
 		const creds = useShelf.getState().creds;
-		if (!creds) return;
+		if (!creds) {
+			setMcpError("還沒登入 PikPak。");
+			return;
+		}
 		setBusy(true);
+		setMcpError("");
 		try {
 			const result = await mcpOpen({ data: { creds } });
 			setMcpToken(result.token ?? "");
-			if (!result.token) setNote("沒有產生通行碼。");
-		} catch {
-			setNote("沒有產生通行碼。");
+			if (!result.token) setMcpError("沒有產生通行碼。");
+		} catch (error) {
+			setMcpError(error instanceof Error ? error.message : "沒有產生通行碼。");
 		} finally {
 			setBusy(false);
 		}
@@ -3507,9 +3512,6 @@ export function Library() {
 									className: "inline-flex h-11 items-center rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
 									children: "打開 Grok"
 								}),
-								/* @__PURE__ */ jsx("p", { children: "把 Phoenix 接到 Grok。Grok 可以列出、搜尋這個網盤，改名、移動、複製、建資料夾或丟進垃圾桶前會先問你。" }),
-								/* @__PURE__ */ jsx("p", { children: loopback ? "Windows 版跑在這台電腦上，Grok 連不到 127.0.0.1。這裡會開一條公開通道轉回來。Mythical 要保持開著，關掉後網址會換，要重新複製。" : "請先發布 Phoenix。在發布後的網頁登入，再產生通行碼。這裡的預覽不是公開網址，Grok 連不到。" }),
-								/* @__PURE__ */ jsx("p", { children: "在 Grok 新增連接器，選自訂。網址填 MCP 網址，授權欄貼通行碼。如果只讓你填一個網址，就貼含通行碼的那一條。" }),
 								tunnelNote ? /* @__PURE__ */ jsx("p", { className: "text-ivory", children: tunnelNote }) : null,
 								mcpUrl ? /* @__PURE__ */ jsx("p", {
 									className: "text-ivory",
@@ -3525,6 +3527,7 @@ export function Library() {
 									onClick: () => void navigator.clipboard.writeText(mcpUrl),
 									children: "複製網址"
 								}) : null,
+								mcpError ? /* @__PURE__ */ jsx("p", { className: "text-sm text-danger", children: mcpError }) : null,
 								mcpToken ? /* @__PURE__ */ jsxs(Fragment, { children: [
 									/* @__PURE__ */ jsx("p", {
 										className: "text-ivory",
@@ -3534,7 +3537,6 @@ export function Library() {
 										className: "block break-all rounded-lg bg-ink p-3 text-ivory",
 										children: mcpToken
 									}),
-									/* @__PURE__ */ jsx("p", { children: "這條網址就是鑰匙。不要貼到公開地方。不用時按停用。" }),
 									/* @__PURE__ */ jsx("code", {
 										className: "block break-all rounded-lg bg-ink p-3 text-ivory",
 										children: mcpWithToken

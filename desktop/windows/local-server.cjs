@@ -116,6 +116,7 @@ function spawnServer(root, userData, port) {
       NITRO_HOST: HOST,
       NITRO_PORT: String(port),
       MYTHICAL_DESKTOP: "1",
+      MYTHICAL_DATA: userData,
       NODE_ENV: "production",
     },
   });
