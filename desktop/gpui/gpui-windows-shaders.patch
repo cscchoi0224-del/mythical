@@ -1,0 +1,222 @@
+diff --git a/crates/gpui_windows/build.rs b/crates/gpui_windows/build.rs
+index 65328066e9..5b1080f220 100644
+--- a/crates/gpui_windows/build.rs
++++ b/crates/gpui_windows/build.rs
+@@ -10,29 +10,7 @@ use std::{env, fs, path::PathBuf};
+ fn main() {
+     println!("cargo:rerun-if-changed=build.rs");
+     println!("cargo:rerun-if-env-changed=GPUI_SHADERS_BYTES");
+-
+-    let targets_windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
+-    let debug_assertions = env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
+-    if !targets_windows || debug_assertions {
+-        return;
+-    }
+-
+-    if let Ok(path) = env::var("GPUI_SHADERS_BYTES") {
+-        println!("cargo:rerun-if-changed={path}");
+-        let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("shaders_bytes.rs");
+-        fs::copy(&path, &out)
+-            .unwrap_or_else(|e| panic!("Failed to copy GPUI_SHADERS_BYTES ({path}): {e}"));
+-        return;
+-    }
+-
+-    #[cfg(windows)]
+-    compile_shaders();
+-
+-    #[cfg(not(windows))]
+-    panic!(
+-        "Release builds for Windows compile shaders with fxc.exe, which only runs on Windows. \
+-         Set GPUI_SHADERS_BYTES to a shaders_bytes.rs taken from a Windows build's OUT_DIR."
+-    );
++    // Shaders are compiled at runtime from HLSL embedded in directx_renderer.rs.
+ }
+ 
+ #[cfg(windows)]
+diff --git a/crates/gpui_windows/src/directx_renderer.rs b/crates/gpui_windows/src/directx_renderer.rs
+index 21246c66cf..62146c3365 100644
+--- a/crates/gpui_windows/src/directx_renderer.rs
++++ b/crates/gpui_windows/src/directx_renderer.rs
+@@ -1729,13 +1729,12 @@ const BUFFER_COUNT: usize = 3;
+ pub(crate) mod shader_resources {
+     use anyhow::Result;
+ 
+-    #[cfg(debug_assertions)]
+     use windows::{
+         Win32::Graphics::Direct3D::{
+-            Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
++            Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile},
+             ID3DBlob,
+         },
+-        core::{HSTRING, PCSTR},
++        core::PCSTR,
+     };
+ 
+     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+@@ -1758,81 +1757,33 @@ pub(crate) mod shader_resources {
+ 
+     pub(crate) struct RawShaderBytes<'t> {
+         inner: &'t [u8],
+-
+-        #[cfg(debug_assertions)]
+         _blob: ID3DBlob,
+     }
+ 
+     impl<'t> RawShaderBytes<'t> {
+         pub(crate) fn new(module: ShaderModule, target: ShaderTarget) -> Result<Self> {
+-            #[cfg(not(debug_assertions))]
+-            {
+-                Ok(Self::from_bytes(module, target))
+-            }
+-            #[cfg(debug_assertions)]
+-            {
+-                let blob = build_shader_blob(module, target)?;
+-                let inner = unsafe {
+-                    std::slice::from_raw_parts(
+-                        blob.GetBufferPointer() as *const u8,
+-                        blob.GetBufferSize(),
+-                    )
+-                };
+-                Ok(Self { inner, _blob: blob })
+-            }
++            let blob = build_shader_blob(module, target)?;
++            let inner = unsafe {
++                std::slice::from_raw_parts(
++                    blob.GetBufferPointer() as *const u8,
++                    blob.GetBufferSize(),
++                )
++            };
++            Ok(Self { inner, _blob: blob })
+         }
+ 
+         pub(crate) fn as_bytes(&'t self) -> &'t [u8] {
+             self.inner
+         }
+-
+-        #[cfg(not(debug_assertions))]
+-        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
+-            let bytes = match module {
+-                ShaderModule::Quad => match target {
+-                    ShaderTarget::Vertex => QUAD_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => QUAD_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::OpaqueQuad => match target {
+-                    ShaderTarget::Vertex => OPAQUE_QUAD_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => OPAQUE_QUAD_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::Shadow => match target {
+-                    ShaderTarget::Vertex => SHADOW_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => SHADOW_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::Underline => match target {
+-                    ShaderTarget::Vertex => UNDERLINE_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => UNDERLINE_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::PathTile => match target {
+-                    ShaderTarget::Vertex => PATH_TILE_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => PATH_TILE_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::MonochromeSprite => match target {
+-                    ShaderTarget::Vertex => MONOCHROME_SPRITE_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => MONOCHROME_SPRITE_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::SubpixelSprite => match target {
+-                    ShaderTarget::Vertex => SUBPIXEL_SPRITE_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => SUBPIXEL_SPRITE_FRAGMENT_BYTES,
+-                },
+-                ShaderModule::PolychromeSprite => match target {
+-                    ShaderTarget::Vertex => POLYCHROME_SPRITE_VERTEX_BYTES,
+-                    ShaderTarget::Fragment => POLYCHROME_SPRITE_FRAGMENT_BYTES,
+-                },
+-            };
+-            Self { inner: bytes }
+-        }
+     }
+ 
+-    #[cfg(debug_assertions)]
++    /// Compile the embedded HLSL with d3dcompiler_47.dll.
++    ///
++    /// A cross-compiled binary cannot ship fxc.exe output, and a debug build
++    /// would otherwise look for shaders.hlsl on the machine that compiled it.
+     pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
+         unsafe {
+-            use windows::Win32::Graphics::{
+-                Direct3D::ID3DInclude, Hlsl::D3D_COMPILE_STANDARD_FILE_INCLUDE,
+-            };
+-
++            let source = shader_source();
+             let entry = format!(
+                 "{}_{}\0",
+                 entry.as_str(),
+@@ -1848,48 +1799,40 @@ pub(crate) mod shader_resources {
+ 
+             let mut compile_blob = None;
+             let mut error_blob = None;
+-            let shader_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+-                .join("src/shaders.hlsl")
+-                .canonicalize()?;
+-
+-            let entry_point = PCSTR::from_raw(entry.as_ptr());
+-            let target_cstr = PCSTR::from_raw(target.as_ptr());
+-
+-            // really dirty trick because winapi bindings are unhappy otherwise
+-            let include_handler = &std::mem::transmute::<usize, ID3DInclude>(
+-                D3D_COMPILE_STANDARD_FILE_INCLUDE as usize,
+-            );
+-
+-            let ret = D3DCompileFromFile(
+-                &HSTRING::from(shader_path.to_str().unwrap()),
++            let ret = D3DCompile(
++                source.as_ptr() as *const _,
++                source.len(),
++                PCSTR::null(),
+                 None,
+-                include_handler,
+-                entry_point,
+-                target_cstr,
+-                D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION,
++                None::<&windows::Win32::Graphics::Direct3D::ID3DInclude>,
++                PCSTR::from_raw(entry.as_ptr()),
++                PCSTR::from_raw(target.as_ptr()),
++                D3DCOMPILE_OPTIMIZATION_LEVEL3,
+                 0,
+                 &mut compile_blob,
+                 Some(&mut error_blob),
+             );
+-            if ret.is_err() {
+-                let Some(error_blob) = error_blob else {
+-                    return Err(anyhow::anyhow!("{ret:?}"));
+-                };
+-
+-                let error_string =
+-                    std::ffi::CStr::from_ptr(error_blob.GetBufferPointer() as *const i8)
+-                        .to_string_lossy();
+-                log::error!("Shader compile error: {}", error_string);
+-                return Err(anyhow::anyhow!("Compile error: {}", error_string));
++            if let Err(err) = ret {
++                let detail = error_blob
++                    .as_ref()
++                    .map(|blob| {
++                        std::ffi::CStr::from_ptr(blob.GetBufferPointer() as *const i8)
++                            .to_string_lossy()
++                            .into_owned()
++                    })
++                    .unwrap_or_else(|| err.to_string());
++                log::error!("Shader compile error: {}", detail);
++                return Err(anyhow::anyhow!("Compile error: {}", detail));
+             }
+             Ok(compile_blob.unwrap())
+         }
+     }
+ 
+-    #[cfg(not(debug_assertions))]
+-    include!(concat!(env!("OUT_DIR"), "/shaders_bytes.rs"));
++    fn shader_source() -> String {
++        let alpha = include_str!("alpha_correction.hlsl");
++        include_str!("shaders.hlsl").replace("#include \"alpha_correction.hlsl\"", alpha)
++    }
+ 
+-    #[cfg(debug_assertions)]
+     impl ShaderModule {
+         pub fn as_str(self) -> &'static str {
+             match self {

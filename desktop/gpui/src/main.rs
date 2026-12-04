@@ -3,6 +3,8 @@
 //! Phoenix lists the PikPak drive. Chimera lists Telegram dialogs.
 //! Neither view is a web page. Playback still hands the signed URL to MPV.
 
+#![windows_subsystem = "windows"]
+
 mod bridge;
 mod mpv;
 
@@ -670,7 +672,20 @@ fn open_url(url: &str) {
     let _ = command.spawn();
 }
 
+fn install_panic_log() {
+    let path = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("mythical-error.log")));
+    std::panic::set_hook(Box::new(move |info| {
+        let message = format!("{info}\n{:?}", std::backtrace::Backtrace::force_capture());
+        if let Some(path) = &path {
+            let _ = std::fs::write(path, &message);
+        }
+    }));
+}
+
 fn main() {
+    install_panic_log();
     application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
