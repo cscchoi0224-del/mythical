@@ -550,9 +550,33 @@ export function inFolder(row: LiveRow, folder: TgFolder) {
   return false;
 }
 
-export async function loadDialogs(archived = false): Promise<LiveRow[]> {
+function unixSeconds(value: unknown) {
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return Number.isFinite(time) && time > 0 ? Math.floor(time / 1000) : undefined;
+  }
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.floor(value > 1e12 ? value / 1000 : value);
+  }
+  return undefined;
+}
+
+export async function loadDialogs(archived = false, offsetKey?: string): Promise<LiveRow[]> {
   if (!client) return [];
-  const list = await client.getDialogs({ limit: archived ? 40 : 80, archived });
+  const offset = offsetKey ? dialogs.get(offsetKey) : undefined;
+  const offsetDate = offset ? unixSeconds(offset.message?.date ?? offset.date) : undefined;
+  const list = await client.getDialogs({
+    limit: offset ? 40 : archived ? 40 : 80,
+    archived,
+    ...(offset && offsetDate
+      ? {
+          offsetDate,
+          offsetId: offset.message?.id ?? 0,
+          offsetPeer: offset.inputEntity as never,
+          ignorePinned: true,
+        }
+      : {}),
+  });
   const rows: LiveRow[] = [];
   for (const item of list) {
     const d = item as unknown as AnyDialog;

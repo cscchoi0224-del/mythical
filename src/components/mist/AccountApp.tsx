@@ -125,6 +125,8 @@ export function AccountApp() {
   const [archived, setArchived] = useState<LiveRow[]>([]);
   const [synced, setSynced] = useState(false);
   const [listError, setListError] = useState("");
+  const [inboxDone, setInboxDone] = useState(false);
+  const [archiveDone, setArchiveDone] = useState(false);
   const [mode, setMode] = useState<"inbox" | "archived">("inbox");
   const [folder, setFolder] = useState<Folder>("all");
   const [tgFolders, setTgFolders] = useState<TgFolder[]>([]);
@@ -146,6 +148,9 @@ export function AccountApp() {
   const rowsRef = useRef(rows);
   const archRef = useRef(archived);
   const activeRef = useRef(active);
+  const moreLock = useRef(false);
+  const refreshLock = useRef(false);
+  const refreshAgain = useRef(false);
   rowsRef.current = rows;
   archRef.current = archived;
   activeRef.current = active;
@@ -186,6 +191,71 @@ export function AccountApp() {
     setTgFolders(groups);
     setSynced(true);
     setListError("");
+    if (inbox.length < 80) setInboxDone(true);
+    if (arch.length < 40) setArchiveDone(true);
+  };
+
+  const mergeRows = (current: LiveRow[], fresh: LiveRow[]) => {
+    const map = new Map(current.map((row) => [row.key, row]));
+    for (const row of fresh) map.set(row.key, row);
+    return sortRows([...map.values()]);
+  };
+
+  const refreshLists = async () => {
+    if (refreshLock.current) {
+      refreshAgain.current = true;
+      return;
+    }
+    refreshLock.current = true;
+    try {
+      do {
+        refreshAgain.current = false;
+        const [inbox, arch, groups] = await Promise.all([
+          loadDialogs(false),
+          loadDialogs(true).catch(() => [] as LiveRow[]),
+          loadFolders().catch(() => [] as TgFolder[]),
+        ]);
+        setRows((current) => mergeRows(current, inbox));
+        setArchived((current) => mergeRows(current, arch));
+        setTgFolders(groups);
+        setSynced(true);
+        setListError("");
+      } while (refreshAgain.current);
+    } catch (err) {
+      setToast(humanize(err));
+    } finally {
+      refreshLock.current = false;
+    }
+  };
+
+  const loadOlderDialogs = async () => {
+    if (moreLock.current) return;
+    const archivedMode = mode === "archived";
+    if (archivedMode ? archiveDone : inboxDone) return;
+    const source = archivedMode ? archRef.current : rowsRef.current;
+    const last = [...source].reverse().find((row) => row.date > 0);
+    if (!last) return;
+    moreLock.current = true;
+    try {
+      const page = await loadDialogs(archivedMode, last.key);
+      const known = new Set(source.map((row) => row.key));
+      const fresh = page.filter((row) => row.key && !known.has(row.key));
+      if (fresh.length === 0 || page.length < 40) {
+        if (archivedMode) setArchiveDone(true);
+        else setInboxDone(true);
+      }
+      if (fresh.length === 0) return;
+      const apply = (list: LiveRow[]) => {
+        const seen = new Set(list.map((row) => row.key));
+        return sortRows([...list, ...fresh.filter((row) => !seen.has(row.key))]);
+      };
+      if (archivedMode) setArchived(apply);
+      else setRows(apply);
+    } catch (err) {
+      setToast(humanize(err));
+    } finally {
+      moreLock.current = false;
+    }
   };
 
   useEffect(() => {
@@ -229,7 +299,7 @@ export function AccountApp() {
     if (refreshTimer.current) return;
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = null;
-      void reload().catch(() => undefined);
+      void refreshLists();
     }, 500);
   };
 
@@ -533,6 +603,8 @@ export function AccountApp() {
     setStep("form");
     setRows([]);
     setArchived([]);
+    setInboxDone(false);
+    setArchiveDone(false);
     setTgFolders([]);
     setCache({});
     setPendingKey(null);
@@ -611,8 +683,12 @@ export function AccountApp() {
               onMenu={setMenuKey}
               onRetry={() => {
                 setListError("");
+                setInboxDone(false);
+                setArchiveDone(false);
                 void reload().catch((err) => setListError(humanize(err)));
               }}
+              onNearTop={() => void refreshLists()}
+              onNearEnd={() => void loadOlderDialogs()}
             />
           </section>
           <div
@@ -660,7 +736,7 @@ export function AccountApp() {
                 onMenu={() => setMenuKey(active)}
                 onOlder={async () => {
                   const list = cache[active] ?? [];
-                  const oldest = list[0]?.id;
+                  const oldest = list.reduce((min, item) => (item.id < min ? item.id : min), list[0]?.id ?? 0);
                   if (!oldest || olderDone[active]) return 0;
                   const older = await loadMessages(active, oldest);
                   let freshCount = 0;
@@ -671,7 +747,7 @@ export function AccountApp() {
                     freshCount = fresh.length;
                     return { ...current, [active]: [...fresh, ...prev].sort((a, b) => a.id - b.id) };
                   });
-                  if (freshCount === 0) setOlderDone((current) => ({ ...current, [active]: true }));
+                  if (freshCount === 0 || older.length < 40) setOlderDone((current) => ({ ...current, [active]: true }));
                   return freshCount;
                 }}
                 onSent={(msg) => {
@@ -938,7 +1014,45 @@ function ListPane(props: {
   onOpen: (key: string) => void;
   onMenu: (key: string) => void;
   onRetry: () => void;
+  onNearTop: () => void;
+  onNearEnd: () => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const topSentinel = useRef<HTMLDivElement>(null);
+  const endSentinel = useRef<HTMLDivElement>(null);
+  const departed = useRef(false);
+  const topAction = useRef(props.onNearTop);
+  const endAction = useRef(props.onNearEnd);
+  topAction.current = props.onNearTop;
+  endAction.current = props.onNearEnd;
+  useEffect(() => {
+    departed.current = false;
+    const root = listRef.current;
+    const top = topSentinel.current;
+    const end = endSentinel.current;
+    if (!root || !top || !end) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target === top) {
+            if (!entry.isIntersecting) {
+              departed.current = true;
+              continue;
+            }
+            if (!departed.current) continue;
+            departed.current = false;
+            topAction.current();
+            continue;
+          }
+          if (entry.isIntersecting) endAction.current();
+        }
+      },
+      { root, rootMargin: "64px 0px 280px 0px" },
+    );
+    observer.observe(top);
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [props.mode, props.rows.length]);
   const showSections = props.mode === "inbox" && !props.query.trim() && props.rows.some((row) => row.pinned);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -999,7 +1113,20 @@ function ListPane(props: {
           </div>
         ) : null}
       </header>
-      <div className="scroll min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={listRef}
+        className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          if (el.scrollTop > 48) departed.current = true;
+          if (departed.current && el.scrollTop < 8) {
+            departed.current = false;
+            props.onNearTop();
+          }
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 280) props.onNearEnd();
+        }}
+      >
+        <div ref={topSentinel} className="h-px" aria-hidden="true" />
         {props.error ? (
           <div className="px-4 py-8 text-center">
             <p className="text-sm text-muted">{props.error}</p>
@@ -1042,6 +1169,7 @@ function ListPane(props: {
             );
           })
         )}
+        <div ref={endSentinel} className="h-px" aria-hidden="true" />
       </div>
     </div>
   );
@@ -1162,7 +1290,10 @@ function Conversation({
   const scroller = useRef<HTMLDivElement>(null);
   const frame = useMist((s) => s.frame);
   const stick = useRef(true);
-  const adjust = useRef<number | null>(null);
+  const anchoring = useRef(false);
+  const adjust = useRef<{ height: number; top: number } | null>(null);
+  const loadOlderRef = useRef<() => void>(() => undefined);
+  const leftTop = useRef(false);
   const seenKey = useRef(row.key);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -1217,6 +1348,7 @@ function Conversation({
   }, []);
 
   useEffect(() => {
+    leftTop.current = false;
     stick.current = true;
     setSelected(null);
     setSelectOne(false);
@@ -1234,14 +1366,19 @@ function Conversation({
     if (!el) return;
     const switched = seenKey.current !== row.key;
     seenKey.current = row.key;
-    if (adjust.current != null && !switched) {
-      const previous = adjust.current;
-      adjust.current = null;
-      el.scrollTop = el.scrollHeight - previous;
+    const saved = adjust.current;
+    adjust.current = null;
+    const pin = (top: number) => {
+      anchoring.current = true;
+      el.scrollTop = top;
+      anchoring.current = false;
+    };
+    if (saved && !switched) {
+      const delta = el.scrollHeight - saved.height;
+      pin(saved.top < 80 ? Math.max(0, delta - el.clientHeight + 24) : saved.top + delta);
       return;
     }
-    adjust.current = null;
-    if (switched || stick.current) el.scrollTop = el.scrollHeight;
+    if (switched || stick.current) pin(el.scrollHeight);
   }, [messages, row.key]);
 
   useEffect(() => {
@@ -1254,8 +1391,9 @@ function Conversation({
   const loadOlder = async () => {
     if (loadingRef.current || olderDone) return;
     loadingRef.current = true;
+    stick.current = false;
     const el = scroller.current;
-    if (el) adjust.current = el.scrollHeight;
+    if (el) adjust.current = { height: el.scrollHeight, top: el.scrollTop };
     setLoadingOlder(true);
     try {
       const added = await onOlder();
@@ -1268,6 +1406,28 @@ function Conversation({
       setLoadingOlder(false);
     }
   };
+  loadOlderRef.current = () => void loadOlder();
+
+  useEffect(() => {
+    if (tagQuery || olderDone) return;
+    const root = scroller.current;
+    const target = root?.querySelector("[data-older]");
+    if (!root || !(target instanceof Element)) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        if (!visible) {
+          leftTop.current = true;
+          return;
+        }
+        if (!leftTop.current) return;
+        loadOlderRef.current();
+      },
+      { root, rootMargin: "120px 0px 0px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [messages, olderDone, tagQuery, row.key]);
 
   const submit = async () => {
     const value = text.trim();
@@ -1347,15 +1507,17 @@ function Conversation({
       </header>
       <div
         ref={scroller}
-        className="scroll min-h-0 flex-1 overflow-y-auto px-3 py-3"
+        className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
+        style={{ overflowAnchor: "none" }}
         onScroll={(event) => {
+          if (anchoring.current) return;
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          if (el.scrollTop < 40 && !tagQuery) void loadOlder();
+          if (el.scrollTop < 48 && !tagQuery) void loadOlder();
         }}
       >
         {!tagQuery && !olderDone && messages.length > 0 ? (
-          <div className="mb-3 text-center">
+          <div className="mb-3 text-center" data-older="">
             <button type="button" className="h-8 rounded-full bg-mist px-3 text-xs text-muted" onClick={() => void loadOlder()}>
               {loadingOlder ? "載入中…" : "更早的訊息"}
             </button>
