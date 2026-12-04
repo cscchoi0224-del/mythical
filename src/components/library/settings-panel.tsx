@@ -6,6 +6,7 @@ import { clearDownloadDir, clearDownloadPath, chooseDownloadPlace, readDownloadD
 import { quotaLabel } from "@/lib/files";
 import { pikpakList } from "@/lib/pikpak/fns";
 import { useShelf } from "@/lib/shelf";
+import { GrokLink } from "@/components/library/grok-link";
 
 function Fold({ title, open, onToggle, children }) {
 	return /* @__PURE__ */ jsxs("section", {
@@ -168,7 +169,8 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 					/* @__PURE__ */ jsxs("p", {
 						className: "text-mist",
 						children: ["空間 ", /* @__PURE__ */ jsx("span", { className: "text-ivory", children: quotaLabel(quota) })]
-					})
+					}),
+					/* @__PURE__ */ jsx(GrokLink, {})
 				]
 			}),
 			/* @__PURE__ */ jsx(Fold, {

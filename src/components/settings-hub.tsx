@@ -245,11 +245,11 @@ function AppSetting() {
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"
           onClick={() => {
-            setNote("正在下載殼更新…");
+            setNote("正在下載外殼…");
             void desktopShellUpdate().then((result) => setNote(result.message));
           }}
         >
-          只更新殼
+          更新外殼
         </button>
         <button
           type="button"

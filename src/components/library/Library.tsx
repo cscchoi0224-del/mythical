@@ -1,13 +1,12 @@
 // @ts-nocheck
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, KeyRound, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 import { FilmSheet } from "@/components/film-sheet";
 import { DownloadsPage } from "@/components/downloads";
 import { MagnetsPage } from "@/components/magnets";
 import { enqueueDownloads, clearDownloadDir, clearDownloadPath, chooseDownloadPlace, grantDownloadDir, listLocalDirectory, readDownloadDir, readDownloadPath, resolveDownloadTarget, saveDownloadDir } from "@/lib/download-manager";
 import { isImage, isVideo, parseShare } from "@/lib/files";
-import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
@@ -113,10 +112,6 @@ export function Library() {
 	const [shareSession, setShareSession] = useState(null);
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [mcpToken, setMcpToken] = useState("");
-	const [mcpError, setMcpError] = useState("");
-	const [tunnelOrigin, setTunnelOrigin] = useState("");
-	const [tunnelNote, setTunnelNote] = useState("");
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState(() => readStars());
 	const { picked, setPicked, toggle } = useSelection();
@@ -2103,48 +2098,6 @@ export function Library() {
 		});
 		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
 	}
-	useEffect(() => {
-		if (drawer !== "mcp" || typeof window === "undefined") return;
-		const host = window.location.hostname;
-		if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") return;
-		const open = desktopBridge()?.openGrokTunnel;
-		if (!open) return;
-		let stop = false;
-		setTunnelNote("正在建立 Grok 連得到的網址。第一次會下載通道程式。");
-		void open().then((result) => {
-			if (stop) return;
-			if (result?.ok && result.url) {
-				setTunnelOrigin(String(result.url).replace(/\/+$/, ""));
-				setTunnelNote("");
-			} else setTunnelNote(result?.message || "沒有建立公開網址。Grok 連不到這台電腦。");
-		});
-		return () => {
-			stop = true;
-		};
-	}, [drawer]);
-	async function makeMcp() {
-		const creds = useShelf.getState().creds;
-		if (!creds) {
-			setMcpError("還沒登入 PikPak。");
-			return;
-		}
-		setBusy(true);
-		setMcpError("");
-		try {
-			const result = await mcpOpen({ data: { creds } });
-			setMcpToken(result.token ?? "");
-			if (!result.token) setMcpError("沒有產生通行碼。");
-		} catch (error) {
-			setMcpError(error instanceof Error ? error.message : "沒有產生通行碼。");
-		} finally {
-			setBusy(false);
-		}
-	}
-	const origin = typeof window === "undefined" ? "" : window.location.origin;
-	const loopback = typeof window !== "undefined" && ["127.0.0.1", "localhost", "::1"].includes(window.location.hostname);
-	const mcpBase = tunnelOrigin || (loopback ? "" : origin);
-	const mcpUrl = mcpBase ? `${mcpBase}/mcp` : "";
-	const mcpWithToken = mcpToken && mcpBase ? `${mcpBase}/mcp/${encodeURIComponent(mcpToken)}` : "";
 	const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
 	const trail = view === "tags" ? [
 		{ id: "tags", name: "標籤" },
@@ -2443,15 +2396,6 @@ export function Library() {
 											setMenuOpen(false);
 										},
 										children: "分享"
-									}),
-									/* @__PURE__ */ jsx("button", {
-										type: "button",
-										className: "h-10 rounded-lg border border-line px-3 text-sm",
-										onClick: () => {
-											setMenu("mcp");
-											setMenuOpen(false);
-										},
-										children: "連接 Grok"
 									})
 								]
 							})
@@ -3456,7 +3400,7 @@ export function Library() {
 							className: "mb-4 flex items-center justify-between",
 							children: [/* @__PURE__ */ jsx("h2", {
 								className: "font-display text-2xl",
-								children: drawer === "share" ? "分享" : "連接 Grok"
+								children: "分享"
 							}), /* @__PURE__ */ jsx("button", {
 								type: "button",
 								className: "grid size-11 place-items-center",
@@ -3513,81 +3457,6 @@ export function Library() {
 										})]
 									}, file.id))]
 								}) : null
-							]
-						}) : null,
-						drawer === "mcp" ? /* @__PURE__ */ jsxs("div", {
-							className: "space-y-3 text-sm leading-normal text-mist",
-							children: [
-								/* @__PURE__ */ jsx("a", {
-									href: "https://grok.com",
-									target: "_blank",
-									rel: "noreferrer",
-									className: "inline-flex h-11 items-center rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
-									children: "打開 Grok"
-								}),
-								tunnelNote ? /* @__PURE__ */ jsx("p", { className: "text-ivory", children: tunnelNote }) : null,
-								mcpUrl ? /* @__PURE__ */ jsx("p", {
-									className: "text-ivory",
-									children: "MCP 網址"
-								}) : null,
-								mcpUrl ? /* @__PURE__ */ jsx("code", {
-									className: "block break-all rounded-lg bg-ink p-3 text-ivory",
-									children: mcpUrl
-								}) : null,
-								mcpUrl ? /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-10 text-brass",
-									onClick: () => void navigator.clipboard.writeText(mcpUrl),
-									children: "複製網址"
-								}) : null,
-								mcpError ? /* @__PURE__ */ jsx("p", { className: "text-sm text-danger", children: mcpError }) : null,
-								mcpToken ? /* @__PURE__ */ jsxs(Fragment, { children: [
-									/* @__PURE__ */ jsx("p", {
-										className: "text-ivory",
-										children: "通行碼"
-									}),
-									/* @__PURE__ */ jsx("code", {
-										className: "block break-all rounded-lg bg-ink p-3 text-ivory",
-										children: mcpToken
-									}),
-									/* @__PURE__ */ jsx("code", {
-										className: "block break-all rounded-lg bg-ink p-3 text-ivory",
-										children: mcpWithToken
-									}),
-									/* @__PURE__ */ jsxs("div", {
-										className: "flex flex-wrap gap-3",
-										children: [
-											/* @__PURE__ */ jsx("button", {
-												type: "button",
-												className: "h-10 text-brass",
-												onClick: () => void navigator.clipboard.writeText(mcpToken),
-												children: "複製通行碼"
-											}),
-											/* @__PURE__ */ jsx("button", {
-												type: "button",
-												className: "h-10 text-brass",
-												onClick: () => void navigator.clipboard.writeText(mcpWithToken),
-												children: "複製含通行碼的網址"
-											}),
-											/* @__PURE__ */ jsx("button", {
-												type: "button",
-												className: "h-10",
-												onClick: () => {
-													mcpClose({ data: { token: mcpToken } });
-													setMcpToken("");
-													setNote("");
-												},
-												children: "停用"
-											})
-										]
-									})
-								] }) : /* @__PURE__ */ jsxs("button", {
-									type: "button",
-									disabled: busy,
-									onClick: () => void makeMcp(),
-									className: "inline-flex h-11 items-center gap-2 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
-									children: [/* @__PURE__ */ jsx(KeyRound, { className: "size-4" }), busy ? "正在產生" : "產生通行碼"]
-								})
 							]
 						}) : null
 					]
