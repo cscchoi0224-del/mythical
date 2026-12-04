@@ -1,0 +1,11 @@
+[package]
+name = "mythical-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Thumbnail keys, cache pruning, and local folder scans."
+
+[dependencies]
+mythical-protocol = { path = "../protocol" }
+sha1 = "0.10"
