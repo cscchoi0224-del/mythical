@@ -1,0 +1,13 @@
+[package]
+name = "mythical-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "JSON shapes shared by the Electron shell and the Rust core."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

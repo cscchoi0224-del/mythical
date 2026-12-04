@@ -7,6 +7,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { play, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
+const rustBridge = require("./rust-bridge.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
 const { thumbs } = require("./thumb.cjs");
 const { installBrowser } = require("./browser.cjs");
@@ -430,7 +431,9 @@ ipcMain.handle("pianxia:mkdir", (_event, body) => {
 });
 
 ipcMain.handle("pianxia:download-cancel", (_event, id) => {
-  directJobs.get(String(id || ""))?.abort();
+  const key = String(id || "");
+  rustBridge.cancel(key);
+  directJobs.get(key)?.abort();
   return { ok: true };
 });
 
@@ -439,6 +442,22 @@ ipcMain.handle("pianxia:download", async (event, body) => {
   const signal = new AbortController();
   directJobs.set(id, signal);
   try {
+    // Rust bridge speaks the same progress shape. Missing binary keeps download.cjs.
+    const native = rustBridge.download(
+      {
+        id,
+        url: body?.url,
+        directory: body?.directory,
+        name: body?.name,
+        threads: Number(body?.threads) || 6,
+      },
+      (info) => event.sender.send("pianxia:download-progress", { id, ...info }),
+    );
+    if (native) {
+      await native;
+      if (signal.signal.aborted) return { ok: false, message: "已取消" };
+      return { ok: true };
+    }
     await downloadFile({
       url: body?.url,
       directory: body?.directory,

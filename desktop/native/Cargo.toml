@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/protocol",
+    "crates/download",
+    "crates/media",
+    "crates/mpv",
+    "crates/shell",
+]
+
+[workspace.package]
+version = "3.4.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false

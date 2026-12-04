@@ -1,0 +1,10 @@
+[package]
+name = "mythical-mpv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "mpv argument builder. Decisions match desktop/windows/mpv.cjs."
+
+[dependencies]
+mythical-protocol = { path = "../protocol" }

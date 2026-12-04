@@ -1,15 +1,14 @@
-Mythical Windows 版 3.3
-視窗程式在 desktop/gpui。這版放棄 Electron。介面用 GPUI（Zed 編輯器團隊的開源、GPU 加速 Rust UI 框架）直接畫，不再啟動瀏覽器引擎。
+Mythical Windows 版 3.4
+視窗仍是 desktop/windows 的 Electron 殼，裡面是原來的網頁介面。
+3.3 那個 GPUI 視窗沒有接上這套介面，3.4 拿掉了。
 
-在 Windows 上先裝好較新的 Rust（2026-12 的 nightly 可以；太舊的 stable 編不過 GPUI），再到這個資料夾：
-  cd desktop\gpui
+下載在找得到 Rust 橋接程式時改走原生引擎，否則仍用 download.cjs。
+在倉庫裡編譯：
+  cd desktop\native
   cargo build --release
-執行 target\release\mythical.exe。
+把 target\release\mythical-bridge.exe 放到這個資料夾（跟 main.cjs 一起）。
+沒有這個 exe 時，行為與 3.3 的下載相同。
 
-片庫和奇美拉在同一個視窗，左上角切換。
-片庫讀本機資料夾，點兩下用 MPV 打開。解碼走 D3D11（d3d11va），介面本身由 GPUI 交 GPU 畫。
-電腦上要有 mpv.exe，或已安裝 SVP 4。有 SVP 4 時會優先用它附帶的 MPV。
-指定自己的 mpv：先設環境變數 PIANXIA_MPV 為 mpv.exe 的完整路徑。
-奇美拉捲回頂端會重新整理對話。對話寫在 %LOCALAPPDATA%\Mythical\gpui-chimera.json。
-
-PikPak 雲端片庫、下載和 Telegram 登入還在原本的網頁程式裡。這個殼不再把它們塞進瀏覽器。
+播放參數的 Rust 版本在 desktop/native（SVP、HDR、DLSS、shader）。
+現在實際叫起 mpv 的仍是 mpv.cjs，兩邊的參數決定要保持一致。
+PikPak 登入、要直鏈、React 介面都沒有搬進 Rust。
