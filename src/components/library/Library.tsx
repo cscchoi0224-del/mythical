@@ -2423,8 +2423,7 @@ export function Library() {
 										["folder", "雲端"],
 										["all", "全部"],
 										["star", "收藏"],
-										["pins", "常用"],
-										["trash", "垃圾桶"]
+										["pins", "常用"]
 									].map(([id, label]) => /* @__PURE__ */ jsx("button", {
 										type: "button",
 										onClick: () => {
@@ -2599,13 +2598,6 @@ export function Library() {
 									onClick: () => uploadRef.current?.click(),
 									children: /* @__PURE__ */ jsx(Upload, { className: "size-4" })
 								}),
-								view === "trash" ? /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-10 shrink-0 rounded-lg border border-line px-3 text-sm text-danger disabled:opacity-40",
-									disabled: busy || !files.length,
-									onClick: () => setDeleteAsk("empty"),
-									children: "清空"
-								}) : null,
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
@@ -2622,6 +2614,27 @@ export function Library() {
 									onClick: () => showPanel(magnetsOpen ? "" : "magnets"),
 									children: /* @__PURE__ */ jsx(Magnet, { className: `size-4 ${magnetsOpen ? "text-brass" : ""}` })
 								}),
+								/* @__PURE__ */ jsx("button", {
+									type: "button",
+									className: `grid size-10 shrink-0 place-items-center rounded-lg border ${view === "trash" ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
+									"aria-label": "垃圾桶",
+									"aria-pressed": view === "trash",
+									onClick: () => {
+										showPanel("");
+										setView("trash");
+										setMenuOpen(false);
+										setQuery("");
+									},
+									children: /* @__PURE__ */ jsx(Trash2, { className: "size-4" })
+								}),
+								view === "trash" ? /* @__PURE__ */ jsx("button", {
+									type: "button",
+									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-danger text-danger disabled:opacity-40",
+									"aria-label": "清空垃圾桶",
+									disabled: busy || !files.length,
+									onClick: () => setDeleteAsk("empty"),
+									children: /* @__PURE__ */ jsx(X, { className: "size-4" })
+								}) : null,
 								/* @__PURE__ */ jsx("input", {
 									ref: uploadRef,
 									type: "file",
