@@ -114,6 +114,8 @@ export function Library() {
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [mcpToken, setMcpToken] = useState("");
+	const [tunnelOrigin, setTunnelOrigin] = useState("");
+	const [tunnelNote, setTunnelNote] = useState("");
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState(() => readStars());
 	const { picked, setPicked, toggle } = useSelection();
@@ -2100,6 +2102,25 @@ export function Library() {
 		});
 		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
 	}
+	useEffect(() => {
+		if (drawer !== "mcp" || typeof window === "undefined") return;
+		const host = window.location.hostname;
+		if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") return;
+		const open = desktopBridge()?.openGrokTunnel;
+		if (!open) return;
+		let stop = false;
+		setTunnelNote("正在建立 Grok 連得到的網址。第一次會下載通道程式。");
+		void open().then((result) => {
+			if (stop) return;
+			if (result?.ok && result.url) {
+				setTunnelOrigin(String(result.url).replace(/\/+$/, ""));
+				setTunnelNote("");
+			} else setTunnelNote(result?.message || "沒有建立公開網址。Grok 連不到這台電腦。");
+		});
+		return () => {
+			stop = true;
+		};
+	}, [drawer]);
 	async function makeMcp() {
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
@@ -2115,8 +2136,10 @@ export function Library() {
 		}
 	}
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
-	const mcpUrl = `${origin}/mcp`;
-	const mcpWithToken = mcpToken ? `${origin}/mcp/${encodeURIComponent(mcpToken)}` : "";
+	const loopback = typeof window !== "undefined" && ["127.0.0.1", "localhost", "::1"].includes(window.location.hostname);
+	const mcpBase = tunnelOrigin || (loopback ? "" : origin);
+	const mcpUrl = mcpBase ? `${mcpBase}/mcp` : "";
+	const mcpWithToken = mcpToken && mcpBase ? `${mcpBase}/mcp/${encodeURIComponent(mcpToken)}` : "";
 	const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
 	const trail = view === "tags" ? [
 		{ id: "tags", name: "標籤" },
@@ -3485,22 +3508,23 @@ export function Library() {
 									children: "打開 Grok"
 								}),
 								/* @__PURE__ */ jsx("p", { children: "把 Phoenix 接到 Grok。Grok 可以列出、搜尋這個網盤，改名、移動、複製、建資料夾或丟進垃圾桶前會先問你。" }),
+								/* @__PURE__ */ jsx("p", { children: loopback ? "Windows 版跑在這台電腦上，Grok 連不到 127.0.0.1。這裡會開一條公開通道轉回來。Mythical 要保持開著，關掉後網址會換，要重新複製。" : "請先發布 Phoenix。在發布後的網頁登入，再產生通行碼。這裡的預覽不是公開網址，Grok 連不到。" }),
 								/* @__PURE__ */ jsx("p", { children: "在 Grok 新增連接器，選自訂。網址填 MCP 網址，授權欄貼通行碼。如果只讓你填一個網址，就貼含通行碼的那一條。" }),
-								/* @__PURE__ */ jsx("p", { children: "請先發布 Phoenix。在發布後的網頁登入，再產生通行碼。這裡的預覽不是公開網址，Grok 連不到。" }),
-								/* @__PURE__ */ jsx("p", {
+								tunnelNote ? /* @__PURE__ */ jsx("p", { className: "text-ivory", children: tunnelNote }) : null,
+								mcpUrl ? /* @__PURE__ */ jsx("p", {
 									className: "text-ivory",
 									children: "MCP 網址"
-								}),
-								/* @__PURE__ */ jsx("code", {
+								}) : null,
+								mcpUrl ? /* @__PURE__ */ jsx("code", {
 									className: "block break-all rounded-lg bg-ink p-3 text-ivory",
 									children: mcpUrl
-								}),
-								/* @__PURE__ */ jsx("button", {
+								}) : null,
+								mcpUrl ? /* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "h-10 text-brass",
 									onClick: () => void navigator.clipboard.writeText(mcpUrl),
 									children: "複製網址"
-								}),
+								}) : null,
 								mcpToken ? /* @__PURE__ */ jsxs(Fragment, { children: [
 									/* @__PURE__ */ jsx("p", {
 										className: "text-ivory",

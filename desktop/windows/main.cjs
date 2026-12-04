@@ -14,6 +14,7 @@ const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
 const { startMediaProxy, stopMediaProxy, mediaFallback } = require("./media-proxy.cjs");
+const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -214,17 +215,21 @@ if (!gotLock) {
 }
 
 app.on("before-quit", () => {
+  stopGrokTunnel();
   stopLocalService();
   stopMediaProxy();
   void shutdown();
 });
 
 app.on("window-all-closed", () => {
+  stopGrokTunnel();
   stopLocalService();
   stopMediaProxy();
   void shutdown();
   app.quit();
 });
+
+ipcMain.handle("pianxia:grok-tunnel", () => openGrokTunnel(app.getPath("userData")));
 
 ipcMain.handle("pianxia:home", (_event, url) => {
   const judged = classifyHome(url);

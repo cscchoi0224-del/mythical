@@ -63,6 +63,7 @@ type DesktopBridge = {
   setHome?: (url: string) => Promise<{ ok?: boolean; message?: string; mode?: string; url?: string }>;
   link?: () => Promise<DesktopLink>;
   useLocal?: () => Promise<{ ok?: boolean; message?: string; url?: string }>;
+  openGrokTunnel?: () => Promise<{ ok?: boolean; url?: string; message?: string }>;
   mediaFallback?: (url: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   saveQueue?: (cards: unknown) => Promise<{ ok?: boolean }>;
   loadQueue?: () => Promise<{ ok?: boolean; cards?: unknown[] }>;
