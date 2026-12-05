@@ -895,12 +895,14 @@ export async function toggleMute(key: string, muted: boolean) {
   });
 }
 
-export async function forwardMessage(fromKey: string, messageId: number, toKey: string) {
+export async function forwardMessage(fromKey: string, messageId: number | number[], toKey: string) {
   const from = dialogs.get(fromKey);
   const to = dialogs.get(toKey);
   if (!client || !from || !to) throw new Error("不能轉發");
+  const messages = (Array.isArray(messageId) ? messageId : [messageId]).filter((id) => Number.isFinite(id));
+  if (!messages.length) throw new Error("不能轉發");
   await client.forwardMessages(to.inputEntity as never, {
-    messages: [messageId],
+    messages,
     fromPeer: from.inputEntity as never,
   });
 }

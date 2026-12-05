@@ -1358,11 +1358,10 @@ function Conversation({
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [reply, setReply] = useState<LiveMsg | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [pickedIds, setPickedIds] = useState<number[]>([]);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const [selectOne, setSelectOne] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [forwardId, setForwardId] = useState<number | null>(null);
+  const [forwardIds, setForwardIds] = useState<number[] | null>(null);
   const [savingPik, setSavingPik] = useState(false);
   const [sending, setSending] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -1379,11 +1378,11 @@ function Conversation({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pictureRef = useRef(pictureId);
   const threadRef = useRef(threadId);
-  const forwardRef = useRef(forwardId);
+  const forwardRef = useRef(forwardIds);
   const confirmRef = useRef(confirmDelete);
   pictureRef.current = pictureId;
   threadRef.current = threadId;
-  forwardRef.current = forwardId;
+  forwardRef.current = forwardIds;
   confirmRef.current = confirmDelete;
 
   useEffect(() => {
@@ -1397,7 +1396,7 @@ function Conversation({
         return true;
       }
       if (forwardRef.current != null) {
-        setForwardId(null);
+        setForwardIds(null);
         return true;
       }
       if (confirmRef.current) {
@@ -1411,9 +1410,8 @@ function Conversation({
 
   useEffect(() => {
     stick.current = true;
-    setSelected(null);
+    setPickedIds([]);
     setMenuAt(null);
-    setSelectOne(false);
     setReply(null);
     setConfirmDelete(false);
     setTagQuery("");
@@ -1505,7 +1503,13 @@ function Conversation({
   };
 
   const shown = tagQuery ? tagHits ?? EMPTY_THREAD : messages;
-  const chosen = shown.find((item) => item.id === selected) ?? null;
+  const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
+  const pickedMsgs = useMemo(() => shown.filter((item) => pickedSet.has(item.id)), [shown, pickedSet]);
+  const chosen = pickedMsgs.at(-1) ?? null;
+  const shownRef = useRef(shown);
+  const pickedRef = useRef(pickedIds);
+  shownRef.current = shown;
+  pickedRef.current = pickedIds;
   const entries = useMemo(() => {
     const list: Array<{ key: string; msg: LiveMsg; album: LiveMsg[]; day: boolean }> = [];
     for (let index = 0; index < shown.length; index += 1) {
@@ -1584,16 +1588,25 @@ function Conversation({
       y: Math.max(8, Math.min(point.y, window.innerHeight - height - 8)),
     });
   };
-  const openMenu = (id: number, one: boolean, point: { x: number; y: number }) => {
-    setSelectOne(one);
+  const replacePick = (ids: number[], point: { x: number; y: number }) => {
     setConfirmDelete(false);
-    setSelected(id);
+    setPickedIds(ids);
     placeMenu(point);
   };
+  const togglePick = (ids: number[], point: { x: number; y: number }) => {
+    const set = new Set(pickedRef.current);
+    const on = ids.length > 0 && ids.every((id) => set.has(id));
+    if (on) for (const id of ids) set.delete(id);
+    else for (const id of ids) set.add(id);
+    const next = [...set];
+    setConfirmDelete(false);
+    setPickedIds(next);
+    if (!next.length) setMenuAt(null);
+    else placeMenu(point);
+  };
   const closeMenu = () => {
-    setSelected(null);
+    setPickedIds([]);
     setMenuAt(null);
-    setSelectOne(false);
     setConfirmDelete(false);
   };
 
@@ -1625,14 +1638,29 @@ function Conversation({
   };
 
   useEffect(() => {
-    if (selected == null) return;
     const down = (event: PointerEvent) => {
+      if (!pickedRef.current.length) return;
       const node = event.target as HTMLElement | null;
       if (node?.closest("[data-msg-menu], [data-mid]")) return;
       closeMenu();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeMenu();
+      if (event.key === "Escape") {
+        if (!pickedRef.current.length) return;
+        closeMenu();
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "a") return;
+      const node = event.target as HTMLElement | null;
+      if (node?.closest("input, textarea, [contenteditable='true']")) return;
+      if (pictureRef.current != null || forwardRef.current != null) return;
+      event.preventDefault();
+      const ids = shownRef.current.map((item) => item.id);
+      if (!ids.length) return;
+      setConfirmDelete(false);
+      setPickedIds(ids);
+      const box = scroller.current?.getBoundingClientRect();
+      placeMenu({ x: (box?.right ?? window.innerWidth) - 8, y: (box?.top ?? 80) + 8 });
     };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("keydown", key);
@@ -1640,7 +1668,7 @@ function Conversation({
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("keydown", key);
     };
-  }, [selected]);
+  }, [row.key]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1711,7 +1739,8 @@ function Conversation({
             const stamp = album[album.length - 1] ?? msg;
             const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
             const forwarded = msg.forward ?? album.find((item) => item.forward)?.forward;
-            const picked = album.some((item) => item.id === selected);
+            const albumIds = album.map((item) => item.id);
+            const allOn = albumIds.length > 0 && albumIds.every((id) => pickedSet.has(id));
             return (
               <div
                 key={item.key}
@@ -1732,26 +1761,34 @@ function Conversation({
                   onClick={(event) => {
                     const target = event.target as HTMLElement;
                     if (target.closest("button, a, video, input, textarea")) return;
-                    openMenu(msg.id, false, { x: event.clientX, y: event.clientY });
+                    const point = { x: event.clientX, y: event.clientY };
+                    if (event.ctrlKey || event.metaKey) {
+                      event.preventDefault();
+                      togglePick(albumIds, point);
+                      return;
+                    }
+                    replacePick(albumIds, point);
                   }}
                   onContextMenu={(event) => {
                     const target = event.target as HTMLElement;
                     if (target.closest("[data-media]")) return;
                     event.preventDefault();
-                    openMenu(msg.id, false, { x: event.clientX, y: event.clientY });
+                    const point = { x: event.clientX, y: event.clientY };
+                    if (event.ctrlKey || event.metaKey) togglePick(albumIds, point);
+                    else replacePick(albumIds, point);
                   }}
                   onKeyDown={(event) => {
                     if (event.target !== event.currentTarget) return;
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
                     const rect = event.currentTarget.getBoundingClientRect();
-                    openMenu(msg.id, false, { x: rect.left, y: rect.bottom });
+                    replacePick(albumIds, { x: rect.left, y: rect.bottom });
                   }}
                   className={cn(
                     "msg-bubble min-w-0 max-w-full rounded-3xl text-left break-words outline-none",
                     album.length > 1 || msg.visual ? "w-full p-1" : "w-fit px-3.5 py-2",
                     msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them text-ivory",
-                    picked && !selectOne && "ring-2 ring-mint",
+                    allOn && "ring-2 ring-mint",
                   )}
                   style={{ maxWidth: frame === "sm" ? "min(18rem, 100%)" : frame === "lg" ? "min(48rem, 100%)" : "min(36rem, 100%)" }}
                 >
@@ -1783,11 +1820,11 @@ function Conversation({
                   {album.length > 1 ? (
                     <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
                       {album.map((item) => (
-                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={selectOne && item.id === selected} onOpen={() => setPictureId(item.id)} onSelect={(point) => openMenu(item.id, true, point)} />
+                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={pickedSet.has(item.id) && !allOn} onOpen={() => setPictureId(item.id)} onSelect={(point, additive) => (additive ? togglePick([item.id], point) : replacePick([item.id], point))} />
                       ))}
                     </div>
                   ) : msg.visual ? (
-                    <MediaFrame chatKey={row.key} msg={msg} picked={selectOne && msg.id === selected} onOpen={() => setPictureId(msg.id)} onSelect={(point) => openMenu(msg.id, true, point)} />
+                    <MediaFrame chatKey={row.key} msg={msg} picked={pickedSet.has(msg.id) && !allOn} onOpen={() => setPictureId(msg.id)} onSelect={(point, additive) => (additive ? togglePick([msg.id], point) : replacePick([msg.id], point))} />
                   ) : null}
                   {caption ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
@@ -1913,26 +1950,29 @@ function Conversation({
         })}
         </div>
       </div>
-      {chosen && menuAt ? (
+      {pickedIds.length > 0 && chosen && menuAt ? (
         <div
           data-msg-menu=""
           className="fixed z-[70] w-52 overflow-hidden rounded-xl border border-line bg-panel py-1 shadow-lg"
           style={{ left: menuAt.x, top: menuAt.y }}
         >
-          <Tiny
-            icon={<Reply className="size-4" />}
-            label="回覆"
-            onClick={() => {
-              setReply(chosen);
-              closeMenu();
-              inputRef.current?.focus();
-            }}
-          />
+          {pickedIds.length > 1 ? <p className="px-3 py-1 text-xs text-muted">已選 {pickedIds.length}</p> : null}
+          {pickedIds.length === 1 ? (
+            <Tiny
+              icon={<Reply className="size-4" />}
+              label="回覆"
+              onClick={() => {
+                setReply(chosen);
+                closeMenu();
+                inputRef.current?.focus();
+              }}
+            />
+          ) : null}
           <Tiny
             icon={<Copy className="size-4" />}
             label="複製"
             onClick={() => {
-              const value = chosen.text || chosen.media;
+              const value = pickedMsgs.map((item) => item.text || item.media).filter(Boolean).join("\n");
               if (!value) return;
               void navigator.clipboard.writeText(value).then(
                 () => onToast("已複製"),
@@ -1945,11 +1985,11 @@ function Conversation({
             icon={<Forward className="size-4" />}
             label="轉發"
             onClick={() => {
-              setForwardId(chosen.id);
-              closeMenu();
+              setForwardIds(pickedIds.length ? [...pickedIds] : null);
+              setMenuAt(null);
             }}
           />
-          {chosen.forward?.chatKey ? (
+          {pickedIds.length === 1 && chosen.forward?.chatKey ? (
             <Tiny icon={<ArrowLeft className="size-4" />} label="原處" onClick={() => jumpForward(chosen)} />
           ) : null}
           <Tiny
@@ -1957,16 +1997,20 @@ function Conversation({
             label={savingPik ? "正在發送" : "發送到PikPak"}
             onClick={() => {
               if (savingPik) return;
-              const id = chosen.id;
-              const text = chosen.text || chosen.media;
+              const items = pickedMsgs;
               setSavingPik(true);
-              void deliverToPikPak(row.key, id, text)
-                .then((note) => {
-                  onToast(note);
+              void (async () => {
+                try {
+                  let note = "";
+                  for (const item of items) note = await deliverToPikPak(row.key, item.id, item.text || item.media);
+                  onToast(items.length > 1 ? `已發送 ${items.length} 則` : note);
                   closeMenu();
-                })
-                .catch((err) => onToast(humanize(err)))
-                .finally(() => setSavingPik(false));
+                } catch (err) {
+                  onToast(humanize(err));
+                } finally {
+                  setSavingPik(false);
+                }
+              })();
             }}
           />
           {confirmDelete ? (
@@ -1974,7 +2018,7 @@ function Conversation({
               type="button"
               className="flex h-10 w-full items-center px-3 text-left text-sm font-medium text-danger"
               onClick={() => {
-                const ids = chosen.group && !selectOne ? shown.filter((item) => item.group === chosen.group).map((item) => item.id) : [chosen.id];
+                const ids = [...pickedIds];
                 closeMenu();
                 setTagHits((current) => current?.filter((item) => !ids.includes(item.id)) ?? current);
                 void removeMessage(row.key, ids)
@@ -2056,8 +2100,8 @@ function Conversation({
           </button>
         </div>
       </footer>
-      {forwardId != null ? (
-        <BottomSheet title="轉發到" onClose={() => setForwardId(null)}>
+      {forwardIds != null ? (
+        <BottomSheet title="轉發到" onClose={() => { setForwardIds(null); setPickedIds([]); }}>
           <div className="max-h-80 overflow-y-auto">
             {targets.length === 0 ? <p className="py-6 text-center text-sm text-muted">沒有可轉發的對話</p> : null}
             {targets.map((target) => (
@@ -2066,10 +2110,11 @@ function Conversation({
                 type="button"
                 className="flex h-14 w-full items-center gap-3 text-left"
                 onClick={() => {
-                  const id = forwardId;
-                  setForwardId(null);
-                  void forwardMessage(row.key, id, target.key)
-                    .then(() => onToast(`已轉發到${target.title}`))
+                  const ids = forwardIds ?? [];
+                  setForwardIds(null);
+                  setPickedIds([]);
+                  void forwardMessage(row.key, ids, target.key)
+                    .then(() => onToast(ids.length > 1 ? `已轉發 ${ids.length} 則到${target.title}` : `已轉發到${target.title}`))
                     .catch((err) => onToast(humanize(err)));
                 }}
               >
@@ -2132,7 +2177,7 @@ function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; 
   );
 }
 
-function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: (point: { x: number; y: number }) => void }) {
+function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: (point: { x: number; y: number }, additive: boolean) => void }) {
   const [visible, setVisible] = useState(false);
   const [image, setImage] = useState("");
   const [clip, setClip] = useState("");
@@ -2258,7 +2303,7 @@ function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSel
         if (!onSelect) return;
         event.preventDefault();
         event.stopPropagation();
-        onSelect({ x: event.clientX, y: event.clientY });
+        onSelect({ x: event.clientX, y: event.clientY }, event.ctrlKey || event.metaKey);
       }}
     >
       {image ? (
