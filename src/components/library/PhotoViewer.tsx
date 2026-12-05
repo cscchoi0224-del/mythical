@@ -6,6 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { useShelf } from "@/lib/shelf";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
+import { onIdle } from "@/lib/library/idle";
 
 export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose }) {
 	const at = items.length ? ((index % items.length) + items.length) % items.length : 0;
@@ -154,49 +155,55 @@ function readyThumb(url, id) {
 	const known = peekThumb(id);
 	return Boolean(known) && url === known;
 }
+function whenShown(node, run) {
+	let stopIdle = () => {};
+	const start = () => {
+		stopIdle = onIdle(run, 280);
+	};
+	if (typeof IntersectionObserver !== "function") {
+		start();
+		return () => stopIdle();
+	}
+	const obs = new IntersectionObserver((entries) => {
+		if (!entries.some((entry) => entry.isIntersecting)) return;
+		obs.disconnect();
+		start();
+	}, { rootMargin: "80px" });
+	obs.observe(node);
+	return () => {
+		obs.disconnect();
+		stopIdle();
+	};
+}
+async function decodeUrl(url) {
+	if (!url || (!url.startsWith("blob:") && !url.startsWith("data:"))) return;
+	try {
+		const img = new Image();
+		img.decoding = "async";
+		img.src = url;
+		if (img.decode) await img.decode();
+	} catch {
+		/* 解碼失敗就直接顯示 */
+	}
+}
 export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
-	const [chosen, setChosen] = useState(remote);
-	const [src, setSrc] = useState(() => peekThumb(id) || remote);
+	const box = useRef(null);
+	const [src, setSrc] = useState("");
 	const tried = useRef(false);
 	const usedAlt = useRef(false);
-	const idSeen = useRef(id);
-	const remoteSeen = useRef(remote);
-	const srcRef = useRef(src);
-	const fadeId = useRef(id);
 	const played = useRef(false);
-	srcRef.current = src;
+	const fadeId = useRef(id);
 	if (fadeId.current !== id) {
 		fadeId.current = id;
 		played.current = false;
 	}
-	useEffect(() => {
-		const sameId = idSeen.current === id;
-		const sameRemote = thumbKey(remoteSeen.current) === thumbKey(remote);
-		if (sameId && sameRemote) return;
-		idSeen.current = id;
-		remoteSeen.current = remote;
-		if (sameId && readyThumb(srcRef.current, id)) return;
-		usedAlt.current = false;
-		tried.current = false;
-		const known = peekThumb(id);
-		setChosen(remote);
-		setSrc((current) => {
-			if (sameId && readyThumb(current, id)) return current;
-			return known || remote;
-		});
-		if (known || remote || !cloud) return;
-		let stop = false;
-		void fallback(() => stop);
-		return () => {
-			stop = true;
-		};
-	}, [id, remote, cloud]);
 	function useAlt() {
 		if (usedAlt.current || !alt || alt === raw) return false;
 		usedAlt.current = true;
 		const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(alt)}`);
-		setChosen(next);
-		setSrc(next);
+		void loadThumb(id, next).then((url) => {
+			if (url) setSrc(url);
+		});
 		return true;
 	}
 	async function fallback(stopped) {
@@ -214,8 +221,9 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 				return;
 			}
 			const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
-			setChosen(next);
-			setSrc(next);
+			const url = await loadThumb(id, next);
+			if (!stopped?.() && url) setSrc(url);
+			else if (!useAlt()) setSrc("");
 		} catch {
 			if (!useAlt()) setSrc("");
 		} finally {
@@ -223,75 +231,84 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
 		}
 	}
 	useEffect(() => {
-		if (!chosen || readyThumb(srcRef.current, id)) return;
+		const node = box.current;
+		if (!node) return;
 		let stop = false;
 		const ctrl = new AbortController();
-		loadThumb(id, chosen, ctrl.signal).then(async (url) => {
-			if (stop || !url) return;
-			if (readyThumb(srcRef.current, id)) return;
-			try {
-				if (url.startsWith("blob:") || url.startsWith("data:")) {
-					const img = new Image();
-					img.decoding = "async";
-					img.src = url;
-					if (img.decode) await img.decode();
+		tried.current = false;
+		usedAlt.current = false;
+		setSrc("");
+		const cancel = whenShown(node, () => {
+			void (async () => {
+				const known = peekThumb(id);
+				const url = known || (remote ? await loadThumb(id, remote, ctrl.signal) : "");
+				if (stop) return;
+				if (!url) {
+					if (cloud) await fallback(() => stop);
+					return;
 				}
-			} catch {
-				/* 解好再換，避免中間空白一幀 */
-			}
-			if (stop) return;
-			setSrc((current) => {
-				if (current === url) return current;
-				if (readyThumb(current, id)) return current;
-				return url;
-			});
+				await decodeUrl(url);
+				if (!stop) setSrc(url);
+			})();
 		});
 		return () => {
 			stop = true;
 			ctrl.abort();
+			cancel();
 		};
-	}, [id, chosen]);
-	if (!src) return null;
-	return /* @__PURE__ */ jsx("img", {
-		src,
-		alt: "",
-		decoding: "async",
-		className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
-		onLoad: () => {
-			played.current = true;
-		},
-		onError: () => {
-			if (!tried.current && cloud) {
-				void fallback();
-				return;
+	}, [id, remote, cloud]);
+	return /* @__PURE__ */ jsx("div", {
+		ref: box,
+		className: "h-full w-full bg-panel-2",
+		children: src ? /* @__PURE__ */ jsx("img", {
+			src,
+			alt: "",
+			decoding: "async",
+			className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
+			onLoad: () => {
+				played.current = true;
+			},
+			onError: () => {
+				if (!tried.current && cloud) {
+					void fallback();
+					return;
+				}
+				setSrc("");
 			}
-			setSrc((current) => current === chosen ? "" : current);
-		}
+		}) : null
 	});
 }
 export function FolderCover({ name, thumb, onFail }) {
 	const remote = thumb ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`) : "";
 	const id = thumb ? coverId(thumb) : "";
-	const [src, setSrc] = useState(() => id && peekThumb(id) || remote);
+	const box = useRef(null);
+	const [src, setSrc] = useState("");
 	const failed = useRef(false);
 	useEffect(() => {
+		const node = box.current;
 		failed.current = false;
-		if (!remote) {
+		if (!remote || !node) {
 			setSrc("");
 			return;
 		}
-		const known = id ? peekThumb(id) : "";
-		setSrc(known || remote);
-		if (known) return;
 		let stop = false;
-		loadThumb(id, remote).then((url) => {
-			if (!stop && url) setSrc(url);
+		const cancel = whenShown(node, () => {
+			const known = id ? peekThumb(id) : "";
+			if (known) {
+				setSrc(known);
+				return;
+			}
+			void loadThumb(id, remote).then((url) => {
+				if (!stop && url) setSrc(url);
+			});
 		});
 		return () => {
 			stop = true;
+			cancel();
 		};
 	}, [id, remote]);
 	return /* @__PURE__ */ jsx("div", {
+		ref: box,
 		className: "relative grid h-full place-items-center bg-panel-2",
 		children: src ? /* @__PURE__ */ jsx("img", {
 			src,
@@ -299,7 +316,7 @@ export function FolderCover({ name, thumb, onFail }) {
 			decoding: "async",
 			className: "cover-in absolute inset-0 h-full w-full object-cover",
 			onError: () => {
-				setSrc((current) => current === remote ? "" : current);
+				setSrc("");
 				if (failed.current) return;
 				failed.current = true;
 				onFail?.();

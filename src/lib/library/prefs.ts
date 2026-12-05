@@ -11,19 +11,26 @@ export function samePath(a: unknown, b: unknown) {
   return Boolean(left) && left === right;
 }
 
+let coverCache: CoverBook | null = null;
+let starCache: StarBook | null = null;
+let handCache: HandOrder | null = null;
+
 export function readCovers(): CoverBook {
+  if (coverCache) return coverCache;
   try {
     const raw = localStorage.getItem(COVER_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? (parsed as CoverBook) : {};
+    coverCache = parsed && typeof parsed === "object" ? (parsed as CoverBook) : {};
   } catch {
-    return {};
+    coverCache = {};
   }
+  return coverCache;
 }
 
 export function writeCover(id: string, url: string) {
   const all = readCovers();
   all[id] = url;
+  coverCache = all;
   localStorage.setItem(COVER_KEY, JSON.stringify(all));
 }
 
@@ -31,22 +38,26 @@ export function forgetCover(id: string) {
   const all = readCovers();
   if (!all[id]) return;
   delete all[id];
+  coverCache = all;
   localStorage.setItem(COVER_KEY, JSON.stringify(all));
 }
 
 export function readStars(): StarBook {
+  if (starCache) return starCache;
   try {
     const raw = localStorage.getItem(STAR_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? (parsed as StarBook) : {};
+    starCache = parsed && typeof parsed === "object" ? (parsed as StarBook) : {};
   } catch {
-    return {};
+    starCache = {};
   }
+  return starCache;
 }
 
 export function writeStars(all: StarBook) {
   const keys = Object.keys(all);
   if (keys.length > 4e3) for (const key of keys.slice(0, keys.length - 4e3)) delete all[key];
+  starCache = all;
   localStorage.setItem(STAR_KEY, JSON.stringify(all));
 }
 
@@ -111,12 +122,14 @@ export function writeSlidePref(auto: boolean, pace: string) {
 }
 
 export function readHand(): HandOrder {
+  if (handCache) return handCache;
   try {
     const data: unknown = JSON.parse(localStorage.getItem(HAND_KEY) || "{}");
-    return data && typeof data === "object" ? (data as HandOrder) : {};
+    handCache = data && typeof data === "object" ? (data as HandOrder) : {};
   } catch {
-    return {};
+    handCache = {};
   }
+  return handCache;
 }
 
 export function writeHand(next: HandOrder): HandOrder {
@@ -126,5 +139,6 @@ export function writeHand(next: HandOrder): HandOrder {
     if (Array.isArray(ids) && ids.length) slim[key] = ids.slice(0, 2000);
   }
   localStorage.setItem(HAND_KEY, JSON.stringify(slim));
+  handCache = slim;
   return slim;
 }

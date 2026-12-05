@@ -122,15 +122,35 @@ export function peekThumb(id: string) {
   return memory.get(id) ?? "";
 }
 
+const MAX_ACTIVE = 3;
+let thumbActive = 0;
+const thumbWait: Array<() => void> = [];
+
+function takeThumbSlot() {
+  if (thumbActive < MAX_ACTIVE) {
+    thumbActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => thumbWait.push(resolve));
+}
+
+function releaseThumbSlot() {
+  const next = thumbWait.shift();
+  if (next) next();
+  else thumbActive -= 1;
+}
+
 export function loadThumb(id: string, remote: string, signal?: AbortSignal): Promise<string> {
   const hit = memory.get(id);
   if (hit) return Promise.resolve(hit);
   if (signal?.aborted) return Promise.resolve("");
   const running = inflight.get(id);
   if (running) return running;
-  const slot: { current: Promise<string> | null } = { current: null };
+  const box: { task: Promise<string> | null } = { task: null };
   const task = (async () => {
+    await takeThumbSlot();
     try {
+      if (signal?.aborted) return "";
       const cached = await readBlob(id, remote);
       if (signal?.aborted) return "";
       if (cached) return remember(id, URL.createObjectURL(cached));
@@ -146,10 +166,11 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
     } catch {
       return "";
     } finally {
-      if (slot.current && inflight.get(id) === slot.current) inflight.delete(id);
+      releaseThumbSlot();
+      if (box.task && inflight.get(id) === box.task) inflight.delete(id);
     }
   })();
-  slot.current = task;
+  box.task = task;
   inflight.set(id, task);
   return task;
 }

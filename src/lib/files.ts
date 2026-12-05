@@ -12,20 +12,20 @@ function nameExt(name: string) {
 export function isImage(file: CloudFile) {
   if (file.kind !== "drive#file") return false;
   const named = nameExt(file.name);
-  const field = file.extension.trim().toLowerCase().replace(/^\./, "");
+  const field = String(file.extension || "").trim().toLowerCase().replace(/^\./, "");
   if (IMAGE_EXT.has(named) || IMAGE_EXT.has(field)) return true;
-  const category = file.category.trim().toUpperCase();
+  const category = String(file.category || "").trim().toUpperCase();
   if (category === "IMAGE" || category === "PHOTO" || category === "PICTURE") return true;
-  return file.mimeType.trim().toLowerCase().startsWith("image/");
+  return String(file.mimeType || "").trim().toLowerCase().startsWith("image/");
 }
 
 export function isVideo(file: CloudFile) {
   if (file.kind !== "drive#file" || isImage(file)) return false;
   const named = nameExt(file.name);
-  const field = file.extension.trim().toLowerCase().replace(/^\./, "");
+  const field = String(file.extension || "").trim().toLowerCase().replace(/^\./, "");
   if (VIDEO_EXT.has(named) || VIDEO_EXT.has(field)) return true;
-  if (file.category.trim().toUpperCase() === "VIDEO") return true;
-  return file.mimeType.trim().toLowerCase().startsWith("video/");
+  if (String(file.category || "").trim().toUpperCase() === "VIDEO") return true;
+  return String(file.mimeType || "").trim().toLowerCase().startsWith("video/");
 }
 
 export function formatBytes(size: number) {

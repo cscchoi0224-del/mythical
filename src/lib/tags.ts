@@ -133,21 +133,41 @@ function snapshot(file: NamedFile, tagIds: string[]): TaggedFilm {
   };
 }
 
+const bookIndex = new WeakMap<TagBook, { films: Map<string, TaggedFilm>; tags: Map<string, FilmTag>; types: Map<string, TagType> }>();
+
+function indexBook(book: TagBook) {
+  const hit = bookIndex.get(book);
+  if (hit) return hit;
+  const next = {
+    films: new Map(book.films.map((film) => [film.key, film])),
+    tags: new Map(book.tags.map((tag) => [tag.id, tag])),
+    types: new Map(book.types.map((type) => [type.id, type])),
+  };
+  bookIndex.set(book, next);
+  return next;
+}
+
+function namesFrom(book: TagBook, tagIds: string[]) {
+  const index = indexBook(book);
+  return tagIds.map((id) => {
+    const tag = index.tags.get(id);
+    if (!tag) return "";
+    const type = index.types.get(tag.typeId);
+    return type ? `${type.name} ${tag.name}` : tag.name;
+  }).filter(Boolean).join(" ");
+}
+
 export function labelFor(book: TagBook, file: NamedFile) {
-  const film = book.films.find((item) => item.key === filmKey(file));
+  const film = indexBook(book).films.get(filmKey(file));
   if (!film) return "";
-  return film.tagIds.map((id) => book.tags.find((tag) => tag.id === id)?.name || "").filter(Boolean).join(" · ");
+  const index = indexBook(book);
+  return film.tagIds.map((id) => index.tags.get(id)?.name || "").filter(Boolean).join(" · ");
 }
 
 export function namesFor(book: TagBook, file: NamedFile) {
-  const film = book.films.find((item) => item.key === filmKey(file));
+  const film = indexBook(book).films.get(filmKey(file));
   if (!film) return "";
-  return film.tagIds.map((id) => {
-    const tag = book.tags.find((item) => item.id === id);
-    if (!tag) return "";
-    const type = book.types.find((item) => item.id === tag.typeId);
-    return type ? `${type.name} ${tag.name}` : tag.name;
-  }).filter(Boolean).join(" ");
+  return namesFrom(book, film.tagIds);
 }
 
 export function filmsAsFiles(book: TagBook) {
@@ -155,13 +175,8 @@ export function filmsAsFiles(book: TagBook) {
     ...film,
     starred: false,
     tagIds: film.tagIds,
-    tagLabel: film.tagIds.map((id) => book.tags.find((tag) => tag.id === id)?.name || "").filter(Boolean).join(" · "),
-    tagNames: film.tagIds.map((id) => {
-      const tag = book.tags.find((item) => item.id === id);
-      if (!tag) return "";
-      const type = book.types.find((item) => item.id === tag.typeId);
-      return type ? `${type.name} ${tag.name}` : tag.name;
-    }).filter(Boolean).join(" "),
+    tagLabel: namesFrom(book, film.tagIds) ? film.tagIds.map((id) => indexBook(book).tags.get(id)?.name || "").filter(Boolean).join(" · ") : "",
+    tagNames: namesFrom(book, film.tagIds),
   }));
 }
 

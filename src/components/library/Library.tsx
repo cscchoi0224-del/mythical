@@ -1,10 +1,11 @@
 // @ts-nocheck
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
-import { FilmSheet } from "@/components/film-sheet";
-import { DownloadsPage } from "@/components/downloads";
-import { MagnetsPage } from "@/components/magnets";
+const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
+const MagnetsPage = lazy(() => import("@/components/magnets").then((mod) => ({ default: mod.MagnetsPage })));
+const FilmSheet = lazy(() => import("@/components/film-sheet").then((mod) => ({ default: mod.FilmSheet })));
+const WebPlayer = lazy(() => import("@/components/library/VideoPlayer").then((mod) => ({ default: mod.WebPlayer })));
 import { enqueueDownloads, clearDownloadDir, clearDownloadPath, chooseDownloadPlace, grantDownloadDir, listLocalDirectory, readDownloadDir, readDownloadPath, resolveDownloadTarget, saveDownloadDir } from "@/lib/download-manager";
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
@@ -24,12 +25,12 @@ import { FileGrid } from "@/components/library/FileGrid";
 import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
 import { PhotoFrame, SlideShow } from "@/components/library/PhotoViewer";
-import { WebPlayer } from "@/components/library/VideoPlayer";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
-import { arrange, isStarredFile, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
+import { arrange, isStarredFile, mergeFiles, orderOf, publishList, snapKey } from "@/lib/library/present";
+import { onIdle } from "@/lib/library/idle";
 
 const LOCAL_PAGE = 250;
 
@@ -97,8 +98,8 @@ export function Library() {
 	const [webPlay, setWebPlay] = useState(null);
 	const [slides, setSlides] = useState(null);
 	const [slideAt, setSlideAt] = useState(0);
-	const [slideAuto, setSlideAuto] = useState(() => readSlidePref().auto);
-	const [slidePace, setSlidePace] = useState(() => readSlidePref().pace);
+	const [slideAuto, setSlideAuto] = useState(true);
+	const [slidePace, setSlidePace] = useState("fast");
 	const [photo, setPhoto] = useState(null);
 	const photoStage = useRef(null);
 	const photoWheel = useRef(0);
@@ -113,13 +114,13 @@ export function Library() {
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
-	const [starBook, setStarBook] = useState(() => readStars());
+	const [starBook, setStarBook] = useState({});
 	const { picked, setPicked, toggle } = useSelection();
 	const [clip, setClip] = useState(null);
 	const [naming, setNaming] = useState(null);
 	const [draft, setDraft] = useState("");
 	const [folderDraft, setFolderDraft] = useState(null);
-	const [tagBook, setTagBook] = useState(() => readTagBook());
+	const [tagBook, setTagBook] = useState({ types: [], tags: [], films: [] });
 	const [tagTypeId, setTagTypeId] = useState("");
 	const [pickedTags, setPickedTags] = useState([]);
 	const [focusTag, setFocusTag] = useState("");
@@ -141,7 +142,7 @@ export function Library() {
 	const [fileMenu, setFileMenu] = useState(null);
 	const [band, setBand] = useState(null);
 	const [carry, setCarry] = useState(null);
-	const [handOrder, setHandOrder] = useState(readHand);
+	const [handOrder, setHandOrder] = useState({});
 	const [moveOpen, setMoveOpen] = useState(false);
 	const [moveCrumbs, setMoveCrumbs] = useState([{ id: "", name: "雲端" }]);
 	const [moveFolders, setMoveFolders] = useState([]);
@@ -218,7 +219,8 @@ export function Library() {
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
-	const [covers, setCovers] = useState(() => readCovers());
+	const [covers, setCovers] = useState({});
+	const [prefsReady, setPrefsReady] = useState(false);
 	const [coverTick, setCoverTick] = useState(0);
 	const [trackKey, setTrackKey] = useState("");
 	const parentId = crumbs[crumbs.length - 1]?.id ?? "";
@@ -626,18 +628,21 @@ export function Library() {
 		return () => window.clearTimeout(timer);
 	}, [note]);
 	useEffect(() => {
-		if (!files.length) return;
-		const known = readStars();
-		const ids = files.filter((file) => file.kind === "drive#file" && (file.starred || view === "star") && known[file.id] === void 0).map((file) => file.id);
-		if (!ids.length) return;
-		const next = { ...known };
-		for (const id of ids) next[id] = true;
-		writeStars(next);
-		setStarBook(next);
-	}, [files, view]);
+		if (!prefsReady || !files.length) return;
+		return onIdle(() => {
+			const known = starBook;
+			const ids = files.filter((file) => file.kind === "drive#file" && (file.starred || view === "star") && known[file.id] === void 0).map((file) => file.id);
+			if (!ids.length) return;
+			const next = { ...known };
+			for (const id of ids) next[id] = true;
+			writeStars(next);
+			setStarBook(next);
+		}, 240);
+	}, [files, prefsReady, starBook, view]);
 	useEffect(() => {
+		if (!prefsReady) return;
 		writeSlidePref(slideAuto, slidePace);
-	}, [slideAuto, slidePace]);
+	}, [prefsReady, slideAuto, slidePace]);
 	useEffect(() => {
 		if (!slides || slides.length < 2 || !slideAuto) return;
 		const total = slides.length;
@@ -661,6 +666,18 @@ export function Library() {
 	}, [load]);
 	useEffect(() => {
 		setDesktop(Boolean(desktopBridge()));
+	}, []);
+	useEffect(() => {
+		return onIdle(() => {
+			const slide = readSlidePref();
+			setSlideAuto(slide.auto);
+			setSlidePace(slide.pace);
+			setStarBook(readStars());
+			setTagBook(readTagBook());
+			setHandOrder(readHand());
+			setCovers(readCovers());
+			setPrefsReady(true);
+		}, 80);
 	}, []);
 	useEffect(() => {
 		let cancel = false;
@@ -868,12 +885,14 @@ export function Library() {
 			prefetching.current.delete(key);
 		});
 	}, [noteAuth]);
-	const visible = usePresentedFiles(files, tagBook, view, pickedTags, query, sort, handOrder, sortKey);
+	const visible = usePresentedFiles(files, tagBook, view, pickedTags, query, sort, handOrder, sortKey, fileKind);
+	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
 	const frameView = pageLeaving ? shownView : view;
-	const gridFiles = (pageLeaving ? presentFiles(held, tagBook, shownView, pageShot.current.tags, pageShot.current.query, pageShot.current.sort) : visible).filter((file) => fileKind === "all" || file.kind === "drive#folder" || (fileKind === "video" ? isVideo(file) : isImage(file)));
+	const gridFiles = pageLeaving ? shownGrid.current : visible;
+	if (!pageLeaving) shownGrid.current = visible;
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
@@ -907,85 +926,100 @@ export function Library() {
 		}
 	}, [photo, gridFiles]);
 	useEffect(() => {
-		if (view === "local" || view === "tags" || view === "trash") return;
-		const missing = [];
-		const drop = [];
-		for (const file of files) {
-			if (file.kind !== "drive#folder" || file.local) continue;
-			const saved = readCovers()[file.id];
-			if (saved && saved !== file.thumbnailLink) continue;
-			if (saved && saved === file.thumbnailLink) {
-				forgetCover(file.id);
-				drop.push(file.id);
-			}
-			if (!coverBusy.current.has(file.id)) missing.push(file.id);
-		}
-		if (drop.length) setCovers((current) => {
-			const next = { ...current };
-			for (const id of drop) delete next[id];
-			return next;
-		});
-		const queue = missing.slice();
-		const order = orderOf(sort);
-		const width = Math.min(3, queue.length);
-		async function take(folderId) {
-			coverBusy.current.add(folderId);
-			const creds = useShelf.getState().creds;
-			if (!creds) {
-				coverBusy.current.delete(folderId);
-				return;
-			}
-			try {
-				const urls = [];
-				let current = creds;
-				async function gather(parentId, depth) {
-					if (urls.length >= 6 || depth > 2) return;
-					const result = await pikpakList({ data: {
-						creds: current,
-						parentId,
-						scope: "folder",
-						pages: 1,
-						sample: true,
-						order,
-						limit: 40,
-						thumb: "large"
-					} });
-					noteAuth(result);
-					if (result?.creds) current = result.creds;
-					const rows = result?.ok ? result.files ?? [] : [];
-					for (const row of rows) {
-						if (row.kind === "drive#file" && row.thumbnailLink && !urls.includes(row.thumbnailLink)) urls.push(row.thumbnailLink);
-					}
-					if (urls.length >= 4) return;
-					const nested = rows.filter((row) => row.kind === "drive#folder").slice(0, depth === 0 ? 6 : 2);
-					for (const row of nested) {
-						if (urls.length >= 4) break;
-						await gather(row.id, depth + 1);
-					}
+		if (!prefsReady || view === "local" || view === "tags" || view === "trash") return;
+		let cancel = false;
+		const stop = onIdle(() => {
+			if (cancel) return;
+			const missing = [];
+			const drop = [];
+			for (const file of files) {
+				if (file.kind !== "drive#folder" || file.local) continue;
+				const saved = covers[file.id];
+				if (saved && saved !== file.thumbnailLink) continue;
+				if (saved && saved === file.thumbnailLink) {
+					forgetCover(file.id);
+					drop.push(file.id);
 				}
-				await gather(folderId, 0);
-				coverPool.current.set(folderId, urls);
-				const url = urls[0] || "";
-				if (!url) {
+				if (!coverBusy.current.has(file.id)) missing.push(file.id);
+			}
+			if (drop.length) setCovers((current) => {
+				const next = { ...current };
+				for (const id of drop) delete next[id];
+				return next;
+			});
+			const queue = missing.slice();
+			const order = orderOf(sort);
+			const width = Math.min(3, queue.length);
+			async function take(folderId) {
+				if (cancel) return;
+				coverBusy.current.add(folderId);
+				const creds = useShelf.getState().creds;
+				if (!creds) {
 					coverBusy.current.delete(folderId);
 					return;
 				}
-				writeCover(folderId, url);
-				setCovers((currentCovers) => currentCovers[folderId] === url ? currentCovers : { ...currentCovers, [folderId]: url });
-			} catch {
-				coverBusy.current.delete(folderId);
+				try {
+					const urls = [];
+					let current = creds;
+					async function gather(parentId, depth) {
+						if (cancel || urls.length >= 6 || depth > 2) return;
+						const result = await pikpakList({ data: {
+							creds: current,
+							parentId,
+							scope: "folder",
+							pages: 1,
+							sample: true,
+							order,
+							limit: 40,
+							thumb: "large"
+						} });
+						noteAuth(result);
+						if (result?.creds) current = result.creds;
+						const rows = result?.ok ? result.files ?? [] : [];
+						for (const row of rows) {
+							if (row.kind === "drive#file" && row.thumbnailLink && !urls.includes(row.thumbnailLink)) urls.push(row.thumbnailLink);
+						}
+						if (urls.length >= 4) return;
+						const nested = rows.filter((row) => row.kind === "drive#folder").slice(0, depth === 0 ? 6 : 2);
+						for (const row of nested) {
+							if (urls.length >= 4) break;
+							await gather(row.id, depth + 1);
+						}
+					}
+					await gather(folderId, 0);
+					if (cancel) {
+						coverBusy.current.delete(folderId);
+						return;
+					}
+					coverPool.current.set(folderId, urls);
+					const url = urls[0] || "";
+					if (!url) {
+						coverBusy.current.delete(folderId);
+						return;
+					}
+					writeCover(folderId, url);
+					setCovers((currentCovers) => currentCovers[folderId] === url ? currentCovers : { ...currentCovers, [folderId]: url });
+				} catch {
+					coverBusy.current.delete(folderId);
+				}
 			}
-		}
-		void Promise.all(Array.from({ length: width }, async () => {
-			while (queue.length) {
-				const folderId = queue.shift();
-				if (!folderId || coverBusy.current.has(folderId) || readCovers()[folderId]) continue;
-				await take(folderId);
-			}
-		}));
+			void Promise.all(Array.from({ length: width }, async () => {
+				while (queue.length && !cancel) {
+					const folderId = queue.shift();
+					if (!folderId || coverBusy.current.has(folderId) || covers[folderId]) continue;
+					await take(folderId);
+				}
+			}));
+		}, 360);
+		return () => {
+			cancel = true;
+			stop();
+		};
 	}, [
+		covers,
 		files,
 		noteAuth,
+		prefsReady,
 		sort,
 		view,
 		coverTick
@@ -2701,12 +2735,12 @@ export function Library() {
 				},
 				children: /* @__PURE__ */ jsx("div", {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
-					children: downloadsOpen ? /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) : magnetsOpen ? /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
+					children: downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
-				}) }) : /* @__PURE__ */ jsxs("div", {
-					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
+				}) }) }) : /* @__PURE__ */ jsxs("div", {
+					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
 					children: [frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
 							tagBook,
 							typeName,
@@ -2989,7 +3023,7 @@ export function Library() {
 				onPace: setSlidePace,
 				onClose: closeSlides
 			}) : null,
-			webPlay ? /* @__PURE__ */ jsx(WebPlayer, {
+			webPlay ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(WebPlayer, {
 				items: webPlay.items,
 				index: webPlay.index,
 				onIndex: (index) => setWebPlay({ ...webPlay, index }),
@@ -2997,7 +3031,7 @@ export function Library() {
 					for (const item of webPlay.items) if (item.blob) URL.revokeObjectURL(item.url);
 					setWebPlay(null);
 				}
-			}) : null,
+			}) }) : null,
 			band ? /* @__PURE__ */ jsx("div", {
 				className: "pointer-events-none fixed z-40 border border-brass bg-brass/25",
 				style: {
@@ -3124,12 +3158,12 @@ export function Library() {
 					autoPlay: true,
 					className: "max-h-[85vh] max-w-full rounded-card"
 				})]
-			}) : open ? /* @__PURE__ */ jsx(FilmSheet, {
+			}) : open ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(FilmSheet, {
 				file: open,
 				onClose: () => setOpen(null),
 				onAuthLost: expire,
 				onCaptcha: setCaptchaUrl
-			}) : null,
+			}) }) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,
 				className: "fixed inset-0 z-40 grid place-items-center bg-ink/80 p-4",

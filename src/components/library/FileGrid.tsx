@@ -78,6 +78,7 @@ export const FileGrid = memo(function FileGrid({
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight(cardSize),
     overscan: 4,
+    initialRect: { width: 1024, height: 720 },
     getItemKey: (index) => index,
   });
   const setParent = (node: HTMLDivElement | null) => {
@@ -96,7 +97,7 @@ export const FileGrid = memo(function FileGrid({
   return (
     <div
       ref={setParent}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      className="h-0 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain"
       onScroll={(event) => {
         const node = event.currentTarget;
         if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;

@@ -1,3 +1,4 @@
+import { isImage, isVideo } from "@/lib/files";
 import { labelFor, namesFor, type TagBook } from "@/lib/tags";
 import type { ListedFile } from "@/lib/library/types";
 
@@ -9,22 +10,66 @@ export function orderOf(sort: string) {
   return "modified_time desc";
 }
 
-export function arrange<T extends ListedFile>(list: T[], needle: string, sort: string): T[] {
-  const filtered = list.filter((file) => {
-    if (!needle) return true;
-    if (file.name.toLowerCase().includes(needle)) return true;
-    return String(file.tagNames || "").toLowerCase().includes(needle);
-  });
-  const rank = (file: T) => (file.kind === "drive#folder" ? 0 : 1);
-  return filtered.slice().sort((a, b) => {
-    const folder = rank(a) - rank(b);
+function compareListed(sort: string) {
+  return (a: ListedFile, b: ListedFile) => {
+    const folder = (a.kind === "drive#folder" ? 0 : 1) - (b.kind === "drive#folder" ? 0 : 1);
     if (folder) return folder;
-    if (sort === "name") {
-      return a.name.localeCompare(b.name, "zh-Hant", { numeric: true, sensitivity: "base" });
-    }
+    if (sort === "name") return a.name.localeCompare(b.name, "zh-Hant", { numeric: true, sensitivity: "base" });
     if (sort === "size") return b.size - a.size;
-    return b.modifiedTime.localeCompare(a.modifiedTime);
-  });
+    return String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || ""));
+  };
+}
+
+export function keepKind(file: ListedFile, fileKind: string) {
+  if (!fileKind || fileKind === "all" || file.kind === "drive#folder") return true;
+  return fileKind === "video" ? isVideo(file as never) : isImage(file as never);
+}
+
+function decorate<T extends ListedFile>(file: T, book: TagBook) {
+  return { ...file, tagLabel: labelFor(book, file), tagNames: namesFor(book, file) };
+}
+
+function matches(file: ListedFile & { tagNames?: string }, book: TagBook, view: string, wanted: string[], needle: string) {
+  if (view === "tags") {
+    const ids = file.tagIds || [];
+    if (wanted.length && !wanted.every((id) => ids.includes(id))) return false;
+  }
+  if (!needle) return true;
+  if (file.name.toLowerCase().includes(needle)) return true;
+  const names = (file.tagNames || namesFor(book, file)).toLowerCase();
+  return names.includes(needle);
+}
+
+/** 只要前 k 筆的順序，不必把整包排完。 */
+function topK<T>(items: T[], compare: (a: T, b: T) => number, k: number) {
+  if (items.length <= k) return items.slice().sort(compare);
+  const heap: T[] = [];
+  for (const item of items) {
+    if (heap.length < k) {
+      heap.push(item);
+      if (heap.length === k) heap.sort(compare);
+      continue;
+    }
+    if (compare(item, heap[k - 1]) >= 0) continue;
+    let lo = 0;
+    let hi = k - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compare(heap[mid], item) <= 0) lo = mid + 1;
+      else hi = mid;
+    }
+    heap.splice(lo, 0, item);
+    heap.pop();
+  }
+  if (heap.length < k) heap.sort(compare);
+  return heap;
+}
+
+export function arrange<T extends ListedFile>(list: T[], needle: string, sort: string): T[] {
+  const filtered = needle
+    ? list.filter((file) => file.name.toLowerCase().includes(needle) || String(file.tagNames || "").toLowerCase().includes(needle))
+    : list.slice();
+  return filtered.sort(compareListed(sort));
 }
 
 export function applyHand<T extends { id: string }>(list: T[], order: string[] | undefined): T[] {
@@ -132,6 +177,62 @@ export function presentFiles<T extends ListedFile>(
     return !wanted.length || wanted.every((id) => ids.includes(id));
   });
   return arrange(matched, "", sort);
+}
+
+export function reusePrefix<T extends { id: string }>(head: T[], full: T[]) {
+  let same = 0;
+  const limit = Math.min(head.length, full.length);
+  while (same < limit && head[same].id === full[same].id) same += 1;
+  if (!same) return full;
+  const next = full.slice();
+  for (let index = 0; index < same; index += 1) next[index] = head[index];
+  return next;
+}
+
+/** 開頁只整理第一屏。partial 為真時，其餘稍後再補。 */
+export function presentScreen<T extends ListedFile>(
+  list: T[],
+  book: TagBook,
+  view: string,
+  pickedTags: string[] | null | undefined,
+  query: string,
+  sort: string,
+  hand: string[] | undefined,
+  fileKind: string,
+  limit: number,
+) {
+  const needle = query.trim().toLowerCase();
+  const wanted = view === "tags" ? (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id)) : [];
+  const filtered: T[] = [];
+  for (const file of list) {
+    if (!keepKind(file, fileKind)) continue;
+    if (!matches(file, book, view, wanted, needle)) continue;
+    filtered.push(file);
+  }
+  const compare = compareListed(sort);
+  if (filtered.length <= limit) {
+    const ordered = hand?.length ? applyHand(filtered.slice().sort(compare), hand) : filtered.slice().sort(compare);
+    return { files: ordered.map((file) => decorate(file, book)), partial: false };
+  }
+  const head: T[] = [];
+  if (hand?.length) {
+    const byId = new Map(filtered.map((file) => [file.id, file]));
+    const used = new Set<string>();
+    for (const id of hand) {
+      const file = byId.get(id);
+      if (!file || used.has(id)) continue;
+      used.add(id);
+      head.push(file);
+      if (head.length >= limit) break;
+    }
+    if (head.length < limit) {
+      const rest = filtered.filter((file) => !used.has(file.id));
+      head.push(...topK(rest, compare, limit - head.length));
+    }
+  } else {
+    head.push(...topK(filtered, compare, limit));
+  }
+  return { files: head.map((file) => decorate(file, book)), partial: true };
 }
 
 export function isStarredFile(
