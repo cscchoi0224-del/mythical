@@ -88,10 +88,21 @@ export function applyHand<T extends { id: string }>(list: T[], order: string[] |
   return next;
 }
 
-export function mergeFiles<T extends { id: string }>(current: T[], incoming: T[]): T[] {
+export function mergeFiles<T extends { id: string; name?: string; thumbnailLink?: string; thumbAlt?: string }>(current: T[], incoming: T[]): T[] {
   if (!current.length) return incoming;
-  const seen = new Set(current.map((file) => file.id));
-  const next = current.slice();
+  const byId = new Map(incoming.map((file) => [file.id, file]));
+  const seen = new Set<string>();
+  const next = current.map((file) => {
+    seen.add(file.id);
+    const fresh = byId.get(file.id);
+    if (!fresh) return file;
+    return {
+      ...file,
+      ...fresh,
+      thumbnailLink: fresh.thumbnailLink || file.thumbnailLink,
+      thumbAlt: fresh.thumbAlt || file.thumbAlt,
+    };
+  });
   for (const file of incoming) {
     if (seen.has(file.id)) continue;
     seen.add(file.id);
@@ -180,10 +191,10 @@ export function presentFiles<T extends ListedFile>(
   return arrange(matched, "", sort);
 }
 
-export function reusePrefix<T extends { id: string }>(head: T[], full: T[]) {
+export function reusePrefix<T extends { id: string; name?: string }>(head: T[], full: T[]) {
   let same = 0;
   const limit = Math.min(head.length, full.length);
-  while (same < limit && head[same].id === full[same].id) same += 1;
+  while (same < limit && head[same].id === full[same].id && head[same].name === full[same].name) same += 1;
   if (!same) return full;
   const next = full.slice();
   for (let index = 0; index < same; index += 1) next[index] = head[index];

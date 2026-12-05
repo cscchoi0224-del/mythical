@@ -197,3 +197,29 @@ export function readCachedListAhead(
     workerJobs.delete(id);
   };
 }
+
+/** 重新命名後，已寫進磁碟的雲端清單也改成新檔名。 */
+export async function patchCachedName(id: string, name: string): Promise<void> {
+  if (!id || !name) return;
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const request = tx.objectStore(STORE).openCursor();
+    request.onerror = () => resolve();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const value = cursor.value as CachedList | undefined;
+      if (value?.files?.some((file) => file.id === id && file.name !== name)) {
+        cursor.update({
+          ...value,
+          files: value.files.map((file) => (file.id === id ? { ...file, name } : file)),
+        });
+      }
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}

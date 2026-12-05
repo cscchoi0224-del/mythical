@@ -12,7 +12,7 @@ import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
-import { readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -219,6 +219,32 @@ export function Library() {
 	const localPage = useRef(null);
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
+	const renamedRef = useRef(new Map());
+	function paintNames(list) {
+		const map = renamedRef.current;
+		if (!map.size || !list?.length) return list;
+		let changed = false;
+		const next = list.map((file) => {
+			const name = map.get(file.id);
+			if (!name || file.name === name) return file;
+			changed = true;
+			return { ...file, name };
+		});
+		return changed ? next : list;
+	}
+	function rememberName(id, name) {
+		if (!id || !name) return;
+		renamedRef.current.set(id, name);
+		const patchEntry = (entry) => {
+			if (!entry?.files?.length) return;
+			const files = paintNames(entry.files);
+			if (files !== entry.files) entry.files = files;
+		};
+		for (const entry of listCache.current.values()) patchEntry(entry);
+		for (const entry of prefetched.current.values()) patchEntry(entry);
+		setFiles((current) => paintNames(current));
+		void patchCachedName(id, name);
+	}
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
@@ -319,7 +345,7 @@ export function Library() {
 			page.token = result.nextPageToken || "";
 			page.done = !page.token;
 			setFiles((current) => {
-				const next = mergeFiles(current, result.files ?? []);
+				const next = paintNames(mergeFiles(current, result.files ?? []));
 				publishList(listCache.current, page.navKey, next, page.done);
 				if (desktopBridge()) {
 					const shown = listCache.current.get(page.navKey);
@@ -503,6 +529,8 @@ export function Library() {
 		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (cached && !listCache.current.has(navKey)) listCache.current.set(navKey, cached);
 		if (cached) {
+			const painted = paintNames(cached.files);
+			if (painted !== cached.files) cached.files = painted;
 			const rows = cached.files;
 			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
 			setSettled(true);
@@ -524,11 +552,13 @@ export function Library() {
 		if (bulk && !cached && !replace) {
 			readCachedListAhead(navKey, (head) => {
 				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
-				setFiles(head);
+				setFiles(paintNames(head));
 				setSettled(true);
 				setReadyKey(navKey);
 			}, (disk) => {
 				if (id !== requestId.current || !disk?.files.length || listCache.current.has(navKey)) return;
+				const painted = paintNames(disk.files);
+				if (painted !== disk.files) disk.files = painted;
 				listCache.current.set(navKey, disk);
 				const apply = () => {
 					if (id !== requestId.current) return;
@@ -590,7 +620,7 @@ export function Library() {
 					return;
 				}
 				if (result.creds) current = result.creds;
-				all = mergeFiles(all, result.files ?? []);
+				all = paintNames(mergeFiles(all, result.files ?? []));
 				token = result.nextPageToken ?? "";
 				const shown = publishList(listCache.current, navKey, all, !token);
 				if (id !== requestId.current) return;
@@ -902,7 +932,7 @@ export function Library() {
 				}
 			}
 			prefetched.current.set(key, {
-				files: result.files ?? [],
+				files: paintNames(result.files ?? []),
 				done: !result.nextPageToken
 			});
 		}).catch(() => {
@@ -1684,7 +1714,10 @@ export function Library() {
 				fileId: file.id,
 				name
 			} });
-			if (result.ok) useShelf.getState().renamePin(file.id, name);
+			if (result.ok) {
+				useShelf.getState().renamePin(file.id, name);
+				rememberName(file.id, name);
+			}
 			return result;
 		}, "已重新命名。");
 	}

@@ -1,7 +1,7 @@
 {
   "name": "mythical",
   "productName": "Mythical",
-  "version": "4.8.0",
+  "version": "4.9.0",
   "private": true,
   "main": "main.cjs",
   "description": "Mythical Windows 版。片庫與奇美拉，MPV 用 D3D11 硬體解碼。"
