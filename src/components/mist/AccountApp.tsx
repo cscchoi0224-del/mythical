@@ -1359,6 +1359,7 @@ function Conversation({
   const [file, setFile] = useState<File | null>(null);
   const [reply, setReply] = useState<LiveMsg | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [selectOne, setSelectOne] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [forwardId, setForwardId] = useState<number | null>(null);
@@ -1410,6 +1411,7 @@ function Conversation({
   useEffect(() => {
     stick.current = true;
     setSelected(null);
+    setMenuAt(null);
     setSelectOne(false);
     setReply(null);
     setConfirmDelete(false);
@@ -1537,16 +1539,31 @@ function Conversation({
     const index = entries.findIndex((entry) => entry.msg.id === focusId || entry.album.some((item) => item.id === focusId));
     if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
   }, [focusId, row.key, messages]);
-  const pick = (id: number, one = false) => {
+  const placeMenu = (point: { x: number; y: number }) => {
+    const width = 220;
+    const height = 292;
+    setMenuAt({
+      x: Math.max(8, Math.min(point.x, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(point.y, window.innerHeight - height - 8)),
+    });
+  };
+  const openMenu = (id: number, one: boolean, point: { x: number; y: number }) => {
     setSelectOne(one);
-    setSelected((current) => (current === id ? null : id));
+    setConfirmDelete(false);
+    setSelected(id);
+    placeMenu(point);
+  };
+  const closeMenu = () => {
+    setSelected(null);
+    setMenuAt(null);
+    setSelectOne(false);
     setConfirmDelete(false);
   };
 
   const findTag = (name: string) => {
     setTagQuery(name);
     setTagBusy(true);
-    setSelected(null);
+    closeMenu();
     void searchMessages(row.key, `#${name}`)
       .then((list) => setTagHits(list))
       .catch((err) => {
@@ -1563,11 +1580,29 @@ function Conversation({
       return;
     }
     const back = forward.chatKey === row.key ? undefined : { key: row.key, title: row.title, messageId: msg.id };
-    setSelected(null);
+    closeMenu();
     void openForwardTarget(forward)
       .then((found) => onOpenChat(found.row, found.messageId, back))
       .catch((err) => onToast(humanize(err)));
   };
+
+  useEffect(() => {
+    if (selected == null) return;
+    const down = (event: PointerEvent) => {
+      const node = event.target as HTMLElement | null;
+      if (node?.closest("[data-msg-menu], [data-mid]")) return;
+      closeMenu();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key);
+    };
+  }, [selected]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1606,6 +1641,7 @@ function Conversation({
         className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
         style={{ overflowAnchor: "none" }}
         onScroll={(event) => {
+          if (menuAt) closeMenu();
           if (anchoring.current) return;
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1649,17 +1685,26 @@ function Conversation({
                   role="button"
                   tabIndex={0}
                   data-mid={msg.id}
-                  onClick={() => pick(msg.id)}
+                  onClick={(event) => {
+                    const target = event.target as HTMLElement;
+                    if (target.closest("button, a, video, input, textarea")) return;
+                    openMenu(msg.id, false, { x: event.clientX, y: event.clientY });
+                  }}
+                  onContextMenu={(event) => {
+                    const target = event.target as HTMLElement;
+                    if (target.closest("[data-media]")) return;
+                    event.preventDefault();
+                    openMenu(msg.id, false, { x: event.clientX, y: event.clientY });
+                  }}
                   onKeyDown={(event) => {
                     if (event.target !== event.currentTarget) return;
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
-                    setSelected((current) => (current === msg.id ? null : msg.id));
-                    setSelectOne(false);
-                    setConfirmDelete(false);
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    openMenu(msg.id, false, { x: rect.left, y: rect.bottom });
                   }}
                   className={cn(
-                    "min-w-0 max-w-full rounded-3xl text-left break-words",
+                    "msg-bubble min-w-0 max-w-full rounded-3xl text-left break-words outline-none",
                     album.length > 1 || msg.visual ? "w-full p-1" : "w-fit px-3.5 py-2",
                     msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them text-ivory",
                     picked && !selectOne && "ring-2 ring-mint",
@@ -1694,11 +1739,11 @@ function Conversation({
                   {album.length > 1 ? (
                     <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
                       {album.map((item) => (
-                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={selectOne && item.id === selected} onOpen={() => setPictureId(item.id)} onSelect={() => pick(item.id, true)} />
+                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={selectOne && item.id === selected} onOpen={() => setPictureId(item.id)} onSelect={(point) => openMenu(item.id, true, point)} />
                       ))}
                     </div>
                   ) : msg.visual ? (
-                    <MediaFrame chatKey={row.key} msg={msg} picked={selectOne && msg.id === selected} onOpen={() => setPictureId(msg.id)} onSelect={() => pick(msg.id, true)} />
+                    <MediaFrame chatKey={row.key} msg={msg} picked={selectOne && msg.id === selected} onOpen={() => setPictureId(msg.id)} onSelect={(point) => openMenu(msg.id, true, point)} />
                   ) : null}
                   {caption ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
@@ -1824,14 +1869,18 @@ function Conversation({
         })}
         </div>
       </div>
-      {chosen ? (
-        <div className="flex items-center gap-1 overflow-x-auto border-t border-line bg-panel px-2 py-1">
+      {chosen && menuAt ? (
+        <div
+          data-msg-menu=""
+          className="fixed z-[70] w-52 overflow-hidden rounded-xl border border-line bg-panel py-1 shadow-lg"
+          style={{ left: menuAt.x, top: menuAt.y }}
+        >
           <Tiny
             icon={<Reply className="size-4" />}
             label="回覆"
             onClick={() => {
               setReply(chosen);
-              setSelected(null);
+              closeMenu();
               inputRef.current?.focus();
             }}
           />
@@ -1845,7 +1894,7 @@ function Conversation({
                 () => onToast("已複製"),
                 () => onToast("複製失敗"),
               );
-              setSelected(null);
+              closeMenu();
             }}
           />
           <Tiny
@@ -1853,7 +1902,7 @@ function Conversation({
             label="轉發"
             onClick={() => {
               setForwardId(chosen.id);
-              setSelected(null);
+              closeMenu();
             }}
           />
           {chosen.forward?.chatKey ? (
@@ -1870,7 +1919,7 @@ function Conversation({
               void deliverToPikPak(row.key, id, text)
                 .then((note) => {
                   onToast(note);
-                  setSelected(null);
+                  closeMenu();
                 })
                 .catch((err) => onToast(humanize(err)))
                 .finally(() => setSavingPik(false));
@@ -1879,11 +1928,10 @@ function Conversation({
           {confirmDelete ? (
             <button
               type="button"
-              className="h-10 shrink-0 rounded-full bg-ink px-3 text-xs font-medium text-panel"
+              className="flex h-10 w-full items-center px-3 text-left text-sm font-medium text-danger"
               onClick={() => {
                 const ids = chosen.group && !selectOne ? shown.filter((item) => item.group === chosen.group).map((item) => item.id) : [chosen.id];
-                setSelected(null);
-                setConfirmDelete(false);
+                closeMenu();
                 void removeMessage(row.key, ids)
                   .then(() => {
                     for (const item of ids) onDeleted(item);
@@ -1891,14 +1939,11 @@ function Conversation({
                   .catch((err) => onToast(humanize(err)));
               }}
             >
-              刪除
+              確認刪除
             </button>
           ) : (
             <Tiny icon={<Trash2 className="size-4" />} label="刪除" onClick={() => setConfirmDelete(true)} />
           )}
-          <button type="button" className="ml-auto grid size-10 shrink-0 place-items-center rounded-full" aria-label="取消選取" onClick={() => setSelected(null)}>
-            <X className="size-4" />
-          </button>
         </div>
       ) : null}
       {returnTo ? (
@@ -2005,8 +2050,8 @@ function Conversation({
 
 function Tiny({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex h-10 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted">
-      {icon}
+    <button type="button" onClick={onClick} className="flex h-10 w-full items-center gap-2 px-3 text-left text-sm text-ivory">
+      <span className="text-mint">{icon}</span>
       {label}
     </button>
   );
@@ -2042,7 +2087,7 @@ function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; 
   );
 }
 
-function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: () => void }) {
+function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: (point: { x: number; y: number }) => void }) {
   const [visible, setVisible] = useState(false);
   const [image, setImage] = useState("");
   const [clip, setClip] = useState("");
@@ -2160,14 +2205,15 @@ function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSel
   return (
     <div
       ref={box}
+      data-media=""
+      data-mid={msg.id}
       className={cn("relative", picked && "z-[1]")}
-      onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
         if (!onSelect) return;
         event.preventDefault();
         event.stopPropagation();
-        onSelect();
+        onSelect({ x: event.clientX, y: event.clientY });
       }}
     >
       {image ? (
@@ -2225,17 +2271,24 @@ function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSel
         <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>載入相片…</span>
       ) : null}
       {!clip && msg.visual !== "photo" && !failed ? (
-        <button type="button" className="relative block w-full" aria-label={busy ? "取消下載" : "播放影片"} onClick={play}>
-          {poster ? <img src={poster} alt="" className={album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain"} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
-          <span className="absolute inset-0 grid place-items-center">
-            <span className="grid size-12 place-items-center rounded-full bg-brass text-on-mint">
-              {busy ? <X className="size-5" /> : <Play className="size-5 fill-current" />}
-            </span>
-          </span>
-          <span className="absolute bottom-2 left-2 rounded-full bg-ink px-2 py-0.5 text-[11px] text-panel">
+        <div className="relative block w-full">
+          {poster ? <img src={poster} alt="" className={cn("pointer-events-none", album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain")} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
+          <button
+            type="button"
+            className="absolute top-1/2 left-1/2 grid size-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-brass text-on-mint"
+            aria-label={busy ? "取消下載" : "播放影片"}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              play();
+            }}
+          >
+            {busy ? <X className="size-5" /> : <Play className="size-5 fill-current" />}
+          </button>
+          <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-ink px-2 py-0.5 text-[11px] text-panel">
             {playerNote || (busy ? (ratio > 0 ? `${Math.round(ratio * 100)}%` : "下載中") : msg.seconds ? formatDuration(msg.seconds) : "播放")}
           </span>
-        </button>
+        </div>
       ) : null}
       {failed ? (
         <button type="button" className={cn("grid w-full place-items-center bg-mist px-3 text-xs text-muted", album ? "aspect-square" : "h-24 rounded-2xl")} onClick={() => (msg.visual === "video" ? play() : setAttempt((n) => n + 1))}>

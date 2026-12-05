@@ -74,8 +74,8 @@ html[data-theme="light"] {
   .file-hit {
     transition: filter 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
   }
-  button:hover:not(:disabled),
-  [role="button"]:hover:not(:disabled),
+  button:hover:not(:disabled):not(.msg-bubble),
+  [role="button"]:hover:not(:disabled):not(.msg-bubble),
   select:hover,
   .file-hit:hover {
     filter: brightness(1.06);
@@ -83,8 +83,8 @@ html[data-theme="light"] {
       0 0 0 1px color-mix(in srgb, var(--color-brass) 62%, transparent),
       0 0 8px color-mix(in srgb, var(--color-brass) 28%, transparent);
   }
-  button:not([class*="border"]):hover:not(:disabled),
-  [role="button"]:not([class*="border"]):hover:not(:disabled) {
+  button:not([class*="border"]):hover:not(:disabled):not(.msg-bubble),
+  [role="button"]:not([class*="border"]):hover:not(:disabled):not(.msg-bubble) {
     filter: brightness(1.12) drop-shadow(0 0 6px color-mix(in srgb, var(--color-brass) 78%, transparent));
     box-shadow: none;
   }
@@ -93,7 +93,7 @@ html[data-theme="light"] {
     filter: none;
     box-shadow: none;
   }
-  :focus-visible {
+  :focus-visible:not(.msg-bubble) {
     outline: 2px solid var(--color-brass);
     outline-offset: 2px;
   }
