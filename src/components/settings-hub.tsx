@@ -6,7 +6,7 @@ import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.0-beta/Mythical-Windows-3.0-Beta.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v3.8/Mythical-Windows-3.8.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -21,12 +21,15 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
   const [open, setOpen] = useState(shell);
   const [on, setOn] = useState(shell);
   const [tab, setTab] = useState<Tab>(initial === "app" ? "app" : "browser");
-  const [ready, setReady] = useState(() => useShelf.persist.hasHydrated() && useMist.persist.hasHydrated());
+  const [ready, setReady] = useState(() => Boolean(useShelf.persist?.hasHydrated() && useMist.persist?.hasHydrated()));
 
   useEffect(() => {
     if (ready) return;
     let dead = false;
-    void Promise.all([useShelf.persist.rehydrate(), useMist.persist.rehydrate()]).finally(() => {
+    void Promise.all([
+      useShelf.persist?.rehydrate() ?? Promise.resolve(),
+      useMist.persist?.rehydrate() ?? Promise.resolve(),
+    ]).finally(() => {
       if (!dead) setReady(true);
     });
     return () => {

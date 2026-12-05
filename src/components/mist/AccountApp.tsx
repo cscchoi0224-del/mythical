@@ -50,6 +50,7 @@ import {
   logout,
   markRead,
   mediaObjectUrl,
+  openForwardTarget,
   originalFile,
   pressButton,
   beginVideoDownload,
@@ -138,6 +139,7 @@ export function AccountApp() {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<number | null>(null);
+  const [trail, setTrail] = useState<{ key: string; title: string; messageId: number } | null>(null);
   const [cache, setCache] = useState<Record<string, LiveMsg[]>>({});
   const [olderDone, setOlderDone] = useState<Record<string, boolean>>({});
   const [threadError, setThreadError] = useState("");
@@ -501,9 +503,10 @@ export function AccountApp() {
     return () => setChimeraSides(null);
   }, []);
 
-  const openInside = (row: LiveRow, messageId?: number) => {
+  const openInside = (row: LiveRow, messageId?: number, back?: { key: string; title: string; messageId: number }) => {
     setMode("inbox");
     setRows((list) => (list.some((item) => item.key === row.key) ? list : sortRows([row, ...list])));
+    setTrail(back && back.key !== row.key ? back : null);
     setFocusId(messageId ?? null);
     openRow(row.key);
     if (!messageId) return;
@@ -683,7 +686,11 @@ export function AccountApp() {
               onQuery={setQuery}
               onFolder={setFolder}
               onMode={setMode}
-              onOpen={openRow}
+              onOpen={(key) => {
+                setTrail(null);
+                setFocusId(null);
+                openRow(key);
+              }}
               onMenu={setMenuKey}
               onRetry={() => {
                 setListError("");
@@ -775,6 +782,18 @@ export function AccountApp() {
                 onToast={setToast}
                 onOpenChat={openInside}
                 focusId={focusId}
+                returnTo={trail && trail.key !== active ? trail : null}
+                onReturn={() => {
+                  if (!trail) return;
+                  const target = rows.find((item) => item.key === trail.key) ?? archived.find((item) => item.key === trail.key);
+                  const back = trail;
+                  if (!target) {
+                    setTrail(null);
+                    setToast("原來的對話不在列表裡。");
+                    return;
+                  }
+                  openInside(target, back.messageId);
+                }}
                 targets={rows}
               />
             ) : (
@@ -1308,6 +1327,8 @@ function Conversation({
   onToast,
   onOpenChat,
   focusId,
+  returnTo,
+  onReturn,
   targets,
 }: {
   row: LiveRow;
@@ -1321,8 +1342,10 @@ function Conversation({
   onSent: (msg: LiveMsg) => void;
   onDeleted: (id: number) => void;
   onToast: (text: string) => void;
-  onOpenChat: (row: LiveRow, messageId?: number) => void;
+  onOpenChat: (row: LiveRow, messageId?: number, back?: { key: string; title: string; messageId: number }) => void;
   focusId: number | null;
+  returnTo?: { key: string; title: string; messageId: number } | null;
+  onReturn?: () => void;
   targets: LiveRow[];
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -1533,6 +1556,19 @@ function Conversation({
       .finally(() => setTagBusy(false));
   };
 
+  const jumpForward = (msg: LiveMsg) => {
+    const forward = msg.forward;
+    if (!forward?.chatKey) {
+      onToast(forward ? "這則轉發隱藏了來源。" : "這則轉發沒有原來的位置。");
+      return;
+    }
+    const back = forward.chatKey === row.key ? undefined : { key: row.key, title: row.title, messageId: msg.id };
+    setSelected(null);
+    void openForwardTarget(forward)
+      .then((found) => onOpenChat(found.row, found.messageId, back))
+      .catch((err) => onToast(humanize(err)));
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b border-line bg-panel pt-safe md:pt-0">
@@ -1597,6 +1633,7 @@ function Conversation({
             const caption = album.map((item) => item.text).filter(Boolean).join("\n");
             const stamp = album[album.length - 1] ?? msg;
             const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
+            const forwarded = msg.forward ?? album.find((item) => item.forward)?.forward;
             const picked = album.some((item) => item.id === selected);
             return (
               <div
@@ -1631,6 +1668,23 @@ function Conversation({
                 >
                   {!msg.out && row.kind === "group" && msg.from ? (
                     <span className={cn("mb-0.5 block text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>{msg.from}</span>
+                  ) : null}
+                  {forwarded ? (
+                    forwarded.chatKey ? (
+                      <button
+                        type="button"
+                        className={cn("mb-1 block max-w-full truncate text-left text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          jumpForward({ ...msg, forward: forwarded });
+                        }}
+                      >
+                        轉發自 {forwarded.name}
+                      </button>
+                    ) : (
+                      <span className={cn("mb-1 block max-w-full truncate text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>轉發自 {forwarded.name}</span>
+                    )
                   ) : null}
                   {replyMsg ? (
                     <span className={cn("mb-1 block truncate rounded-xl bg-soft px-2 py-1 text-xs text-muted", msg.visual && "mx-1.5")}>
@@ -1802,6 +1856,9 @@ function Conversation({
               setSelected(null);
             }}
           />
+          {chosen.forward?.chatKey ? (
+            <Tiny icon={<ArrowLeft className="size-4" />} label="原處" onClick={() => jumpForward(chosen)} />
+          ) : null}
           <Tiny
             icon={<CloudUpload className="size-4" />}
             label={savingPik ? "正在發送" : "發送到PikPak"}
@@ -1843,6 +1900,12 @@ function Conversation({
             <X className="size-4" />
           </button>
         </div>
+      ) : null}
+      {returnTo ? (
+        <button type="button" className="flex h-11 w-full items-center gap-2 border-t border-line bg-panel px-4 text-left text-sm text-mint" onClick={onReturn}>
+          <ChevronLeft className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">返回 {returnTo.title}</span>
+        </button>
       ) : null}
       <footer className="pb-safe border-t border-line bg-panel px-3 pt-2">
         {reply ? (

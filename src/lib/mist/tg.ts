@@ -37,6 +37,13 @@ export type LiveMsg = {
   buttons: { text: string; url: string; data: string }[];
   comments: number;
   page?: { url: string; title: string; description: string; site: string };
+  forward?: LiveForward;
+};
+
+export type LiveForward = {
+  name: string;
+  chatKey: string;
+  messageId?: number;
 };
 
 type Ask = {
@@ -111,6 +118,23 @@ type AnyMsg = {
 };
 
 type Peer = { userId?: { toString(): string }; chatId?: { toString(): string }; channelId?: { toString(): string } };
+
+type FwdHeader = {
+  fromId?: Peer;
+  fromName?: string;
+  channelPost?: number;
+  postAuthor?: string;
+  savedFromPeer?: Peer;
+  savedFromMsgId?: number;
+  savedFromName?: string;
+};
+
+type NamedEntity = { title?: string; firstName?: string; lastName?: string; username?: string };
+
+type MsgWithForward = AnyMsg & {
+  fwdFrom?: FwdHeader;
+  forward?: { chat?: NamedEntity; sender?: NamedEntity };
+};
 
 export function loadCreds(): Creds | null {
   try {
@@ -209,6 +233,38 @@ function senderName(m: AnyMsg) {
   return "";
 }
 
+function personName(entity?: NamedEntity) {
+  if (!entity) return "";
+  const full = entity.title || [entity.firstName, entity.lastName].filter(Boolean).join(" ");
+  if (full) return full;
+  return entity.username ? `@${entity.username}` : "";
+}
+
+function positiveId(value: unknown) {
+  const id = Number(value);
+  return Number.isFinite(id) && id > 0 ? id : undefined;
+}
+
+function forwardOf(m: AnyMsg): LiveForward | undefined {
+  const raw = m as MsgWithForward;
+  const fwd = raw.fwdFrom;
+  if (!fwd && !raw.forward) return undefined;
+  const fromName = fwd?.fromName || personName(raw.forward?.chat) || personName(raw.forward?.sender) || "";
+  const savedName = fwd?.savedFromName || "";
+  const savedPeer = fwd?.savedFromPeer;
+  const fromPeer = fwd?.fromId;
+  const target = savedPeer || fromPeer;
+  const messageId = savedPeer ? positiveId(fwd?.savedFromMsgId) : positiveId(fwd?.channelPost);
+  const author = fwd?.postAuthor && fwd.postAuthor !== fromName ? fwd.postAuthor : "";
+  const name = [savedPeer ? savedName || fromName : fromName, author].filter(Boolean).join(" · ");
+  if (!name && !target) return undefined;
+  return {
+    name: name || "原訊息",
+    chatKey: target ? peerKey(target) : "",
+    messageId,
+  };
+}
+
 export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
   const rawText = m.message || "";
   const lead = rawText.length - rawText.trimStart().length;
@@ -236,6 +292,7 @@ export function mapMessage(m: AnyMsg, fallback = ""): LiveMsg {
     buttons: buttonsOf(m),
     comments: commentCount(m),
     page: pageOf(m),
+    forward: forwardOf(m),
   };
 }
 
@@ -760,6 +817,23 @@ export async function openTelegramLink(raw: string): Promise<{ row: LiveRow; mes
     return { row: await rememberEntity(entity), messageId: target.messageId };
   }
   throw new Error("這個 Telegram 連結打不開。");
+}
+
+export async function openForwardTarget(forward: LiveForward): Promise<{ row: LiveRow; messageId?: number }> {
+  if (!forward.chatKey) throw new Error("這則轉發沒有原來的位置。");
+  const known = dialogs.get(forward.chatKey);
+  if (known) return { row: mapDialog(known), messageId: forward.messageId };
+  if (!client) throw new Error("還沒連上 Telegram");
+  try {
+    const entity = (await client.getEntity(forward.chatKey as never)) as BareEntity;
+    return { row: await rememberEntity(entity), messageId: forward.messageId };
+  } catch (err) {
+    const text = humanize(err);
+    if (/CHANNEL_PRIVATE|PEER_ID_INVALID|USER_ID_INVALID|Could not find|input entity/i.test(text)) {
+      throw new Error("找不到原來的對話，可能已退出或沒有權限。");
+    }
+    throw err;
+  }
 }
 
 export async function sendText(key: string, text: string, replyId?: number) {
