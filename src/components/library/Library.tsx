@@ -218,6 +218,7 @@ export function Library() {
 	const scrollerRef = useRef(null);
 	const localPage = useRef(null);
 	const cloudPage = useRef(null);
+	const replaceList = useRef(false);
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
@@ -333,6 +334,8 @@ export function Library() {
 		}
 	}, [noteAuth]);
 	const load = useCallback(async () => {
+		const replace = replaceList.current;
+		replaceList.current = false;
 		if (view !== "local") localPage.current = null;
 		cloudPage.current = null;
 		if (view === "tags") {
@@ -497,7 +500,7 @@ export function Library() {
 		const id = ++requestId.current;
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
-		const cached = listCache.current.get(navKey) || prefetched.current.get(navKey);
+		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (cached && !listCache.current.has(navKey)) listCache.current.set(navKey, cached);
 		if (cached) {
 			const rows = cached.files;
@@ -518,7 +521,7 @@ export function Library() {
 			setSettled(false);
 		}
 		const bulk = Boolean(desktopBridge());
-		if (bulk && !cached) {
+		if (bulk && !cached && !replace) {
 			readCachedListAhead(navKey, (head) => {
 				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
 				setFiles(head);
@@ -1137,6 +1140,7 @@ export function Library() {
 					lastError = error instanceof Error ? error.message : "上傳沒有完成。";
 				}
 			}
+			forgetFolderCache();
 			await load();
 			if (!failed) setNote(total > 1 ? `已上傳 ${done} 個。` : "");
 			else setNote(`已上傳 ${done} 個，${failed} 個沒有完成。${lastError}`);
@@ -1519,6 +1523,11 @@ export function Library() {
 			if (!result.ok) {
 				undo();
 				setNote(result.message || "沒有完成。");
+				return;
+			}
+			if (view === "star") {
+				forgetFolderCache();
+				await load();
 			}
 		} catch {
 			undo();
@@ -1570,7 +1579,10 @@ export function Library() {
 				return;
 			}
 		}
-		if (view === "star") await load();
+		if (view === "star") {
+			forgetFolderCache();
+			await load();
+		}
 	}
 	function openItem(file) {
 		if (view === "trash" && file.kind === "drive#folder") {
@@ -1604,6 +1616,12 @@ export function Library() {
 		if (isImage(file)) setPhoto(file);
 		else setOpen(file);
 	}
+	function forgetFolderCache() {
+		listCache.current.delete(navKeyRef.current);
+		prefetched.current.delete(navKeyRef.current);
+		prefetching.current.delete(navKeyRef.current);
+		replaceList.current = true;
+	}
 	async function mutate(run, okNote) {
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
@@ -1618,6 +1636,7 @@ export function Library() {
 			}
 			setNote(okNote || "");
 			setPicked(/* @__PURE__ */ new Set());
+			forgetFolderCache();
 			await load();
 		} catch {
 			setNote("沒有完成。");

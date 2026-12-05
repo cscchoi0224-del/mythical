@@ -1265,13 +1265,16 @@ function DialogRow({
       }}
       onContextMenu={(event) => {
         event.preventDefault();
+        onOpen();
         onMenu();
       }}
-      onPointerDown={() => {
+      onPointerDown={(event) => {
+        if (event.pointerType === "mouse" || event.button !== 0) return;
         held.current = false;
         clear();
         timer.current = window.setTimeout(() => {
           held.current = true;
+          onOpen();
           onMenu();
         }, 460);
       }}
@@ -1588,12 +1591,13 @@ function Conversation({
       y: Math.max(8, Math.min(point.y, window.innerHeight - height - 8)),
     });
   };
-  const replacePick = (ids: number[], point: { x: number; y: number }) => {
+  const replacePick = (ids: number[], point: { x: number; y: number } | null, openMenu = false) => {
     setConfirmDelete(false);
     setPickedIds(ids);
-    placeMenu(point);
+    if (openMenu && point) placeMenu(point);
+    else setMenuAt(null);
   };
-  const togglePick = (ids: number[], point: { x: number; y: number }) => {
+  const togglePick = (ids: number[], point: { x: number; y: number } | null, openMenu = false) => {
     const set = new Set(pickedRef.current);
     const on = ids.length > 0 && ids.every((id) => set.has(id));
     if (on) for (const id of ids) set.delete(id);
@@ -1601,7 +1605,7 @@ function Conversation({
     const next = [...set];
     setConfirmDelete(false);
     setPickedIds(next);
-    if (!next.length) setMenuAt(null);
+    if (!next.length || !openMenu || !point) setMenuAt(null);
     else placeMenu(point);
   };
   const closeMenu = () => {
@@ -1659,8 +1663,7 @@ function Conversation({
       if (!ids.length) return;
       setConfirmDelete(false);
       setPickedIds(ids);
-      const box = scroller.current?.getBoundingClientRect();
-      placeMenu({ x: (box?.right ?? window.innerWidth) - 8, y: (box?.top ?? 80) + 8 });
+      setMenuAt(null);
     };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("keydown", key);
@@ -1764,18 +1767,18 @@ function Conversation({
                     const point = { x: event.clientX, y: event.clientY };
                     if (event.ctrlKey || event.metaKey) {
                       event.preventDefault();
-                      togglePick(albumIds, point);
+                      togglePick(albumIds, point, false);
                       return;
                     }
-                    replacePick(albumIds, point);
+                    replacePick(albumIds, point, false);
                   }}
                   onContextMenu={(event) => {
                     const target = event.target as HTMLElement;
                     if (target.closest("[data-media]")) return;
                     event.preventDefault();
                     const point = { x: event.clientX, y: event.clientY };
-                    if (event.ctrlKey || event.metaKey) togglePick(albumIds, point);
-                    else replacePick(albumIds, point);
+                    if (event.ctrlKey || event.metaKey) togglePick(albumIds, point, true);
+                    else replacePick(albumIds, point, true);
                   }}
                   onKeyDown={(event) => {
                     if (event.target !== event.currentTarget) return;
@@ -1820,11 +1823,11 @@ function Conversation({
                   {album.length > 1 ? (
                     <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
                       {album.map((item) => (
-                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={pickedSet.has(item.id) && !allOn} onOpen={() => setPictureId(item.id)} onSelect={(point, additive) => (additive ? togglePick([item.id], point) : replacePick([item.id], point))} />
+                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={pickedSet.has(item.id) && !allOn} onOpen={() => setPictureId(item.id)} onSelect={(point, additive) => (additive ? togglePick([item.id], point, true) : replacePick([item.id], point, true))} />
                       ))}
                     </div>
                   ) : msg.visual ? (
-                    <MediaFrame chatKey={row.key} msg={msg} picked={pickedSet.has(msg.id) && !allOn} onOpen={() => setPictureId(msg.id)} onSelect={(point, additive) => (additive ? togglePick([msg.id], point) : replacePick([msg.id], point))} />
+                    <MediaFrame chatKey={row.key} msg={msg} picked={pickedSet.has(msg.id) && !allOn} onOpen={() => setPictureId(msg.id)} onSelect={(point, additive) => (additive ? togglePick([msg.id], point, true) : replacePick([msg.id], point, true))} />
                   ) : null}
                   {caption ? (
                     <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>

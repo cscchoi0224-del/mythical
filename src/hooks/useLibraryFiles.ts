@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { onIdle } from "@/lib/library/idle";
-import { applyHand, decorateOne, inListedOrder, keepKind, presentFiles, presentScreen, reusePrefix } from "@/lib/library/present";
+import { applyHand, keepKind, presentFiles, presentScreen, reusePrefix } from "@/lib/library/present";
 import type { HandOrder, ListedFile } from "@/lib/library/types";
 import type { TagBook } from "@/lib/tags";
 
@@ -42,7 +42,6 @@ export function usePresentedFiles<T extends ListedFile>(
   useEffect(() => {
     if (!screen.partial) return;
     let cancel = false;
-    let stopTail = () => {};
     const stop = onIdle(() => {
       if (cancel) return;
       const publish = (list: typeof stableHead) => {
@@ -50,30 +49,6 @@ export function usePresentedFiles<T extends ListedFile>(
           if (!cancel) setFull({ screen, list: reusePrefix(headRef.current, list) });
         });
       };
-      if (inListedOrder(view, query, hand)) {
-        const next = !fileKind || fileKind === "all" ? files : files.filter((file) => keepKind(file, fileKind));
-        const out = next.slice() as typeof stableHead;
-        const head = headRef.current;
-        const count = Math.min(head.length, out.length);
-        for (let index = 0; index < count; index += 1) {
-          if (head[index].id === out[index].id) out[index] = head[index];
-        }
-        publish(out);
-        if (!tagBook.films.length || count >= out.length) return;
-        let index = count;
-        const step = () => {
-          if (cancel) return;
-          const end = Math.min(out.length, index + 400);
-          for (; index < end; index += 1) out[index] = decorateOne(out[index], tagBook);
-          if (index < out.length) {
-            stopTail = onIdle(step, 48);
-            return;
-          }
-          publish(out);
-        };
-        stopTail = onIdle(step, 48);
-        return;
-      }
       publish(
         applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort), hand).filter((file) => keepKind(file, fileKind)),
       );
@@ -81,7 +56,6 @@ export function usePresentedFiles<T extends ListedFile>(
     return () => {
       cancel = true;
       stop();
-      stopTail();
     };
   }, [fileKind, files, hand, pickedTags, query, screen, sort, tagBook, view]);
   if (!screen.partial) return stableHead;
