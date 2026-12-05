@@ -1,6 +1,6 @@
 import { memo, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { Check, Folder, Menu, Pencil, Star, X } from "lucide-react";
-import { FilmThumb, FolderCover } from "@/components/library/PhotoViewer";
+import { FilmThumb, FolderCover } from "@/components/library/thumbs";
 import { formatBytes, formatDuration } from "@/lib/files";
 import type { LibraryFile } from "@/lib/library/types";
 

@@ -95,16 +95,17 @@ export const FileGrid = memo(function FileGrid({
   if (!files.length && !paging) return null;
   const items = virtualizer.getVirtualItems();
   return (
-    <div
-      ref={setParent}
-      className="h-0 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain"
-      onScroll={(event) => {
-        const node = event.currentTarget;
-        if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
-        endRef.current?.();
-      }}
-    >
-      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+    <div className="relative h-0 min-h-0 w-full flex-1">
+      <div
+        ref={setParent}
+        className="absolute inset-0 overflow-y-auto overscroll-contain"
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
+          endRef.current?.();
+        }}
+      >
+        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {items.map((row) => (
           <div
             key={row.key}
@@ -147,8 +148,9 @@ export const FileGrid = memo(function FileGrid({
             })}
           </div>
         ))}
+        </div>
+        {paging ? <p className="py-3 text-center text-sm text-mist">載入更多…</p> : null}
       </div>
-      {paging ? <p className="py-3 text-center text-sm text-mist">載入更多…</p> : null}
     </div>
   );
 });

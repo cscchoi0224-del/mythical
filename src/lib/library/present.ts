@@ -29,6 +29,16 @@ function decorate<T extends ListedFile>(file: T, book: TagBook) {
   return { ...file, tagLabel: labelFor(book, file), tagNames: namesFor(book, file) };
 }
 
+export function decorateOne<T extends ListedFile>(file: T, book: TagBook) {
+  return decorate(file, book);
+}
+
+/** 雲端與快取已經按目前排序排好。搜尋、標籤、手動排序才要重排。 */
+export function inListedOrder(view: string, query: string, hand: string[] | undefined) {
+  return view !== "tags" && !query.trim() && !(hand && hand.length);
+}
+
+
 function matches(file: ListedFile & { tagNames?: string }, book: TagBook, view: string, wanted: string[], needle: string) {
   if (view === "tags") {
     const ids = file.tagIds || [];
@@ -202,6 +212,23 @@ export function presentScreen<T extends ListedFile>(
   limit: number,
 ) {
   const needle = query.trim().toLowerCase();
+  if (inListedOrder(view, query, hand)) {
+    if (!fileKind || fileKind === "all") {
+      if (list.length <= limit) return { files: list.map((file) => decorate(file, book)), partial: false };
+      return { files: list.slice(0, limit).map((file) => decorate(file, book)), partial: true };
+    }
+    const head: T[] = [];
+    let extra = false;
+    for (const file of list) {
+      if (!keepKind(file, fileKind)) continue;
+      if (head.length === limit) {
+        extra = true;
+        break;
+      }
+      head.push(file);
+    }
+    return { files: head.map((file) => decorate(file, book)), partial: extra };
+  }
   const wanted = view === "tags" ? (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id)) : [];
   const filtered: T[] = [];
   for (const file of list) {

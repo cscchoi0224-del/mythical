@@ -91,3 +91,109 @@ export async function writeLocalList(key: string, entry: LocalCachedList): Promi
     request.onerror = () => resolve();
   });
 }
+
+const HEAD_COUNT = 96;
+let workerSeq = 0;
+let listWorker: Worker | null | undefined;
+const workerJobs = new Map<number, { head: (files: CloudFile[]) => void; full: (entry: CachedList | null) => void }>();
+
+const WORKER_SOURCE = `
+self.onmessage = (event) => {
+  const data = event.data || {};
+  const id = data.id;
+  const key = data.key;
+  const open = indexedDB.open("phoenix-lists", 2);
+  open.onerror = () => self.postMessage({ id, phase: "full", files: null });
+  open.onsuccess = () => {
+    const db = open.result;
+    if (!db.objectStoreNames.contains("lists")) {
+      self.postMessage({ id, phase: "full", files: null });
+      return;
+    }
+    const request = db.transaction("lists").objectStore("lists").get(key);
+    request.onerror = () => self.postMessage({ id, phase: "full", files: null });
+    request.onsuccess = () => {
+      const value = request.result;
+      const files = value && value.files;
+      if (!files || !files.length) {
+        self.postMessage({ id, phase: "full", files: null });
+        return;
+      }
+      const done = !!value.done;
+      if (files.length <= ${HEAD_COUNT}) {
+        self.postMessage({ id, phase: "full", files, done });
+        return;
+      }
+      self.postMessage({ id, phase: "head", files: files.slice(0, ${HEAD_COUNT}), done });
+      setTimeout(() => self.postMessage({ id, phase: "full", files, done }), 64);
+    };
+  };
+};
+`;
+
+function cacheWorker(): Worker | null {
+  if (listWorker !== undefined) return listWorker;
+  if (typeof Worker === "undefined" || typeof indexedDB === "undefined") {
+    listWorker = null;
+    return null;
+  }
+  try {
+    const url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    worker.onmessage = (event) => {
+      const message = event.data as { id: number; phase: "head" | "full"; files: CloudFile[] | null; done?: boolean };
+      const job = workerJobs.get(message.id);
+      if (!job) return;
+      if (message.phase === "head" && message.files?.length) job.head(message.files);
+      if (message.phase === "full") {
+        workerJobs.delete(message.id);
+        job.full(message.files?.length ? { files: message.files, done: Boolean(message.done) } : null);
+      }
+    };
+    worker.onerror = () => {
+      listWorker = null;
+    };
+    listWorker = worker;
+    return worker;
+  } catch {
+    listWorker = null;
+    return null;
+  }
+}
+
+/** 先把第一屏交回主執行緒，整包稍後再來。大清單的解析留在 worker。 */
+export function readCachedListAhead(
+  key: string,
+  onHead: (files: CloudFile[]) => void,
+  onFull: (entry: CachedList | null) => void,
+): () => void {
+  let live = true;
+  const head = (files: CloudFile[]) => {
+    if (live && files.length) onHead(files);
+  };
+  const full = (entry: CachedList | null) => {
+    if (live) onFull(entry);
+  };
+  const host = cacheWorker();
+  if (!host) {
+    void readCachedList(key).then((entry) => {
+      if (!entry?.files.length) {
+        full(null);
+        return;
+      }
+      if (entry.files.length > HEAD_COUNT) head(entry.files.slice(0, HEAD_COUNT));
+      window.setTimeout(() => full(entry), entry.files.length > HEAD_COUNT ? 32 : 0);
+    });
+    return () => {
+      live = false;
+    };
+  }
+  const id = ++workerSeq;
+  workerJobs.set(id, { head, full });
+  host.postMessage({ id, key });
+  return () => {
+    live = false;
+    workerJobs.delete(id);
+  };
+}

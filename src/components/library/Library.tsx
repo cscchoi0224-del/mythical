@@ -1,21 +1,20 @@
 // @ts-nocheck
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
 const MagnetsPage = lazy(() => import("@/components/magnets").then((mod) => ({ default: mod.MagnetsPage })));
 const FilmSheet = lazy(() => import("@/components/film-sheet").then((mod) => ({ default: mod.FilmSheet })));
 const WebPlayer = lazy(() => import("@/components/library/VideoPlayer").then((mod) => ({ default: mod.WebPlayer })));
-import { enqueueDownloads, clearDownloadDir, clearDownloadPath, chooseDownloadPlace, grantDownloadDir, listLocalDirectory, readDownloadDir, readDownloadPath, resolveDownloadTarget, saveDownloadDir } from "@/lib/download-manager";
+const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.SlideShow })));
+const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
-import { readCachedList, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
-import { gcidOf } from "@/lib/gcid";
-import { putOss } from "@/lib/oss-upload";
 import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
@@ -24,7 +23,6 @@ import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
 import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
-import { PhotoFrame, SlideShow } from "@/components/library/PhotoViewer";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected } from "@/lib/library/dom";
@@ -33,6 +31,11 @@ import { arrange, isStarredFile, mergeFiles, orderOf, publishList, snapKey } fro
 import { onIdle } from "@/lib/library/idle";
 
 const LOCAL_PAGE = 250;
+const SCREEN_FILES = 96;
+
+function loadDownloads() {
+	return import("@/lib/download-manager");
+}
 
 function asLocalPage(listed) {
 	if (Array.isArray(listed)) return { items: listed, total: listed.length, done: true };
@@ -135,7 +138,6 @@ export function Library() {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [navOpen, setNavOpen] = useState(true);
 	const [desktop, setDesktop] = useState(false);
-	const [held, setHeld] = useState([]);
 	const [shownView, setShownView] = useState("folder");
 	const [shownPlace, setShownPlace] = useState("");
 	const [trailTick, setTrailTick] = useState(0);
@@ -222,7 +224,6 @@ export function Library() {
 	const [covers, setCovers] = useState({});
 	const [prefsReady, setPrefsReady] = useState(false);
 	const [coverTick, setCoverTick] = useState(0);
-	const [trackKey, setTrackKey] = useState("");
 	const parentId = crumbs[crumbs.length - 1]?.id ?? "";
 	const pinAt = pinCrumbs[pinCrumbs.length - 1]?.id ?? "";
 	const inPinsFolder = view === "pins" && pinAt !== "";
@@ -231,6 +232,7 @@ export function Library() {
 	const sort = sorts[sortKey] ?? defaultSort ?? "new";
 	const navKey = view === "local" ? `local:${localAt}:${sort}` : view === "tags" ? `tags:${sort}` : `${view}:${view === "folder" ? parentId : inPinsFolder ? pinAt : view}:${sort}`;
 	const placeKey = view === "local" ? `local:${localCrumbs.map((crumb) => crumb.id).join("/")}` : view === "pins" ? `pins:${pinCrumbs.map((crumb) => crumb.id).join("/")}` : view === "folder" ? `folder:${crumbs.map((crumb) => crumb.id).join("/")}` : view === "tags" ? `tags:${trailTick}` : view;
+	const [trackKey, setTrackKey] = useState(navKey);
 	filesRef.current = files;
 	viewRef.current = view;
 	navKeyRef.current = navKey;
@@ -344,7 +346,8 @@ export function Library() {
 		if (view === "local") {
 			const id = ++requestId.current;
 			setError("");
-			const saved = readDownloadPath();
+			const downloads = await loadDownloads();
+			const saved = downloads.readDownloadPath();
 			const listDir = desktopBridge()?.listDir;
 			if (saved && listDir) {
 				const relative = localAt === "local-root" ? "" : localAt.slice("local-root/".length);
@@ -428,7 +431,7 @@ export function Library() {
 				}
 				return;
 			}
-			const root = localRootRef.current ?? await readDownloadDir();
+			const root = localRootRef.current ?? await downloads.readDownloadDir();
 			const currentId = localAt;
 			const handle = currentId === "local-root" ? root : localDirRef.current.get(currentId);
 			if (!root || !handle) {
@@ -438,7 +441,7 @@ export function Library() {
 				setLocalNeedsGrant(true);
 				return;
 			}
-			const permitted = await grantDownloadDir(false);
+			const permitted = await downloads.grantDownloadDir(false);
 			if (!permitted) {
 				setFiles([]);
 				setSettled(true);
@@ -449,7 +452,7 @@ export function Library() {
 			localRootRef.current = permitted;
 			if (currentId === "local-root") localDirRef.current.set("local-root", permitted);
 			try {
-				const listed = await listLocalDirectory(currentId === "local-root" ? permitted : handle, currentId);
+				const listed = await downloads.listLocalDirectory(currentId === "local-root" ? permitted : handle, currentId);
 				if (id !== requestId.current) return;
 				for (const file of listed) {
 					if (file.handle) localDirRef.current.set(file.id, file.handle);
@@ -497,21 +500,41 @@ export function Library() {
 		const cached = listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (cached && !listCache.current.has(navKey)) listCache.current.set(navKey, cached);
 		if (cached) {
-			setFiles(cached.files);
+			const rows = cached.files;
+			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
 			setSettled(true);
 			setReadyKey(navKey);
+			if (rows.length > SCREEN_FILES) {
+				onIdle(() => {
+					if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
+					startTransition(() => {
+						if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
+						setFiles(rows);
+					});
+				}, 48);
+			}
 		} else {
 			setError("");
 			setSettled(false);
 		}
 		const bulk = Boolean(desktopBridge());
 		if (bulk && !cached) {
-			void readCachedList(navKey).then((disk) => {
-				if (id !== requestId.current || !disk?.files.length || listCache.current.has(navKey)) return;
-				listCache.current.set(navKey, disk);
-				setFiles(disk.files);
+			readCachedListAhead(navKey, (head) => {
+				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
+				setFiles(head);
 				setSettled(true);
 				setReadyKey(navKey);
+			}, (disk) => {
+				if (id !== requestId.current || !disk?.files.length || listCache.current.has(navKey)) return;
+				listCache.current.set(navKey, disk);
+				const apply = () => {
+					if (id !== requestId.current) return;
+					setFiles(disk.files);
+					setSettled(true);
+					setReadyKey(navKey);
+				};
+				if (disk.files.length > SCREEN_FILES) startTransition(apply);
+				else apply();
 			});
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
@@ -577,7 +600,9 @@ export function Library() {
 			if (cloudPage.current) cloudPage.current.busy = false;
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
-				if (shown) void writeCachedList(navKey, shown);
+				if (shown) onIdle(() => {
+					void writeCachedList(navKey, shown);
+				}, 600);
 			}
 			if (id !== requestId.current || quotaRef.current) return;
 			const about = await pikpakAbout({ data: current });
@@ -683,7 +708,6 @@ export function Library() {
 		let cancel = false;
 		const commit = () => {
 			if (cancel) return;
-			setHeld(filesRef.current);
 			setShownView(viewRef.current);
 			setShownPlace(placeKey);
 			scrollerRef.current?.scrollTo({ top: 0 });
@@ -712,9 +736,6 @@ export function Library() {
 			window.clearTimeout(timer);
 		};
 	}, [placeKey]);
-	useEffect(() => {
-		if (shownPlace === placeKey) setHeld(files);
-	}, [files, shownPlace, placeKey]);
 	useEffect(() => {
 		if (!picked.size) return;
 		function onDown(event) {
@@ -1039,7 +1060,8 @@ export function Library() {
 			setError("");
 		} else if (cached) {
 			if (!listCache.current.has(navKey)) listCache.current.set(navKey, cached);
-			setFiles(cached.files);
+			const rows = cached.files;
+			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
 			setSettled(true);
 			setReadyKey(navKey);
 			setError("");
@@ -1054,7 +1076,7 @@ export function Library() {
 			setError("");
 		}
 	}
-	const selected = gridFiles.filter((file) => picked.has(file.id));
+	const selected = picked.size ? gridFiles.filter((file) => picked.has(file.id)) : [];
 	const here = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 	useEffect(() => {
 		setMagnetFolder(here);
@@ -1069,6 +1091,8 @@ export function Library() {
 		}
 		uploadLock.current = true;
 		setBusy(true);
+		const { gcidOf } = await import("@/lib/gcid");
+		const { putOss } = await import("@/lib/oss-upload");
 		const total = list.length;
 		let done = 0;
 		let failed = 0;
@@ -1145,9 +1169,10 @@ export function Library() {
 		showPanel("");
 		setQuery("");
 		try {
-			let saved = readDownloadPath();
+			const downloads = await loadDownloads();
+			let saved = downloads.readDownloadPath();
 			if (!saved && desktopBridge()?.pickFolder) {
-				const picked = await chooseDownloadPlace();
+				const picked = await downloads.chooseDownloadPlace();
 				if (!picked?.path) return;
 				saved = picked;
 			}
@@ -1160,7 +1185,7 @@ export function Library() {
 				setView("local");
 				return;
 			}
-			const handle = await grantDownloadDir(true);
+			const handle = await downloads.grantDownloadDir(true);
 			if (!handle) {
 				setLocalNeedsGrant(true);
 				setLocalCrumbs([{
@@ -1195,8 +1220,9 @@ export function Library() {
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
 		try {
-			const target = await resolveDownloadTarget(files.map((file) => file.name));
-			enqueueDownloads(files.map((file) => ({
+			const downloads = await loadDownloads();
+			const target = await downloads.resolveDownloadTarget(files.map((file) => file.name));
+			downloads.enqueueDownloads(files.map((file) => ({
 				id: file.id,
 				name: file.name,
 				size: file.size
@@ -1659,7 +1685,8 @@ export function Library() {
 		setFolderDraft(name);
 	}
 	async function makeLocalFolder(name) {
-		const saved = readDownloadPath();
+		const downloads = await loadDownloads();
+		const saved = downloads.readDownloadPath();
 		const mkdir = desktopBridge()?.mkdir;
 		if (saved?.path && mkdir) {
 			const relative = localAt === "local-root" ? name : `${localAt.slice("local-root/".length)}/${name}`;
@@ -1679,7 +1706,7 @@ export function Library() {
 			}
 			return;
 		}
-		const root = localRootRef.current ?? await grantDownloadDir(true);
+		const root = localRootRef.current ?? await downloads.grantDownloadDir(true);
 		const handle = localAt === "local-root" ? root : localDirRef.current.get(localAt);
 		if (!handle?.getDirectoryHandle) {
 			setNote(desktopBridge()?.desktop ? "請先更新 Windows 版，才能在本地建立資料夾。" : "請先選擇本地資料夾。");
@@ -3014,7 +3041,7 @@ export function Library() {
 					]
 				})
 			}) : null,
-			slides ? /* @__PURE__ */ jsx(SlideShow, {
+			slides ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(SlideShow, {
 				items: slides,
 				index: slideAt,
 				auto: slideAuto,
@@ -3022,7 +3049,7 @@ export function Library() {
 				pace: slidePace,
 				onPace: setSlidePace,
 				onClose: closeSlides
-			}) : null,
+			}) }) : null,
 			webPlay ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(WebPlayer, {
 				items: webPlay.items,
 				index: webPlay.index,
@@ -3178,7 +3205,7 @@ export function Library() {
 					"aria-label": "關閉",
 					onClick: () => setPhoto(null),
 					children: /* @__PURE__ */ jsx(X, {})
-				}), /* @__PURE__ */ jsx(PhotoFrame, { file: photo })]
+				}), /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(PhotoFrame, { file: photo }) })]
 			}) : null,
 			tagDetail ? /* @__PURE__ */ jsx("div", {
 				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
