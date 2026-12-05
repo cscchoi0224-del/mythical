@@ -1368,6 +1368,7 @@ function Conversation({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [tagQuery, setTagQuery] = useState("");
   const [tagHits, setTagHits] = useState<LiveMsg[] | null>(null);
+  const [tagDone, setTagDone] = useState(false);
   const [tagBusy, setTagBusy] = useState(false);
   const [pictureId, setPictureId] = useState<number | null>(null);
   const [threadId, setThreadId] = useState<number | null>(null);
@@ -1417,6 +1418,7 @@ function Conversation({
     setConfirmDelete(false);
     setTagQuery("");
     setTagHits(null);
+    setTagDone(false);
     setPictureId(null);
     setThreadId(null);
     setThreadMsgs([]);
@@ -1435,6 +1437,41 @@ function Conversation({
     try {
       const added = await onOlder();
       if (added === 0) adjust.current = null;
+    } catch (err) {
+      adjust.current = null;
+      onToast(humanize(err));
+    } finally {
+      loadingRef.current = false;
+      setLoadingOlder(false);
+    }
+  };
+
+  const loadOlderHits = async () => {
+    if (!tagQuery || tagDone || loadingRef.current) return;
+    const list = tagHits ?? [];
+    const oldest = list.reduce((min, item) => (item.id < min ? item.id : min), list[0]?.id ?? 0);
+    if (!oldest) return;
+    loadingRef.current = true;
+    stick.current = false;
+    const el = scroller.current;
+    if (el) {
+      anchorToken.current += 1;
+      adjust.current = { height: el.scrollHeight, top: el.scrollTop, token: anchorToken.current };
+    }
+    setLoadingOlder(true);
+    try {
+      const older = await searchMessages(row.key, `#${tagQuery}`, oldest);
+      const seen = new Set(list.map((item) => item.id));
+      const fresh = older.filter((item) => !seen.has(item.id));
+      if (fresh.length === 0) adjust.current = null;
+      if (fresh.length === 0 || older.length < 40) setTagDone(true);
+      if (fresh.length) {
+        setTagHits((current) => {
+          const prev = current ?? [];
+          const ids = new Set(prev.map((item) => item.id));
+          return [...older.filter((item) => !ids.has(item.id)), ...prev].sort((a, b) => a.id - b.id);
+        });
+      }
     } catch (err) {
       adjust.current = null;
       onToast(humanize(err));
@@ -1563,6 +1600,7 @@ function Conversation({
   const findTag = (name: string) => {
     setTagQuery(name);
     setTagBusy(true);
+    setTagDone(false);
     closeMenu();
     void searchMessages(row.key, `#${name}`)
       .then((list) => setTagHits(list))
@@ -1629,6 +1667,7 @@ function Conversation({
               onClick={() => {
                 setTagQuery("");
                 setTagHits(null);
+                setTagDone(false);
               }}
             >
               關閉
@@ -1641,16 +1680,18 @@ function Conversation({
         className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
         style={{ overflowAnchor: "none" }}
         onScroll={(event) => {
-          if (menuAt) closeMenu();
           if (anchoring.current) return;
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          if (el.scrollTop < 80 && !loadingRef.current && !olderDone && !tagQuery) void loadOlder();
+          if (el.scrollTop >= 120 || loadingRef.current) return;
+          if (tagQuery) {
+            if (!tagDone) void loadOlderHits();
+          } else if (!olderDone) void loadOlder();
         }}
       >
-        {!tagQuery && !olderDone && messages.length > 0 ? (
+        {!olderDone && shown.length > 0 && (tagQuery ? !tagDone : true) ? (
           <div className="mb-3 text-center" data-older="">
-            <button type="button" className="h-8 rounded-full bg-mist px-3 text-xs text-muted" onClick={() => void loadOlder()}>
+            <button type="button" className="h-8 rounded-full bg-mist px-3 text-xs text-muted" onClick={() => void (tagQuery ? loadOlderHits() : loadOlder())}>
               {loadingOlder ? "載入中…" : "更早的訊息"}
             </button>
           </div>
@@ -1685,6 +1726,9 @@ function Conversation({
                   role="button"
                   tabIndex={0}
                   data-mid={msg.id}
+                  onMouseDown={(event) => {
+                    if (event.button === 0) event.preventDefault();
+                  }}
                   onClick={(event) => {
                     const target = event.target as HTMLElement;
                     if (target.closest("button, a, video, input, textarea")) return;
@@ -2272,24 +2316,26 @@ function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSel
         <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>載入相片…</span>
       ) : null}
       {!clip && msg.visual !== "photo" && !failed ? (
-        <div className="relative block w-full">
+        <button
+          type="button"
+          className="relative block w-full"
+          aria-label={busy ? "取消下載" : "播放影片"}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            play();
+          }}
+        >
           {poster ? <img src={poster} alt="" className={cn("pointer-events-none", album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain")} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
-          <button
-            type="button"
-            className="absolute top-1/2 left-1/2 grid size-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-brass text-on-mint"
-            aria-label={busy ? "取消下載" : "播放影片"}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              play();
-            }}
-          >
-            {busy ? <X className="size-5" /> : <Play className="size-5 fill-current" />}
-          </button>
+          <span className="pointer-events-none absolute inset-0 grid place-items-center">
+            <span className="grid size-12 place-items-center rounded-full bg-brass text-on-mint">
+              {busy ? <X className="size-5" /> : <Play className="size-5 fill-current" />}
+            </span>
+          </span>
           <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-ink px-2 py-0.5 text-[11px] text-panel">
             {playerNote || (busy ? (ratio > 0 ? `${Math.round(ratio * 100)}%` : "下載中") : msg.seconds ? formatDuration(msg.seconds) : "播放")}
           </span>
-        </div>
+        </button>
       ) : null}
       {failed ? (
         <button type="button" className={cn("grid w-full place-items-center bg-mist px-3 text-xs text-muted", album ? "aspect-square" : "h-24 rounded-2xl")} onClick={() => (msg.visual === "video" ? play() : setAttempt((n) => n + 1))}>

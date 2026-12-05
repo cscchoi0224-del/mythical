@@ -645,10 +645,14 @@ export async function loadDialogs(archived = false, offsetKey?: string): Promise
   return rows;
 }
 
-export async function searchMessages(key: string, query: string): Promise<LiveMsg[]> {
+export async function searchMessages(key: string, query: string, offsetId?: number): Promise<LiveMsg[]> {
   const d = dialogs.get(key);
   if (!client || !d) return [];
-  const list = await client.getMessages(d.inputEntity as never, { limit: 40, search: query });
+  const list = await client.getMessages(d.inputEntity as never, {
+    limit: 40,
+    search: query,
+    ...(offsetId ? { offsetId } : {}),
+  });
   const title = d.title || d.name || "";
   return [...list].reverse().map((m) => mapStored(key, m as unknown as AnyMsg, title));
 }
