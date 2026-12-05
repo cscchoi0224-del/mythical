@@ -515,21 +515,20 @@ function mapFile(value) {
 function isStarredRow(row) {
 	if (row.starred === true || row.starred === 1 || row.starred === "true" || row.starred === "1") return true;
 	const tags = [];
-	const push = (value) => {
+	const take = (value) => {
 		if (Array.isArray(value)) {
-			for (const item of value) push(item);
+			for (const item of value) take(item);
 			return;
 		}
 		if (value && typeof value === "object") {
-			for (const item of Object.values(value)) push(item);
+			const name = value.name ?? value.tag_name ?? value.tag ?? value.id;
+			if (name != null && name !== value) tags.push(String(name).toUpperCase());
 			return;
 		}
 		if (value != null && value !== false) tags.push(String(value).toUpperCase());
 	};
-	push(row.tags);
-	push(row.system_tag);
-	push(row.system_tags);
-	push(row.user_tags);
+	take(row.system_tag);
+	take(row.system_tags);
 	return tags.some((tag) => tag === "STAR" || tag === "STARRED");
 }
 function browserSafe(codec, origin) {

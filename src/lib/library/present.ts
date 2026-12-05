@@ -255,5 +255,5 @@ export function isStarredFile(
 ) {
   if (file.id in override) return override[file.id];
   if (file.id in book) return book[file.id];
-  return Boolean(file.starred) || view === "star";
+  return view === "star";
 }

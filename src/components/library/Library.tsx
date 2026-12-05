@@ -12,7 +12,7 @@ import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
-import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { mergeNameBook, patchCachedName, readCachedListAhead, readLocalList, seedNameBook, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -75,6 +75,7 @@ export function Library() {
 	const cardSize = useShelf((s) => s.cardSize);
 	const setCardSize = useShelf((s) => s.setCardSize);
 	const fileKind = useShelf((s) => s.fileKind);
+	const credsUser = useShelf((s) => s.creds?.userId || "");
 	const setFileKind = useShelf((s) => s.setFileKind);
 	const pins = useShelf((s) => s.pins);
 	const addPins = useShelf((s) => s.addPins);
@@ -220,6 +221,9 @@ export function Library() {
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
 	const renamedRef = useRef(new Map());
+	const starredOverrideRef = useRef({});
+	const starSync = useRef(0);
+	starredOverrideRef.current = starredOverride;
 	function paintNames(list) {
 		const map = renamedRef.current;
 		if (!map.size || !list?.length) return list;
@@ -244,6 +248,34 @@ export function Library() {
 		for (const entry of prefetched.current.values()) patchEntry(entry);
 		setFiles((current) => paintNames(current));
 		void patchCachedName(id, name);
+		void mergeNameBook({ [id]: name });
+	}
+	function learnNames(files) {
+		if (!files?.length) return;
+		const map = renamedRef.current;
+		const patch = {};
+		for (const file of files) {
+			if (!file?.id || !file.name || map.get(file.id) === file.name) continue;
+			map.set(file.id, file.name);
+			patch[file.id] = file.name;
+		}
+		if (!Object.keys(patch).length) return;
+		for (const [key, entry] of listCache.current) {
+			if (!key.startsWith("all:") && !key.startsWith("star:") && !key.startsWith("trash:")) continue;
+			if (!entry?.files?.length) continue;
+			const next = paintNames(entry.files);
+			if (next !== entry.files) entry.files = next;
+		}
+		setFiles((current) => paintNames(current));
+		void mergeNameBook(patch);
+	}
+	function paintList(key, files) {
+		const painted = paintNames(files);
+		if (painted !== files) {
+			const entry = listCache.current.get(key);
+			if (entry) entry.files = painted;
+		}
+		return painted;
 	}
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
@@ -345,8 +377,9 @@ export function Library() {
 			page.token = result.nextPageToken || "";
 			page.done = !page.token;
 			setFiles((current) => {
-				const next = paintNames(mergeFiles(current, result.files ?? []));
-				publishList(listCache.current, page.navKey, next, page.done);
+				const merged = mergeFiles(current, result.files ?? []);
+				const stored = publishList(listCache.current, page.navKey, merged, page.done);
+				const next = paintList(page.navKey, stored);
 				if (desktopBridge()) {
 					const shown = listCache.current.get(page.navKey);
 					if (shown) void writeCachedList(page.navKey, shown);
@@ -620,9 +653,10 @@ export function Library() {
 					return;
 				}
 				if (result.creds) current = result.creds;
-				all = paintNames(mergeFiles(all, result.files ?? []));
+				all = mergeFiles(all, result.files ?? []);
+				if (scope === "folder") learnNames(all);
 				token = result.nextPageToken ?? "";
-				const shown = publishList(listCache.current, navKey, all, !token);
+				const shown = paintList(navKey, publishList(listCache.current, navKey, all, !token));
 				if (id !== requestId.current) return;
 				setFiles(shown);
 				setSettled(true);
@@ -686,17 +720,75 @@ export function Library() {
 		return () => window.clearTimeout(timer);
 	}, [note]);
 	useEffect(() => {
-		if (!prefsReady || !files.length) return;
-		return onIdle(() => {
-			const known = starBook;
-			const ids = files.filter((file) => file.kind === "drive#file" && (file.starred || view === "star") && known[file.id] === void 0).map((file) => file.id);
-			if (!ids.length) return;
-			const next = { ...known };
-			for (const id of ids) next[id] = true;
-			writeStars(next);
-			setStarBook(next);
-		}, 240);
-	}, [files, prefsReady, starBook, view]);
+		if (!prefsReady || !credsUser) return;
+		const creds = useShelf.getState().creds;
+		if (!creds) return;
+		const run = ++starSync.current;
+		let cancel = false;
+		void (async () => {
+			let current = creds;
+			let token = "";
+			const found = new Set();
+			for (let page = 0; page < 30; page += 1) {
+				let result;
+				try {
+					result = await pikpakList({ data: {
+						creds: current,
+						scope: "star",
+						pages: 4,
+						pageToken: token || void 0,
+						limit: 100,
+						thumb: "medium"
+					} });
+				} catch {
+					return;
+				}
+				if (cancel || starSync.current !== run || !result?.ok) return;
+				noteAuth(result);
+				if (result.creds) current = result.creds;
+				for (const file of result.files || []) if (file?.id) found.add(file.id);
+				token = result.nextPageToken || "";
+				if (!token) break;
+				if (page === 29) return;
+			}
+			if (cancel || starSync.current !== run) return;
+			setStarBook(() => {
+				const next = {};
+				for (const id of found) next[id] = true;
+				const override = starredOverrideRef.current || {};
+				for (const id of Object.keys(override)) next[id] = override[id];
+				writeStars(next);
+				return next;
+			});
+		})();
+		return () => {
+			cancel = true;
+		};
+	}, [credsUser, noteAuth, prefsReady]);
+	useEffect(() => {
+		let cancel = false;
+		void seedNameBook().then((book) => {
+			if (cancel || !book) return;
+			const map = renamedRef.current;
+			let changed = false;
+			for (const [id, name] of Object.entries(book)) {
+				if (!id || !name || map.has(id)) continue;
+				map.set(id, name);
+				changed = true;
+			}
+			if (!changed) return;
+			for (const [key, entry] of listCache.current) {
+				if (!key.startsWith("all:") && !key.startsWith("star:") && !key.startsWith("trash:")) continue;
+				if (!entry?.files?.length) continue;
+				const next = paintNames(entry.files);
+				if (next !== entry.files) entry.files = next;
+			}
+			setFiles((current) => paintNames(current));
+		});
+		return () => {
+			cancel = true;
+		};
+	}, []);
 	useEffect(() => {
 		if (!prefsReady) return;
 		writeSlidePref(slideAuto, slidePace);
@@ -931,8 +1023,10 @@ export function Library() {
 					prefetching.current.delete(oldest);
 				}
 			}
+			const files = result.files ?? [];
+			learnNames(files);
 			prefetched.current.set(key, {
-				files: paintNames(result.files ?? []),
+				files: paintNames(files),
 				done: !result.nextPageToken
 			});
 		}).catch(() => {

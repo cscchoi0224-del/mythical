@@ -223,3 +223,106 @@ export async function patchCachedName(id: string, name: string): Promise<void> {
     tx.onerror = () => resolve();
   });
 }
+
+const NAMES_KEY = "file-names";
+
+let nameChain: Promise<void> = Promise.resolve();
+
+/** 資料夾清單和重新命名寫入的檔名。全部頁用這本，不跟落後的全部列表。 */
+export function mergeNameBook(patch: Record<string, string>): Promise<void> {
+  const entries = Object.entries(patch).filter(([id, name]) => id && name);
+  if (!entries.length) return Promise.resolve();
+  nameChain = nameChain.then(async () => {
+    const db = await openDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const get = store.get(NAMES_KEY);
+      get.onerror = () => resolve();
+      get.onsuccess = () => {
+        const current = { ...((get.result as { names?: Record<string, string> } | undefined)?.names || {}) };
+        let changed = false;
+        for (const [id, name] of entries) {
+          if (current[id] === name) continue;
+          current[id] = name;
+          changed = true;
+        }
+        if (changed) store.put({ names: current }, NAMES_KEY);
+        resolve();
+      };
+    });
+  }).catch(() => undefined);
+  return nameChain;
+}
+
+/** 已存的檔名優先；沒有的才用資料夾快取補上。 */
+export async function seedNameBook(): Promise<Record<string, string>> {
+  const db = await openDb();
+  if (!db) return {};
+  return new Promise((resolve) => {
+    const book: Record<string, string> = {};
+    const folders: Record<string, string> = {};
+    let merged: Record<string, string> = {};
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    const request = store.openCursor();
+    request.onerror = () => resolve(merged);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor) {
+        const key = String(cursor.key ?? "");
+        if (key === NAMES_KEY) {
+          const names = (cursor.value as { names?: Record<string, string> } | undefined)?.names;
+          if (names) Object.assign(book, names);
+        } else if (key.startsWith("folder:")) {
+          const value = cursor.value as CachedList | undefined;
+          for (const file of value?.files || []) {
+            if (file?.id && file.name) folders[file.id] = file.name;
+          }
+        }
+        cursor.continue();
+        return;
+      }
+      merged = { ...folders, ...book };
+      store.put({ names: merged }, NAMES_KEY);
+    };
+    tx.oncomplete = () => {
+      resolve(merged);
+      void applyNamesToWide(merged);
+    };
+    tx.onerror = () => resolve(merged);
+  });
+}
+
+async function applyNamesToWide(names: Record<string, string>): Promise<void> {
+  const ids = Object.keys(names);
+  if (!ids.length) return;
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const request = tx.objectStore(STORE).openCursor();
+    request.onerror = () => resolve();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const key = String(cursor.key ?? "");
+      if (key.startsWith("all:") || key.startsWith("star:") || key.startsWith("trash:")) {
+        const value = cursor.value as CachedList | undefined;
+        if (value?.files?.some((file) => names[file.id] && names[file.id] !== file.name)) {
+          cursor.update({
+            ...value,
+            files: value.files.map((file) => {
+              const name = names[file.id];
+              return name && name !== file.name ? { ...file, name } : file;
+            }),
+          });
+        }
+      }
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
