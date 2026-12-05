@@ -1467,8 +1467,8 @@ function Conversation({
     }
   };
 
-  const chosen = messages.find((item) => item.id === selected) ?? null;
   const shown = tagQuery ? tagHits ?? EMPTY_THREAD : messages;
+  const chosen = shown.find((item) => item.id === selected) ?? null;
   const entries = useMemo(() => {
     const list: Array<{ key: string; msg: LiveMsg; album: LiveMsg[]; day: boolean }> = [];
     for (let index = 0; index < shown.length; index += 1) {
@@ -1932,6 +1932,7 @@ function Conversation({
               onClick={() => {
                 const ids = chosen.group && !selectOne ? shown.filter((item) => item.group === chosen.group).map((item) => item.id) : [chosen.id];
                 closeMenu();
+                setTagHits((current) => current?.filter((item) => !ids.includes(item.id)) ?? current);
                 void removeMessage(row.key, ids)
                   .then(() => {
                     for (const item of ids) onDeleted(item);
