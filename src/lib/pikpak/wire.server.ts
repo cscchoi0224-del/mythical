@@ -855,7 +855,6 @@ async function listFiles(input) {
 			page_token: pageToken,
 			filters: JSON.stringify(filters)
 		};
-		if (input.order) params.order = input.order;
 		if (wide || trash || input.anywhere) params.parent_id = "*";
 		else if (input.parentId) params.parent_id = input.parentId;
 		const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);

@@ -13,12 +13,12 @@ let busy = false;
 
 const SHELL_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/(?:download\/[^/]+|latest\/download)\/windows-shell\.zip$/i;
 const WEB_RELEASE = /^\/cscchoi0224-del\/mythical\/releases\/(?:download\/[^/]+|latest\/download)\/windows-web\.zip$/i;
-const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v4.7/windows-shell.zip";
-const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v4.7/windows-web.zip";
+const SHELL_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v4.8/windows-shell.zip";
+const WEB_URL = "https://github.com/cscchoi0224-del/mythical/releases/download/v4.8/windows-web.zip";
 const VERSION_URLS = [
   "https://github.com/cscchoi0224-del/mythical/releases/latest/download/version.json",
+  "https://github.com/cscchoi0224-del/mythical/releases/download/v4.8/version.json",
   "https://github.com/cscchoi0224-del/mythical/releases/download/v4.7/version.json",
-  "https://github.com/cscchoi0224-del/mythical/releases/download/v4.6/version.json",
 ];
 
 function allowed(url, pageUrl, kind) {
@@ -47,7 +47,7 @@ function downloadText(url, left = 5) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
-      headers: { "User-Agent": "Mozilla/5.0 Mythical/4.7", Accept: "application/json,text/plain,*/*" },
+      headers: { "User-Agent": "Mozilla/5.0 Mythical/4.8", Accept: "application/json,text/plain,*/*" },
     }, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location && left > 0) {
@@ -116,7 +116,7 @@ function downloadWithNode(url, dest, maxBytes, left) {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/4.7",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mythical/4.8",
         Accept: "application/octet-stream,application/zip,*/*",
       },
     }, (res) => {
