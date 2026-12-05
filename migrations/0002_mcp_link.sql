@@ -6,3 +6,4 @@ create table if not exists mcp_link (
   payload text not null,
   updated_at timestamptz not null default now()
 );
+
