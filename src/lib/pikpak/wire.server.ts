@@ -830,28 +830,69 @@ async function login(input) {
 		creds
 	};
 }
-function searchHit(file, word, pick) {
-	if (pick === "folder" && file.kind !== "drive#folder") return false;
-	if (pick === "star" && !file.starred) return false;
-	if (pick === "image" && !isImage(file)) return false;
-	if (pick === "video" && !isVideo(file)) return false;
-	if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") {
-		if (String(file.category || "").toUpperCase() !== pick.toUpperCase()) return false;
+const searchIndex = new Map();
+function searchBucket(userId) {
+	let bucket = searchIndex.get(userId);
+	if (!bucket) {
+		bucket = { byId: new Map(), pending: [], queued: new Set(), done: new Set(), running: false, at: Date.now() };
+		searchIndex.set(userId, bucket);
 	}
-	if (word && !String(file.name || "").toLowerCase().includes(word)) return false;
-	return Boolean(word || pick);
+	return bucket;
 }
-async function drivePage(creds, parentId, pageToken, extra) {
-	const filters = {
-		phase: { eq: "PHASE_TYPE_COMPLETE" },
-		trashed: { eq: false },
-		...extra
-	};
+function queueFolder(bucket, id) {
+	if (bucket.done.has(id) || bucket.queued.has(id)) return;
+	bucket.pending.push({ id, token: "" });
+	bucket.queued.add(id);
+}
+function searchQuery(input) {
+	const pick = input.searchFilter || "";
+	const query = { name: String(input.nameMatch || "").trim().toLowerCase() };
+	if (pick === "star") query.star = true;
+	else if (pick === "folder") query.kind = "folder";
+	else if (pick === "image") query.mime = "image/";
+	else if (pick === "video") query.mime = "video/";
+	else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") query.platform = pick;
+	return query;
+}
+function pikpakHit(file, query) {
+	const okName = !query.name || String(file.name || "").toLowerCase().includes(query.name);
+	const okStar = !query.star || file.starred;
+	const okKind = !query.kind || (query.kind === "folder" ? file.kind === "drive#folder" : file.kind === "drive#file");
+	const mime = String(file.mimeType || "").toLowerCase();
+	const okMime = !query.mime || mime.startsWith(query.mime) || (query.mime === "image/" && isImage(file)) || (query.mime === "video/" && isVideo(file));
+	const okPlatform = !query.platform || String(file.platform || "").toLowerCase() === query.platform;
+	return okName && okStar && okKind && okMime && okPlatform;
+}
+function underFolder(bucket, file, rootId) {
+	if (!rootId) return true;
+	if (file.id === rootId) return false;
+	let parent = file.parentId || "";
+	let guard = 0;
+	while (parent && guard < 64) {
+		if (parent === rootId) return true;
+		parent = bucket.byId.get(parent)?.parentId || "";
+		guard += 1;
+	}
+	return false;
+}
+function searchHits(bucket, query, rootId) {
+	const hits = [];
+	for (const file of bucket.byId.values()) {
+		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
+		hits.push(file);
+		if (hits.length >= 300) break;
+	}
+	return hits;
+}
+async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
 		thumbnail_size: "SIZE_MEDIUM",
-		limit: "100",
+		limit: "500",
 		with_audit: "true",
-		filters: JSON.stringify(filters)
+		filters: JSON.stringify({
+			phase: { eq: "PHASE_TYPE_COMPLETE" },
+			trashed: { eq: false }
+		})
 	};
 	if (pageToken) params.page_token = pageToken;
 	if (parentId) params.parent_id = parentId;
@@ -859,7 +900,17 @@ async function drivePage(creds, parentId, pageToken, extra) {
 	if (!result || typeof result !== "object") return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
 	if ("ok" in result) return result;
 	if (!result.creds) return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
-	const files = Array.isArray(result.body.files) ? result.body.files.map(mapFile).filter(Boolean) : [];
+	const rows = Array.isArray(result.body.files) ? result.body.files : [];
+	const files = [];
+	for (const row of rows) {
+		const file = mapFile(row);
+		if (!file) continue;
+		const record = asRecord(row);
+		const extra = asRecord(record?.params);
+		file.parentId = str(record?.parent_id);
+		file.platform = str(extra?.platform || record?.platform);
+		files.push(file);
+	}
 	return {
 		ok: true,
 		files,
@@ -867,79 +918,63 @@ async function drivePage(creds, parentId, pageToken, extra) {
 		creds: result.creds
 	};
 }
-async function listPaged(creds, parentId, extra, maxPages) {
-	const files = [];
-	let token = "";
-	for (let page = 0; page < maxPages; page += 1) {
-		const result = await drivePage(creds, parentId, token, extra);
-		if (!result?.ok) return result;
-		creds = result.creds || creds;
-		files.push(...result.files);
-		token = result.nextPageToken || "";
-		if (!token) break;
-	}
-	return { ok: true, files, creds };
-}
-function packWalk(queue) {
-	const raw = JSON.stringify(queue.slice(0, 50));
-	return raw.length < 3800 ? `walk:${raw}` : `walk:${JSON.stringify(queue.slice(0, 24))}`;
-}
 async function searchDeep(input) {
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
-	const word = String(input.nameMatch || "").trim().toLowerCase();
-	const pick = input.searchFilter || "";
+	const userId = creds.userId || creds.accessToken.slice(0, 24);
 	const raw = String(input.pageToken || "");
-	let queue = [];
-	if (raw.startsWith("walk:")) {
-		try {
-			const parsed = JSON.parse(raw.slice(5));
-			if (Array.isArray(parsed)) queue = parsed.filter((id) => id === "" || typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id));
-		} catch {
-			queue = [];
-		}
-	} else queue = [input.inFolder && input.parentId ? input.parentId : ""];
-	const hits = [];
-	const seen = new Set();
+	let bucket = searchBucket(userId);
+	if (!raw.startsWith("walk:") && bucket.pending.length === 0 && bucket.done.size && Date.now() - bucket.at > 180000) {
+		searchIndex.delete(userId);
+		bucket = searchBucket(userId);
+	}
+	const rootId = input.inFolder && input.parentId ? input.parentId : "";
+	queueFolder(bucket, rootId);
+	const query = searchQuery(input);
+	if (bucket.running) {
+		return {
+			ok: true,
+			files: searchHits(bucket, query, rootId),
+			nextPageToken: "walk:1",
+			creds
+		};
+	}
+	bucket.running = true;
+	const started = Date.now();
 	let hops = 0;
-	while (queue.length && hits.length < 80 && hops < 9) {
-		const batch = queue.splice(0, 3);
+	let failure = null;
+	try {
+	while (bucket.pending.length && Date.now() - started < 2800 && hops < 24) {
+		const batch = bucket.pending.splice(0, 4);
 		hops += batch.length;
-		const pages = await Promise.all(batch.map(async (parentId) => {
-			const folders = await listPaged(creds, parentId, { kind: { eq: "drive#folder" } }, 2);
-			if (!folders?.ok) return folders;
-			if (pick === "folder") return { folders, matched: folders };
-			const extra = {};
-			if (word) extra.name = { match: word };
-			if (pick === "star") extra.system_tag = { in: "STAR" };
-			else if (pick === "image") extra.category = { in: "IMAGE" };
-			else if (pick === "video") extra.category = { in: "VIDEO" };
-			else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") extra.category = { in: pick.toUpperCase() };
-			const matched = await listPaged(folders.creds || creds, parentId, extra, 2);
-			return matched?.ok ? { folders, matched } : matched;
-		}));
-		for (const page of pages) {
-			if (!page?.ok && !page?.folders) return page;
-			if (page?.folders && !page.folders.ok) return page.folders;
-			if (page?.matched && !page.matched.ok) return page.matched;
-			const folders = page.folders;
-			const matched = page.matched;
-			creds = matched?.creds || folders?.creds || creds;
-			for (const file of folders?.files || []) {
-				if (file?.kind !== "drive#folder" || seen.has(file.id)) continue;
-				seen.add(file.id);
-				queue.push(file.id);
+		const pages = await Promise.all(batch.map((job) => listFolderPage(creds, job.id, job.token)));
+		for (let i = 0; i < pages.length; i += 1) {
+			const page = pages[i];
+			const job = batch[i];
+			if (!page?.ok) {
+				if (page?.code === "auth" || page?.code === "captcha") return page;
+				failure = page;
+				bucket.done.add(job.id);
+				continue;
 			}
-			for (const file of matched?.files || []) {
-				if (!file || !searchHit(file, word, pick) || hits.some((hit) => hit.id === file.id)) continue;
-				hits.push(file);
+			creds = page.creds || creds;
+			if (!page.nextPageToken) bucket.done.add(job.id);
+			else bucket.pending.push({ id: job.id, token: page.nextPageToken });
+			for (const file of page.files) {
+				bucket.byId.set(file.id, file);
+				if (file.kind === "drive#folder") queueFolder(bucket, file.id);
 			}
 		}
 	}
+	} finally {
+		bucket.running = false;
+	}
+	const hits = searchHits(bucket, query, rootId);
+	if (!hits.length && failure && !bucket.byId.size) return failure;
 	return {
 		ok: true,
 		files: hits,
-		nextPageToken: queue.length ? packWalk(queue) : "",
+		nextPageToken: bucket.pending.length ? "walk:1" : "",
 		creds
 	};
 }

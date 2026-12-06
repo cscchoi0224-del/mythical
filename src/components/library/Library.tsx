@@ -427,7 +427,7 @@ export function Library() {
 				let token = "";
 				let all = [];
 				try {
-					for (let round = 0; round < 12 && seq === searchSeq.current; round += 1) {
+					for (let round = 0; round < 40 && seq === searchSeq.current; round += 1) {
 						const result = await pikpakList({ data: {
 							creds: credsNow,
 							parentId: parent,
@@ -453,7 +453,7 @@ export function Library() {
 						all = mergeFiles(all, result.files ?? []);
 						if (all.length) setSearchHits(all.slice());
 						token = result.nextPageToken || "";
-						if (!token.startsWith("walk:") || all.length >= 80) break;
+						if (!token.startsWith("walk:")) break;
 					}
 					if (seq !== searchSeq.current) return;
 					setSearchHits(all);
