@@ -832,14 +832,27 @@ async function login(input) {
 async function listFiles(input) {
 	const wide = input.scope === "all" || input.scope === "star";
 	const trash = input.scope === "trash";
+	const searching = Boolean(String(input.nameMatch || "").trim() || input.searchFilter);
 	const filters = {
 		phase: { eq: "PHASE_TYPE_COMPLETE" },
 		trashed: { eq: trash }
 	};
-	if (input.filesOnly) filters.kind = { eq: "drive#file" };
-	else if (!trash && input.scope !== "all" && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
-	if (input.scope === "star") filters.system_tag = { in: "STAR" };
-	if (input.namePrefix) filters.name = { prefix: input.namePrefix };
+	if (!searching) {
+		if (input.filesOnly) filters.kind = { eq: "drive#file" };
+		else if (!trash && input.scope !== "all" && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
+		if (input.scope === "star") filters.system_tag = { in: "STAR" };
+	}
+	if (input.namePrefix && !searching) filters.name = { prefix: input.namePrefix };
+	if (searching) {
+		const word = String(input.nameMatch || "").trim();
+		if (word) filters.name = { match: word };
+		const pick = input.searchFilter;
+		if (pick === "star") filters.system_tag = { in: "STAR" };
+		else if (pick === "image") filters.category = { in: "IMAGE" };
+		else if (pick === "video") filters.category = { in: "VIDEO" };
+		else if (pick === "folder") filters.kind = { eq: "drive#folder" };
+		else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") filters.category = { in: pick.toUpperCase() };
+	}
 	const bursts = Math.min(12, Math.max(1, input.pages ?? 1));
 	let pageToken = input.pageToken ?? "";
 	let creds = input.creds;
@@ -854,7 +867,8 @@ async function listFiles(input) {
 			filters: JSON.stringify(filters)
 		};
 		if (pageToken) params.page_token = pageToken;
-		if (wide || trash || input.anywhere) params.parent_id = "*";
+		if (searching) params.parent_id = input.inFolder && input.parentId ? input.parentId : "*";
+		else if (wide || trash || input.anywhere) params.parent_id = "*";
 		else if (input.parentId) params.parent_id = input.parentId;
 		const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);
 		if (!result || typeof result !== "object") return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
@@ -862,8 +876,8 @@ async function listFiles(input) {
 		if (!result.creds) return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
 		creds = result.creds;
 		const mapped = Array.isArray(result.body.files) ? result.body.files.map(mapFile).filter(Boolean) : [];
-		const onlyFiles = input.scope === "all" ? mapped.filter((file) => file.kind === "drive#file") : mapped;
-		const batch = input.scope === "all" && onlyFiles.length ? onlyFiles : mapped;
+		const onlyFiles = !searching && input.scope === "all" ? mapped.filter((file) => file.kind === "drive#file") : mapped;
+		const batch = !searching && input.scope === "all" && onlyFiles.length ? onlyFiles : mapped;
 		for (const file of batch) {
 			if (!file || seen.has(file.id)) continue;
 			if (input.scope === "star") file.starred = true;
@@ -873,7 +887,7 @@ async function listFiles(input) {
 		pageToken = str(result.body.next_page_token);
 		if (!pageToken) break;
 	}
-	if (input.scope === "all" && !files.length) {
+	if (!searching && input.scope === "all" && !files.length) {
 		const root = await listFiles({
 			...input,
 			scope: "folder",

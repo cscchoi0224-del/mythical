@@ -31,6 +31,9 @@ const listSchema = z.object({
   onlyFolders: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).optional(),
   thumb: z.enum(["medium", "large"]).optional(),
+  nameMatch: z.string().max(200).optional(),
+  searchFilter: z.enum(["star", "image", "video", "folder", "pornhub", "share", "telegram", "upload"]).optional(),
+  inFolder: z.boolean().optional(),
 });
 
 const detailSchema = z.object({

@@ -21,6 +21,7 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
+import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
@@ -94,6 +95,12 @@ export function Library() {
 	const [files, setFiles] = useState([]);
 	const [quota, setQuota] = useState(null);
 	const [query, setQuery] = useState("");
+	const [searchFilter, setSearchFilter] = useState("");
+	const [searchInFolder, setSearchInFolder] = useState(false);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const [searchHits, setSearchHits] = useState([]);
+	const [searchBusy, setSearchBusy] = useState(false);
+	const [searchHistory, setSearchHistory] = useState([]);
 	const [view, setView] = useState("folder");
 	const [settled, setSettled] = useState(false);
 	const [error, setError] = useState("");
@@ -165,6 +172,9 @@ export function Library() {
 	const localRootRef = useRef(null);
 	const localDirRef = useRef(/* @__PURE__ */ new Map());
 	const requestId = useRef(0);
+	const searchSeq = useRef(0);
+	const searchPage = useRef(null);
+	const searchLive = useRef(false);
 	const filesRef = useRef([]);
 	const viewRef = useRef("folder");
 	const navKeyRef = useRef("");
@@ -324,6 +334,37 @@ export function Library() {
 		if (result.code === "captcha" && result.captchaUrl) setCaptchaUrl(result.captchaUrl);
 	}, [expire, setCreds]);
 	const moreCloud = useCallback(async () => {
+		if (searchLive.current) {
+		const hunt = searchPage.current;
+		if (!hunt?.token || hunt.busy) return;
+			hunt.busy = true;
+			setLocalPaging(true);
+			try {
+				const result = await pikpakList({ data: {
+					creds: hunt.creds,
+					parentId: hunt.parent,
+					scope: "all",
+					pages: 2,
+					pageToken: hunt.token,
+					nameMatch: hunt.word || void 0,
+					searchFilter: hunt.filter || void 0,
+					inFolder: hunt.inFolder,
+					limit: 100,
+					thumb: "medium"
+				} });
+				if (searchPage.current !== hunt) return;
+				noteAuth(result);
+				if (!result.ok) return;
+				if (result.creds) hunt.creds = result.creds;
+				hunt.token = result.nextPageToken || "";
+				setSearchHits((current) => mergeFiles(current, result.files ?? []));
+				if (!hunt.token) searchPage.current = null;
+			} finally {
+				if (searchPage.current === hunt) hunt.busy = false;
+				setLocalPaging(false);
+			}
+			return;
+		}
 		const page = cloudPage.current;
 		if (!page || page.done || page.busy || !page.token || page.id !== requestId.current) return;
 		page.busy = true;
@@ -360,6 +401,71 @@ export function Library() {
 			setLocalPaging(false);
 		}
 	}, [noteAuth]);
+	useEffect(() => {
+		setSearchHistory(readSearchHistory());
+	}, []);
+	useEffect(() => {
+		const word = query.trim();
+		const cloud = view !== "local" && view !== "tags";
+		searchLive.current = cloud && Boolean(word || searchFilter);
+		if (!cloud || (!word && !searchFilter)) {
+			searchPage.current = null;
+			setSearchHits([]);
+			setSearchBusy(false);
+			return;
+		}
+		const seq = ++searchSeq.current;
+		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
+		const inFolder = Boolean(searchInFolder && parent);
+		searchPage.current = null;
+		setSearchBusy(true);
+		const timer = window.setTimeout(() => {
+			const creds = useShelf.getState().creds;
+			if (!creds || seq !== searchSeq.current) return;
+			void pikpakList({ data: {
+				creds,
+				parentId: parent,
+				scope: "all",
+				pages: 2,
+				nameMatch: word || void 0,
+				searchFilter: searchFilter || void 0,
+				inFolder,
+				limit: 100,
+				thumb: "medium"
+			} }).then((result) => {
+				if (seq !== searchSeq.current) return;
+				noteAuth(result);
+				setSearchBusy(false);
+				if (!result.ok) {
+					setSearchHits([]);
+					searchPage.current = null;
+					setNote(result.message || "搜索失敗。");
+					return;
+				}
+				setSearchHits(result.files ?? []);
+				const token = result.nextPageToken || "";
+				searchPage.current = token ? {
+					token,
+					creds: result.creds || creds,
+					parent,
+					word,
+					filter: searchFilter,
+					inFolder,
+					busy: false
+				} : null;
+				if (word) setSearchHistory((current) => {
+					const next = [word, ...current.filter((item) => item !== word)].slice(0, 12);
+					writeSearchHistory(next);
+					return next;
+				});
+			}).catch(() => {
+				if (seq !== searchSeq.current) return;
+				setSearchBusy(false);
+				setNote("搜索失敗。");
+			});
+		}, 280);
+		return () => window.clearTimeout(timer);
+	}, [inPinsFolder, noteAuth, parentId, pinAt, query, searchFilter, searchInFolder, view]);
 	const load = useCallback(async () => {
 		const replace = replaceList.current;
 		replaceList.current = false;
@@ -982,7 +1088,8 @@ export function Library() {
 			prefetching.current.delete(key);
 		});
 	}, [noteAuth]);
-	const visible = usePresentedFiles(files, tagBook, view, pickedTags, query, sort, handOrder, sortKey, fileKind);
+	const cloudSearch = view !== "local" && view !== "tags" && Boolean(query.trim() || searchFilter);
+	const visible = usePresentedFiles(cloudSearch ? searchHits : files, tagBook, view, pickedTags, cloudSearch ? "" : query, sort, handOrder, sortKey, cloudSearch ? "all" : fileKind);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
@@ -2010,12 +2117,20 @@ export function Library() {
 		for (const file of tagPanel) book = toggleFilmTag(book, file, tagId, on);
 		saveTags(book);
 	}
-	async function openShare() {
-		const parsed = parseShare(shareLink);
+	async function openShare(raw) {
+		const text = typeof raw === "string" ? raw : shareLink;
+		const parsed = parseShare(text) || (/^[A-Za-z0-9_-]{8,}$/.test(text.trim()) ? {
+			shareId: text.trim(),
+			parentId: "",
+			passCode: ""
+		} : null);
 		if (!parsed) {
-			setShareError("請貼上 PikPak 分享連結。");
+			setShareError("這不是分享代碼。");
+			setNote("這不是分享代碼。");
 			return;
 		}
+		if (typeof raw === "string") setShareLink(text);
+		setMenu("share");
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
 		setShareBusy(true);
@@ -2614,14 +2729,32 @@ export function Library() {
 									else if (view === "folder") setCrumbs(crumbs.slice(0, index + 1));
 								}
 							}),
-								/* @__PURE__ */ jsxs("label", {
-									className: "shelf-search relative min-w-0 flex-1 sm:max-w-xs",
-									children: [/* @__PURE__ */ jsx(Search, { className: "pointer-events-none absolute top-3 left-3 size-4 text-mist" }), /* @__PURE__ */ jsx("input", {
-										value: query,
-										onChange: (event) => setQuery(event.target.value),
-										placeholder: view === "tags" ? "搜尋標籤或影片" : view === "local" ? "搜尋本地" : view === "star" ? "搜尋收藏" : view === "pins" ? "搜尋常用" : view === "trash" ? "搜尋垃圾桶" : view === "all" ? "搜尋全部影片" : "搜尋這個資料夾",
-										className: "h-10 w-full rounded-lg border border-line bg-panel pr-3 pl-10 text-sm"
-									})]
+								/* @__PURE__ */ jsx(SearchBox, {
+									query,
+									placeholder: view === "tags" ? "搜尋標籤或影片" : view === "local" ? "搜尋本地" : "搜索檔案",
+									open: searchOpen,
+									cloud: view !== "local" && view !== "tags",
+									folderName: view === "folder" && parentId ? crumbs[crumbs.length - 1]?.name || "" : inPinsFolder ? pinCrumbs[pinCrumbs.length - 1]?.name || "" : "",
+									inFolder: searchInFolder,
+									filter: searchFilter,
+									history: searchHistory,
+									onQuery: setQuery,
+									onOpen: () => setSearchOpen(true),
+									onClose: () => setSearchOpen(false),
+									onInFolder: setSearchInFolder,
+									onFilter: setSearchFilter,
+									onHistory: (item) => {
+										setQuery(item);
+										setSearchOpen(false);
+									},
+									onClearHistory: () => {
+										setSearchHistory([]);
+										writeSearchHistory([]);
+									},
+									onShare: () => {
+										setSearchOpen(false);
+										void openShare(query);
+									}
 								}),
 								/* @__PURE__ */ jsxs("button", {
 									type: "button",
@@ -2906,13 +3039,13 @@ export function Library() {
 							onOpenType: (type) => openTagDetail("type", type),
 							onOpenTag: (tag) => openTagDetail("tag", tag),
 							onAddTag: (typeId, name) => addTagNamed(typeId, name)
-						}) : null, !pageLeaving && !settled && !gridFiles.length ? /* @__PURE__ */ jsx("div", {
+						}) : null, !pageLeaving && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
-					}) : null, !pageLeaving && settled && readyKey === navKey && !gridFiles.length ? /* @__PURE__ */ jsx("p", {
+					}) : null, !pageLeaving && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: cloudSearch ? "沒有找到檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
