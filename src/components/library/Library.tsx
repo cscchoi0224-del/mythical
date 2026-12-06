@@ -12,7 +12,7 @@ import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
-import { mergeNameBook, patchCachedName, readCachedListAhead, readLocalList, seedNameBook, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { deleteCachedList, deleteLocalList, patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -26,7 +26,7 @@ import { TagFilter } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected } from "@/lib/library/dom";
-import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
+import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { arrange, isStarredFile, mergeFiles, orderOf, publishList, snapKey } from "@/lib/library/present";
 import { onIdle } from "@/lib/library/idle";
 
@@ -248,34 +248,6 @@ export function Library() {
 		for (const entry of prefetched.current.values()) patchEntry(entry);
 		setFiles((current) => paintNames(current));
 		void patchCachedName(id, name);
-		void mergeNameBook({ [id]: name });
-	}
-	function learnNames(files) {
-		if (!files?.length) return;
-		const map = renamedRef.current;
-		const patch = {};
-		for (const file of files) {
-			if (!file?.id || !file.name || map.get(file.id) === file.name) continue;
-			map.set(file.id, file.name);
-			patch[file.id] = file.name;
-		}
-		if (!Object.keys(patch).length) return;
-		for (const [key, entry] of listCache.current) {
-			if (!key.startsWith("all:") && !key.startsWith("star:") && !key.startsWith("trash:")) continue;
-			if (!entry?.files?.length) continue;
-			const next = paintNames(entry.files);
-			if (next !== entry.files) entry.files = next;
-		}
-		setFiles((current) => paintNames(current));
-		void mergeNameBook(patch);
-	}
-	function paintList(key, files) {
-		const painted = paintNames(files);
-		if (painted !== files) {
-			const entry = listCache.current.get(key);
-			if (entry) entry.files = painted;
-		}
-		return painted;
 	}
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
@@ -377,9 +349,8 @@ export function Library() {
 			page.token = result.nextPageToken || "";
 			page.done = !page.token;
 			setFiles((current) => {
-				const merged = mergeFiles(current, result.files ?? []);
-				const stored = publishList(listCache.current, page.navKey, merged, page.done);
-				const next = paintList(page.navKey, stored);
+				const next = paintNames(mergeFiles(current, result.files ?? []));
+				publishList(listCache.current, page.navKey, next, page.done);
 				if (desktopBridge()) {
 					const shown = listCache.current.get(page.navKey);
 					if (shown) void writeCachedList(page.navKey, shown);
@@ -653,10 +624,9 @@ export function Library() {
 					return;
 				}
 				if (result.creds) current = result.creds;
-				all = mergeFiles(all, result.files ?? []);
-				if (scope === "folder") learnNames(all);
+				all = paintNames(mergeFiles(all, result.files ?? []));
 				token = result.nextPageToken ?? "";
-				const shown = paintList(navKey, publishList(listCache.current, navKey, all, !token));
+				const shown = publishList(listCache.current, navKey, all, !token);
 				if (id !== requestId.current) return;
 				setFiles(shown);
 				setSettled(true);
@@ -725,7 +695,8 @@ export function Library() {
 		if (!creds) return;
 		const run = ++starSync.current;
 		let cancel = false;
-		void (async () => {
+		const timer = window.setTimeout(() => {
+			void (async () => {
 			let current = creds;
 			let token = "";
 			const found = new Set();
@@ -761,34 +732,12 @@ export function Library() {
 				return next;
 			});
 		})();
+		}, 800);
 		return () => {
 			cancel = true;
+			window.clearTimeout(timer);
 		};
 	}, [credsUser, noteAuth, prefsReady]);
-	useEffect(() => {
-		let cancel = false;
-		void seedNameBook().then((book) => {
-			if (cancel || !book) return;
-			const map = renamedRef.current;
-			let changed = false;
-			for (const [id, name] of Object.entries(book)) {
-				if (!id || !name || map.has(id)) continue;
-				map.set(id, name);
-				changed = true;
-			}
-			if (!changed) return;
-			for (const [key, entry] of listCache.current) {
-				if (!key.startsWith("all:") && !key.startsWith("star:") && !key.startsWith("trash:")) continue;
-				if (!entry?.files?.length) continue;
-				const next = paintNames(entry.files);
-				if (next !== entry.files) entry.files = next;
-			}
-			setFiles((current) => paintNames(current));
-		});
-		return () => {
-			cancel = true;
-		};
-	}, []);
 	useEffect(() => {
 		if (!prefsReady) return;
 		writeSlidePref(slideAuto, slidePace);
@@ -822,7 +771,8 @@ export function Library() {
 			const slide = readSlidePref();
 			setSlideAuto(slide.auto);
 			setSlidePace(slide.pace);
-			setStarBook(readStars());
+			writeStars({});
+			setStarBook({});
 			setTagBook(readTagBook());
 			setHandOrder(readHand());
 			setCovers(readCovers());
@@ -1023,10 +973,8 @@ export function Library() {
 					prefetching.current.delete(oldest);
 				}
 			}
-			const files = result.files ?? [];
-			learnNames(files);
 			prefetched.current.set(key, {
-				files: paintNames(files),
+				files: paintNames(result.files ?? []),
 				done: !result.nextPageToken
 			});
 		}).catch(() => {
@@ -1745,6 +1693,27 @@ export function Library() {
 		prefetched.current.delete(navKeyRef.current);
 		prefetching.current.delete(navKeyRef.current);
 		replaceList.current = true;
+	}
+	async function clearCurrentCache() {
+		const key = navKeyRef.current;
+		listCache.current.delete(key);
+		prefetched.current.delete(key);
+		prefetching.current.delete(key);
+		replaceList.current = true;
+		setFiles([]);
+		setError("");
+		setSettled(false);
+		setNote("正在清除快取…");
+		if (view === "local") {
+			const downloads = await loadDownloads();
+			const saved = downloads.readDownloadPath();
+			if (saved?.path) {
+				const relative = localAt === "local-root" ? "" : localAt.slice("local-root/".length);
+				await deleteLocalList(`disk:${saved.path}:${relative}:${sort}`);
+			}
+		} else await deleteCachedList(key);
+		await load();
+		setNote("已清除這個頁面的快取。");
 	}
 	async function mutate(run, okNote) {
 		const creds = useShelf.getState().creds;
@@ -2803,6 +2772,12 @@ export function Library() {
 									"aria-label": "重新整理",
 									onClick: () => void load(),
 									children: /* @__PURE__ */ jsx(RefreshCw, { className: "size-4" })
+								}),
+								/* @__PURE__ */ jsx("button", {
+									type: "button",
+									className: "h-10 shrink-0 rounded-lg border border-line px-3 text-sm",
+									onClick: () => void clearCurrentCache(),
+									children: "清除快取"
 								})
 							]
 						}),
@@ -3161,6 +3136,16 @@ export function Library() {
 								load();
 							},
 							children: [/* @__PURE__ */ jsx(RefreshCw, { className: "size-4" }), "重新整理"]
+						}) : null,
+						!menuTarget ? /* @__PURE__ */ jsxs("button", {
+							type: "button",
+							role: "menuitem",
+							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
+							onClick: () => {
+								setFileMenu(null);
+								void clearCurrentCache();
+							},
+							children: [/* @__PURE__ */ jsx(X, { className: "size-4" }), "清除快取"]
 						}) : null,
 						view === "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
