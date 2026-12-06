@@ -1,6 +1,9 @@
 // Ported from the previous 片匣 build. Logic is unchanged.
 // @ts-nocheck
 import { createHash, createHmac } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { isImage, isVideo } from "@/lib/files";
 
 const CLIENT_ID = "YNxT9w7GMdWvEOKa";
@@ -831,13 +834,94 @@ async function login(input) {
 	};
 }
 const searchIndex = new Map();
-function searchBucket(userId) {
-	let bucket = searchIndex.get(userId);
-	if (!bucket) {
-		bucket = { byId: new Map(), pending: [], queued: new Set(), done: new Set(), running: false, at: Date.now() };
-		searchIndex.set(userId, bucket);
+const searchLoads = new Map();
+const searchSaves = new Map();
+function emptyBucket() {
+	return { byId: new Map(), pending: [], queued: new Set(), done: new Set(), running: false, at: Date.now() };
+}
+function indexFile(userId) {
+	const safe = String(userId || "user").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "user";
+	const root = process.env.MYTHICAL_DATA || path.join(os.tmpdir(), "mythical");
+	return path.join(root, "search-index", `${safe}.json`);
+}
+function packSearchFile(file) {
+	return {
+		id: file.id,
+		name: file.name,
+		kind: file.kind,
+		size: file.size || 0,
+		modifiedTime: file.modifiedTime || "",
+		thumbnailLink: file.thumbnailLink || "",
+		thumbAlt: file.thumbAlt || "",
+		category: file.category || "",
+		mimeType: file.mimeType || "",
+		extension: file.extension || "",
+		duration: file.duration || 0,
+		width: file.width || 0,
+		height: file.height || 0,
+		starred: Boolean(file.starred),
+		parentId: file.parentId || "",
+		platform: file.platform || ""
+	};
+}
+async function loadBucket(userId) {
+	try {
+		const data = JSON.parse(await readFile(indexFile(userId), "utf8"));
+		const bucket = emptyBucket();
+		bucket.at = Number(data.at) || Date.now();
+		for (const id of data.done || []) {
+			if (id === "" || typeof id === "string") bucket.done.add(id);
+		}
+		for (const job of data.pending || []) {
+			if (!job || typeof job.id !== "string") continue;
+			bucket.pending.push({ id: job.id, token: String(job.token || "") });
+			bucket.queued.add(job.id);
+		}
+		for (const file of data.files || []) {
+			if (!file?.id || !file?.name) continue;
+			bucket.byId.set(file.id, file);
+			if (file.kind === "drive#folder") bucket.queued.add(file.id);
+		}
+		for (const id of bucket.done) bucket.queued.add(id);
+		return bucket;
+	} catch {
+		return emptyBucket();
 	}
-	return bucket;
+}
+async function writeBucket(userId, bucket) {
+	const file = indexFile(userId);
+	const body = JSON.stringify({
+		at: bucket.at,
+		done: [...bucket.done],
+		pending: bucket.pending.map((job) => ({ id: job.id, token: job.token || "" })),
+		files: [...bucket.byId.values()].map(packSearchFile)
+	});
+	await mkdir(path.dirname(file), { recursive: true });
+	const temp = `${file}.${process.pid}.tmp`;
+	await writeFile(temp, body);
+	await rename(temp, file);
+}
+function scheduleSave(userId, bucket) {
+	const prev = searchSaves.get(userId);
+	if (prev) clearTimeout(prev);
+	searchSaves.set(userId, setTimeout(() => {
+		searchSaves.delete(userId);
+		void writeBucket(userId, bucket).catch(() => {});
+	}, 600));
+}
+async function searchBucket(userId) {
+	const existing = searchIndex.get(userId);
+	if (existing) return existing;
+	let loading = searchLoads.get(userId);
+	if (!loading) {
+		loading = loadBucket(userId).then((bucket) => {
+			searchIndex.set(userId, bucket);
+			searchLoads.delete(userId);
+			return bucket;
+		});
+		searchLoads.set(userId, loading);
+	}
+	return loading;
 }
 function queueFolder(bucket, id) {
 	if (bucket.done.has(id) || bucket.queued.has(id)) return;
@@ -922,12 +1006,7 @@ async function searchDeep(input) {
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
 	const userId = creds.userId || creds.accessToken.slice(0, 24);
-	const raw = String(input.pageToken || "");
-	let bucket = searchBucket(userId);
-	if (!raw.startsWith("walk:") && bucket.pending.length === 0 && bucket.done.size && Date.now() - bucket.at > 180000) {
-		searchIndex.delete(userId);
-		bucket = searchBucket(userId);
-	}
+	const bucket = await searchBucket(userId);
 	const rootId = input.inFolder && input.parentId ? input.parentId : "";
 	queueFolder(bucket, rootId);
 	const query = searchQuery(input);
@@ -968,6 +1047,10 @@ async function searchDeep(input) {
 	}
 	} finally {
 		bucket.running = false;
+		if (hops) {
+			if (!bucket.pending.length) void writeBucket(userId, bucket).catch(() => {});
+			else scheduleSave(userId, bucket);
+		}
 	}
 	const hits = searchHits(bucket, query, rootId);
 	if (!hits.length && failure && !bucket.byId.size) return failure;
