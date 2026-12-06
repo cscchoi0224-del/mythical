@@ -422,47 +422,62 @@ export function Library() {
 		const timer = window.setTimeout(() => {
 			const creds = useShelf.getState().creds;
 			if (!creds || seq !== searchSeq.current) return;
-			void pikpakList({ data: {
-				creds,
-				parentId: parent,
-				scope: "all",
-				pages: 2,
-				nameMatch: word || void 0,
-				searchFilter: searchFilter || void 0,
-				inFolder,
-				limit: 100,
-				thumb: "medium"
-			} }).then((result) => {
-				if (seq !== searchSeq.current) return;
-				noteAuth(result);
-				setSearchBusy(false);
-				if (!result.ok) {
-					setSearchHits([]);
-					searchPage.current = null;
-					setNote(result.message || "搜索失敗。");
-					return;
+			void (async () => {
+				let credsNow = creds;
+				let token = "";
+				let all = [];
+				try {
+					for (let round = 0; round < 12 && seq === searchSeq.current; round += 1) {
+						const result = await pikpakList({ data: {
+							creds: credsNow,
+							parentId: parent,
+							scope: "all",
+							pages: 1,
+							pageToken: token || void 0,
+							nameMatch: word || void 0,
+							searchFilter: searchFilter || void 0,
+							inFolder,
+							limit: 100,
+							thumb: "medium"
+						} });
+						if (seq !== searchSeq.current) return;
+						noteAuth(result);
+						if (!result.ok) {
+							setSearchHits(all);
+							setSearchBusy(false);
+							searchPage.current = null;
+							setNote(result.message || "搜索失敗。");
+							return;
+						}
+						credsNow = result.creds || credsNow;
+						all = mergeFiles(all, result.files ?? []);
+						if (all.length) setSearchHits(all.slice());
+						token = result.nextPageToken || "";
+						if (!token.startsWith("walk:") || all.length >= 80) break;
+					}
+					if (seq !== searchSeq.current) return;
+					setSearchHits(all);
+					setSearchBusy(false);
+					searchPage.current = token.startsWith("walk:") ? {
+						token,
+						creds: credsNow,
+						parent,
+						word,
+						filter: searchFilter,
+						inFolder,
+						busy: false
+					} : null;
+					if (word) setSearchHistory((current) => {
+						const next = [word, ...current.filter((item) => item !== word)].slice(0, 12);
+						writeSearchHistory(next);
+						return next;
+					});
+				} catch {
+					if (seq !== searchSeq.current) return;
+					setSearchBusy(false);
+					setNote("搜索失敗。");
 				}
-				setSearchHits(result.files ?? []);
-				const token = result.nextPageToken || "";
-				searchPage.current = token ? {
-					token,
-					creds: result.creds || creds,
-					parent,
-					word,
-					filter: searchFilter,
-					inFolder,
-					busy: false
-				} : null;
-				if (word) setSearchHistory((current) => {
-					const next = [word, ...current.filter((item) => item !== word)].slice(0, 12);
-					writeSearchHistory(next);
-					return next;
-				});
-			}).catch(() => {
-				if (seq !== searchSeq.current) return;
-				setSearchBusy(false);
-				setNote("搜索失敗。");
-			});
+			})();
 		}, 280);
 		return () => window.clearTimeout(timer);
 	}, [inPinsFolder, noteAuth, parentId, pinAt, query, searchFilter, searchInFolder, view]);

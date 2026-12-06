@@ -1,6 +1,7 @@
 // Ported from the previous 片匣 build. Logic is unchanged.
 // @ts-nocheck
 import { createHash, createHmac } from "node:crypto";
+import { isImage, isVideo } from "@/lib/files";
 
 const CLIENT_ID = "YNxT9w7GMdWvEOKa";
 const CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg";
@@ -829,7 +830,121 @@ async function login(input) {
 		creds
 	};
 }
+function searchHit(file, word, pick) {
+	if (pick === "folder" && file.kind !== "drive#folder") return false;
+	if (pick === "star" && !file.starred) return false;
+	if (pick === "image" && !isImage(file)) return false;
+	if (pick === "video" && !isVideo(file)) return false;
+	if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") {
+		if (String(file.category || "").toUpperCase() !== pick.toUpperCase()) return false;
+	}
+	if (word && !String(file.name || "").toLowerCase().includes(word)) return false;
+	return Boolean(word || pick);
+}
+async function drivePage(creds, parentId, pageToken, extra) {
+	const filters = {
+		phase: { eq: "PHASE_TYPE_COMPLETE" },
+		trashed: { eq: false },
+		...extra
+	};
+	const params = {
+		thumbnail_size: "SIZE_MEDIUM",
+		limit: "100",
+		with_audit: "true",
+		filters: JSON.stringify(filters)
+	};
+	if (pageToken) params.page_token = pageToken;
+	if (parentId) params.parent_id = parentId;
+	const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);
+	if (!result || typeof result !== "object") return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
+	if ("ok" in result) return result;
+	if (!result.creds) return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
+	const files = Array.isArray(result.body.files) ? result.body.files.map(mapFile).filter(Boolean) : [];
+	return {
+		ok: true,
+		files,
+		nextPageToken: str(result.body.next_page_token),
+		creds: result.creds
+	};
+}
+async function listPaged(creds, parentId, extra, maxPages) {
+	const files = [];
+	let token = "";
+	for (let page = 0; page < maxPages; page += 1) {
+		const result = await drivePage(creds, parentId, token, extra);
+		if (!result?.ok) return result;
+		creds = result.creds || creds;
+		files.push(...result.files);
+		token = result.nextPageToken || "";
+		if (!token) break;
+	}
+	return { ok: true, files, creds };
+}
+function packWalk(queue) {
+	const raw = JSON.stringify(queue.slice(0, 50));
+	return raw.length < 3800 ? `walk:${raw}` : `walk:${JSON.stringify(queue.slice(0, 24))}`;
+}
+async function searchDeep(input) {
+	let creds = input.creds;
+	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
+	const word = String(input.nameMatch || "").trim().toLowerCase();
+	const pick = input.searchFilter || "";
+	const raw = String(input.pageToken || "");
+	let queue = [];
+	if (raw.startsWith("walk:")) {
+		try {
+			const parsed = JSON.parse(raw.slice(5));
+			if (Array.isArray(parsed)) queue = parsed.filter((id) => id === "" || typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id));
+		} catch {
+			queue = [];
+		}
+	} else queue = [input.inFolder && input.parentId ? input.parentId : ""];
+	const hits = [];
+	const seen = new Set();
+	let hops = 0;
+	while (queue.length && hits.length < 80 && hops < 9) {
+		const batch = queue.splice(0, 3);
+		hops += batch.length;
+		const pages = await Promise.all(batch.map(async (parentId) => {
+			const folders = await listPaged(creds, parentId, { kind: { eq: "drive#folder" } }, 2);
+			if (!folders?.ok) return folders;
+			if (pick === "folder") return { folders, matched: folders };
+			const extra = {};
+			if (word) extra.name = { match: word };
+			if (pick === "star") extra.system_tag = { in: "STAR" };
+			else if (pick === "image") extra.category = { in: "IMAGE" };
+			else if (pick === "video") extra.category = { in: "VIDEO" };
+			else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") extra.category = { in: pick.toUpperCase() };
+			const matched = await listPaged(folders.creds || creds, parentId, extra, 2);
+			return matched?.ok ? { folders, matched } : matched;
+		}));
+		for (const page of pages) {
+			if (!page?.ok && !page?.folders) return page;
+			if (page?.folders && !page.folders.ok) return page.folders;
+			if (page?.matched && !page.matched.ok) return page.matched;
+			const folders = page.folders;
+			const matched = page.matched;
+			creds = matched?.creds || folders?.creds || creds;
+			for (const file of folders?.files || []) {
+				if (file?.kind !== "drive#folder" || seen.has(file.id)) continue;
+				seen.add(file.id);
+				queue.push(file.id);
+			}
+			for (const file of matched?.files || []) {
+				if (!file || !searchHit(file, word, pick) || hits.some((hit) => hit.id === file.id)) continue;
+				hits.push(file);
+			}
+		}
+	}
+	return {
+		ok: true,
+		files: hits,
+		nextPageToken: queue.length ? packWalk(queue) : "",
+		creds
+	};
+}
 async function listFiles(input) {
+	if (String(input.nameMatch || "").trim() || input.searchFilter || String(input.pageToken || "").startsWith("walk:")) return searchDeep(input);
 	const wide = input.scope === "all" || input.scope === "star";
 	const trash = input.scope === "trash";
 	const searching = Boolean(String(input.nameMatch || "").trim() || input.searchFilter);
