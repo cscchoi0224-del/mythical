@@ -87,6 +87,15 @@ export const FileGrid = memo(function FileGrid({
   };
   useEffect(() => {
     const node = parentRef.current;
+    if (!node) return;
+    virtualizer.measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => virtualizer.measure());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [virtualizer, cardSize]);
+  useEffect(() => {
+    const node = parentRef.current;
     if (!node || !files.length || paging) return;
     const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
     if (gap > 700) return;

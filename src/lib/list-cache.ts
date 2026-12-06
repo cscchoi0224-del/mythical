@@ -124,6 +124,7 @@ self.onmessage = (event) => {
   const data = event.data || {};
   const id = data.id;
   const key = data.key;
+  const headOnly = !!data.headOnly;
   const open = indexedDB.open("phoenix-lists", 2);
   open.onerror = () => self.postMessage({ id, phase: "full", files: null });
   open.onsuccess = () => {
@@ -142,6 +143,11 @@ self.onmessage = (event) => {
         return;
       }
       const done = !!value.done;
+      if (headOnly) {
+        self.postMessage({ id, phase: "head", files: files.slice(0, ${HEAD_COUNT}) });
+        self.postMessage({ id, phase: "full", files: null });
+        return;
+      }
       if (files.length <= ${HEAD_COUNT}) {
         self.postMessage({ id, phase: "full", files, done });
         return;
@@ -184,11 +190,12 @@ function cacheWorker(): Worker | null {
   }
 }
 
-/** 先把第一屏交回主執行緒，整包稍後再來。大清單的解析留在 worker。 */
+/** 先把第一屏交回主執行緒。headOnly 時不把整包清單送回主執行緒。 */
 export function readCachedListAhead(
   key: string,
   onHead: (files: CloudFile[]) => void,
   onFull: (entry: CachedList | null) => void,
+  headOnly = false,
 ): () => void {
   let live = true;
   const head = (files: CloudFile[]) => {
@@ -204,6 +211,11 @@ export function readCachedListAhead(
         full(null);
         return;
       }
+      if (headOnly) {
+        head(entry.files.slice(0, HEAD_COUNT));
+        full(null);
+        return;
+      }
       if (entry.files.length > HEAD_COUNT) head(entry.files.slice(0, HEAD_COUNT));
       window.setTimeout(() => full(entry), entry.files.length > HEAD_COUNT ? 32 : 0);
     });
@@ -213,7 +225,7 @@ export function readCachedListAhead(
   }
   const id = ++workerSeq;
   workerJobs.set(id, { head, full });
-  host.postMessage({ id, key });
+  host.postMessage({ id, key, headOnly });
   return () => {
     live = false;
     workerJobs.delete(id);

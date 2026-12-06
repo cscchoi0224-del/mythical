@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
@@ -220,33 +220,30 @@ export function Library() {
 	const localPage = useRef(null);
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
-	const renamedRef = useRef(new Map());
 	const starredOverrideRef = useRef({});
 	const starSync = useRef(0);
 	starredOverrideRef.current = starredOverride;
-	function paintNames(list) {
-		const map = renamedRef.current;
-		if (!map.size || !list?.length) return list;
-		let changed = false;
-		const next = list.map((file) => {
-			const name = map.get(file.id);
-			if (!name || file.name === name) return file;
-			changed = true;
-			return { ...file, name };
-		});
-		return changed ? next : list;
-	}
 	function rememberName(id, name) {
 		if (!id || !name) return;
-		renamedRef.current.set(id, name);
-		const patchEntry = (entry) => {
-			if (!entry?.files?.length) return;
-			const files = paintNames(entry.files);
-			if (files !== entry.files) entry.files = files;
+		const patchList = (list) => {
+			if (!list?.length) return list;
+			let changed = false;
+			const next = list.map((file) => {
+				if (file.id !== id || file.name === name) return file;
+				changed = true;
+				return { ...file, name };
+			});
+			return changed ? next : list;
 		};
-		for (const entry of listCache.current.values()) patchEntry(entry);
-		for (const entry of prefetched.current.values()) patchEntry(entry);
-		setFiles((current) => paintNames(current));
+		for (const entry of listCache.current.values()) {
+			const files = patchList(entry.files);
+			if (files !== entry.files) entry.files = files;
+		}
+		for (const entry of prefetched.current.values()) {
+			const files = patchList(entry.files);
+			if (files !== entry.files) entry.files = files;
+		}
+		setFiles((current) => patchList(current));
 		void patchCachedName(id, name);
 	}
 	const [localPaging, setLocalPaging] = useState(false);
@@ -349,7 +346,7 @@ export function Library() {
 			page.token = result.nextPageToken || "";
 			page.done = !page.token;
 			setFiles((current) => {
-				const next = paintNames(mergeFiles(current, result.files ?? []));
+				const next = mergeFiles(current, result.files ?? []);
 				publishList(listCache.current, page.navKey, next, page.done);
 				if (desktopBridge()) {
 					const shown = listCache.current.get(page.navKey);
@@ -533,21 +530,11 @@ export function Library() {
 		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (cached && !listCache.current.has(navKey)) listCache.current.set(navKey, cached);
 		if (cached) {
-			const painted = paintNames(cached.files);
-			if (painted !== cached.files) cached.files = painted;
-			const rows = cached.files;
-			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
+			const rows = cached.files.length > SCREEN_FILES ? cached.files.slice(0, SCREEN_FILES) : cached.files;
+			if (rows !== cached.files) listCache.current.set(navKey, { files: rows, done: false });
+			setFiles(rows);
 			setSettled(true);
 			setReadyKey(navKey);
-			if (rows.length > SCREEN_FILES) {
-				onIdle(() => {
-					if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
-					startTransition(() => {
-						if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
-						setFiles(rows);
-					});
-				}, 48);
-			}
 		} else {
 			setError("");
 			setSettled(false);
@@ -556,23 +543,12 @@ export function Library() {
 		if (bulk && !cached && !replace) {
 			readCachedListAhead(navKey, (head) => {
 				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
-				setFiles(paintNames(head));
+				const screen = head.length > SCREEN_FILES ? head.slice(0, SCREEN_FILES) : head;
+				listCache.current.set(navKey, { files: screen, done: false });
+				setFiles(screen);
 				setSettled(true);
 				setReadyKey(navKey);
-			}, (disk) => {
-				if (id !== requestId.current || !disk?.files.length || listCache.current.has(navKey)) return;
-				const painted = paintNames(disk.files);
-				if (painted !== disk.files) disk.files = painted;
-				listCache.current.set(navKey, disk);
-				const apply = () => {
-					if (id !== requestId.current) return;
-					setFiles(disk.files);
-					setSettled(true);
-					setReadyKey(navKey);
-				};
-				if (disk.files.length > SCREEN_FILES) startTransition(apply);
-				else apply();
-			});
+			}, () => {}, true);
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const scope = view === "all" || view === "star" || view === "trash" ? view : "folder";
@@ -624,7 +600,7 @@ export function Library() {
 					return;
 				}
 				if (result.creds) current = result.creds;
-				all = paintNames(mergeFiles(all, result.files ?? []));
+				all = mergeFiles(all, result.files ?? []);
 				token = result.nextPageToken ?? "";
 				const shown = publishList(listCache.current, navKey, all, !token);
 				if (id !== requestId.current) return;
@@ -974,7 +950,7 @@ export function Library() {
 				}
 			}
 			prefetched.current.set(key, {
-				files: paintNames(result.files ?? []),
+				files: result.files ?? [],
 				done: !result.nextPageToken
 			});
 		}).catch(() => {
