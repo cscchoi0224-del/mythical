@@ -837,7 +837,7 @@ async function listFiles(input) {
 		trashed: { eq: trash }
 	};
 	if (input.filesOnly) filters.kind = { eq: "drive#file" };
-	else if (!trash && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
+	else if (!trash && input.scope !== "all" && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
 	if (input.scope === "star") filters.system_tag = { in: "STAR" };
 	if (input.namePrefix) filters.name = { prefix: input.namePrefix };
 	const bursts = Math.min(12, Math.max(1, input.pages ?? 1));
@@ -851,9 +851,9 @@ async function listFiles(input) {
 			thumbnail_size: input.thumb === "medium" ? "SIZE_MEDIUM" : "SIZE_LARGE",
 			limit: String(Math.min(100, Math.max(1, Number(input.limit) || (input.sample ? 30 : wide ? 50 : 100)))),
 			with_audit: "true",
-			page_token: pageToken,
 			filters: JSON.stringify(filters)
 		};
+		if (pageToken) params.page_token = pageToken;
 		if (wide || trash || input.anywhere) params.parent_id = "*";
 		else if (input.parentId) params.parent_id = input.parentId;
 		const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);
@@ -861,7 +861,10 @@ async function listFiles(input) {
 		if ("ok" in result) return result;
 		if (!result.creds) return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
 		creds = result.creds;
-		if (Array.isArray(result.body.files)) for (const file of result.body.files.map(mapFile)) {
+		const mapped = Array.isArray(result.body.files) ? result.body.files.map(mapFile).filter(Boolean) : [];
+		const onlyFiles = input.scope === "all" ? mapped.filter((file) => file.kind === "drive#file") : mapped;
+		const batch = input.scope === "all" && onlyFiles.length ? onlyFiles : mapped;
+		for (const file of batch) {
 			if (!file || seen.has(file.id)) continue;
 			if (input.scope === "star") file.starred = true;
 			seen.add(file.id);
@@ -869,6 +872,16 @@ async function listFiles(input) {
 		}
 		pageToken = str(result.body.next_page_token);
 		if (!pageToken) break;
+	}
+	if (input.scope === "all" && !files.length) {
+		const root = await listFiles({
+			...input,
+			scope: "folder",
+			parentId: "",
+			pageToken: ""
+		});
+		if (!root?.ok) return root;
+		return { ...root, nextPageToken: "" };
 	}
 	return {
 		ok: true,

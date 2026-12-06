@@ -592,7 +592,7 @@ export function Library() {
 					creds: current,
 					parentId: parent,
 					scope,
-					pages: all.length ? wideList ? 2 : 8 : 1,
+					pages: all.length ? wideList ? 2 : 8 : view === "all" ? 4 : 1,
 					pageToken: token || void 0,
 					order: orderOf(sort),
 					limit: 100,
