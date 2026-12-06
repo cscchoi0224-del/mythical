@@ -145,7 +145,11 @@ export function publishList<T extends { id: string; thumbnailLink?: string; thum
   done: boolean,
 ): T[] {
   const prev = cache.get(key);
-  const files = prev && !done && incoming.length < prev.files.length ? enrichFiles(prev.files, incoming) : incoming;
+  const files = !incoming.length && prev?.files.length
+    ? prev.files
+    : prev && !done && incoming.length < prev.files.length
+      ? enrichFiles(prev.files, incoming)
+      : incoming;
   if (!cache.has(key) && cache.size >= 48) {
     const oldest = cache.keys().next().value;
     if (oldest) cache.delete(oldest);

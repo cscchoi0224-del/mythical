@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
@@ -530,11 +530,19 @@ export function Library() {
 		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (cached && !listCache.current.has(navKey)) listCache.current.set(navKey, cached);
 		if (cached) {
-			const rows = cached.files.length > SCREEN_FILES ? cached.files.slice(0, SCREEN_FILES) : cached.files;
-			if (rows !== cached.files) listCache.current.set(navKey, { files: rows, done: false });
-			setFiles(rows);
+			const rows = cached.files;
+			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
 			setSettled(true);
 			setReadyKey(navKey);
+			if (rows.length > SCREEN_FILES) {
+				onIdle(() => {
+					if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
+					startTransition(() => {
+						if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
+						setFiles(rows);
+					});
+				}, 48);
+			}
 		} else {
 			setError("");
 			setSettled(false);
@@ -543,12 +551,21 @@ export function Library() {
 		if (bulk && !cached && !replace) {
 			readCachedListAhead(navKey, (head) => {
 				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
-				const screen = head.length > SCREEN_FILES ? head.slice(0, SCREEN_FILES) : head;
-				listCache.current.set(navKey, { files: screen, done: false });
-				setFiles(screen);
+				setFiles(head);
 				setSettled(true);
 				setReadyKey(navKey);
-			}, () => {}, true);
+			}, (disk) => {
+				if (id !== requestId.current || !disk?.files.length || listCache.current.has(navKey)) return;
+				listCache.current.set(navKey, disk);
+				const apply = () => {
+					if (id !== requestId.current) return;
+					setFiles(disk.files);
+					setSettled(true);
+					setReadyKey(navKey);
+				};
+				if (disk.files.length > SCREEN_FILES) startTransition(apply);
+				else apply();
+			});
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const scope = view === "all" || view === "star" || view === "trash" ? view : "folder";
@@ -600,7 +617,15 @@ export function Library() {
 					return;
 				}
 				if (result.creds) current = result.creds;
-				all = mergeFiles(all, result.files ?? []);
+				const incoming = result.files ?? [];
+				if (!incoming.length) {
+					setSettled(true);
+					setReadyKey(navKey);
+					remember(!token);
+					if (cloudPage.current) cloudPage.current.busy = false;
+					return;
+				}
+				all = mergeFiles(all, incoming);
 				token = result.nextPageToken ?? "";
 				const shown = publishList(listCache.current, navKey, all, !token);
 				if (id !== requestId.current) return;
@@ -613,7 +638,7 @@ export function Library() {
 			if (cloudPage.current) cloudPage.current.busy = false;
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
-				if (shown) onIdle(() => {
+				if (shown?.files.length) onIdle(() => {
 					void writeCachedList(navKey, shown);
 				}, 600);
 			}
