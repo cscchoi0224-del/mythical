@@ -118,12 +118,13 @@ async function shellThumbs(jobs) {
   await fs.promises.rm(script, { force: true }).catch(() => undefined);
 }
 
-function grab(video, dest) {
+function grab(video, dest, low) {
   const mpv = mpvBin();
   const cwd = path.dirname(mpv);
   const remote = /^https?:\/\//i.test(String(video || ""));
   const net = remote ? ["--user-agent=Mozilla/5.0", "--referrer=https://mypikpak.com/"] : [];
-  const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", ...net];
+  const small = low ? ["--vf=scale=320:-2", "--vd-lavc-fast", "--vd-lavc-skiploopfilter=all"] : [];
+  const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", ...small, ...net];
   const attempts = [
     [video, ...base, "--start=1", "--of=mjpeg"],
     [video, "--vo=null", ...base, "--start=0.2", "--of=mjpeg"],
@@ -148,19 +149,17 @@ async function jpegFile(file) {
   return true;
 }
 
-async function asData(file, video) {
-  if (!(await jpegFile(file))) {
-    const ok = await grab(video, file);
-    if (!ok || !(await jpegFile(file))) return "";
-  }
-  let data = await fs.promises.readFile(file);
-  if (data.length > 500000) {
+async function asData(file, video, low) {
+  const cap = low ? 90000 : 500000;
+  let data = null;
+  if (await jpegFile(file)) data = await fs.promises.readFile(file);
+  if (!data || data.length > cap) {
     await fs.promises.rm(file, { force: true }).catch(() => undefined);
-    const ok = await grab(video, file);
+    const ok = await grab(video, file, low);
     if (!ok || !(await jpegFile(file))) return "";
     data = await fs.promises.readFile(file);
   }
-  if (data.length < 32 || data.length > 500000) return "";
+  if (data.length < 32 || data.length > cap) return "";
   return `data:image/jpeg;base64,${data.toString("base64")}`;
 }
 
@@ -225,7 +224,7 @@ async function frameOf(cacheDir, id, url) {
   if (!cacheDir || !id || !/^https?:\/\//i.test(String(url || ""))) return "";
   await fs.promises.mkdir(cacheDir, { recursive: true });
   const key = crypto.createHash("sha1").update(String(id)).digest("hex");
-  return asData(path.join(cacheDir, `cloud-${key}.jpg`), url);
+  return asData(path.join(cacheDir, `cloud-sm-${key}.jpg`), url, true);
 }
 
 module.exports = { thumbs, frameOf };
