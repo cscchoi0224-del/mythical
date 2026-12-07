@@ -837,6 +837,7 @@ function installBrowser(win, readHome) {
     const contents = tab.view.webContents;
     watchSide(contents);
     watchCopy(contents);
+    watchZoom(contents);
     watchFade(contents, () => tab.id === activeId && !(settingsView && win.getBrowserViews().includes(settingsView)));
     const touch = () => push();
     contents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
@@ -995,6 +996,33 @@ function installBrowser(win, readHome) {
   function relayAsks() {
     const payload = asks.map((item) => ({ url: item.url, name: magnetName(item.url), kind: linkKind(item.url), message: item.message || "" }));
     if (dockView && !dockView.webContents.isDestroyed()) dockView.webContents.send("browser:magnet-ask", payload);
+  }
+
+  function watchZoom(contents) {
+    const clamp = (value) => Math.round(Math.min(3, Math.max(0.5, value)) * 100) / 100;
+    contents.on("zoom-changed", (_event, direction) => {
+      if (contents.isDestroyed()) return;
+      const step = direction === "in" ? 0.1 : -0.1;
+      contents.setZoomFactor(clamp(contents.getZoomFactor() + step));
+    });
+    contents.on("before-input-event", (event, input) => {
+      if (!input || input.type !== "keyDown" || !(input.control || input.meta) || input.alt || input.shift) return;
+      const key = String(input.key || "");
+      if (key === "0") {
+        contents.setZoomFactor(1);
+        event.preventDefault();
+        return;
+      }
+      if (key === "=" || key === "+" || key === "Add") {
+        contents.setZoomFactor(clamp(contents.getZoomFactor() + 0.1));
+        event.preventDefault();
+        return;
+      }
+      if (key === "-" || key === "Subtract") {
+        contents.setZoomFactor(clamp(contents.getZoomFactor() - 0.1));
+        event.preventDefault();
+      }
+    });
   }
 
   function watchCopy(contents) {
@@ -1400,6 +1428,7 @@ function installBrowser(win, readHome) {
           });
           settingsView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
           watchSide(settingsView.webContents);
+          watchZoom(settingsView.webContents);
           watchFade(settingsView.webContents, () => settingsView && win.getBrowserViews().includes(settingsView));
           paint(settingsView);
           void settingsView.webContents.loadURL(target.href);
