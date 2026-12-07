@@ -13,6 +13,9 @@ local shaders = {}
 local sharp = ""
 local noise = ""
 local nvidia = ""
+local scrubbing = false
+local holds = 0
+local saved_svp = ""
 
 local function script_dir()
   local src = debug.getinfo(1, "S").source or ""
@@ -159,6 +162,7 @@ local function refresh_nvidia()
 end
 
 local function apply()
+  if scrubbing then return end
   if o.svp == "yes" then
     append_nvidia_after_svp()
     return
@@ -187,6 +191,75 @@ local function schedule()
       apply()
     end)
   end
+end
+
+local function svp_clause(raw)
+  for clause in tostring(raw or ""):gmatch("[^,]+") do
+    clause = clause:match("^%s*(.-)%s*$")
+    if clause:lower():find("vapoursynth", 1, true) then return clause end
+  end
+  return ""
+end
+
+local function drop_svp()
+  local raw = mp.get_property("vf") or ""
+  local clause = svp_clause(raw)
+  if clause == "" then return end
+  saved_svp = clause
+  applying = true
+  local label = clause:match("^@([^:]+):")
+  if label then
+    mp.commandv("vf", "remove", "@" .. label)
+  else
+    local list = mp.get_property_native("vf") or {}
+    for index = #list, 1, -1 do
+      local filter = list[index]
+      local blob = ((filter.name or "") .. " " .. (filter.label or "")):lower()
+      if blob:find("vapour", 1, true) then
+        mp.commandv("vf", "remove", tostring(index - 1))
+        break
+      end
+    end
+  end
+  applying = false
+end
+
+local function hold_down()
+  holds = holds + 1
+  if holds ~= 1 then return end
+  scrubbing = true
+  drop_svp()
+end
+
+local function hold_up()
+  if holds > 0 then holds = holds - 1 end
+  if holds > 0 or not scrubbing then return end
+  scrubbing = false
+  local clause = saved_svp
+  saved_svp = ""
+  if clause ~= "" and svp_clause(mp.get_property("vf") or "") == "" then
+    applying = true
+    mp.commandv("vf", "add", clause)
+    applying = false
+  end
+  schedule()
+end
+
+local function bind_seek(key, name, amount, exact)
+  mp.add_forced_key_binding(key, name, function(event)
+    local kind = event and event.event or "down"
+    if kind == "up" then
+      hold_up()
+      return
+    end
+    if kind ~= "down" and kind ~= "repeat" then return end
+    if kind == "down" then hold_down() end
+    if exact then
+      mp.commandv("seek", amount, "relative", "exact")
+    else
+      mp.commandv("seek", amount, "relative", "keyframes")
+    end
+  end, { complex = true })
 end
 
 mp.register_script_message("phoenix-sr", function(on, hdr)
@@ -220,6 +293,10 @@ end)
 
 mp.observe_property("vf", "string", function()
   if applying then return end
+  if scrubbing then
+    drop_svp()
+    return
+  end
   apply()
 end)
 
@@ -235,6 +312,9 @@ end)
 
 mp.register_event("file-loaded", function()
   tries = 0
+  holds = 0
+  scrubbing = false
+  saved_svp = ""
   if o.svp ~= "yes" then mp.set_property("framedrop", "vo") end
   apply()
   schedule()
@@ -247,3 +327,23 @@ end)
 mp.register_event("shutdown", function()
   keep_hdr()
 end)
+
+mp.register_script_message("phoenix-scrub", function(state)
+  if o.svp ~= "yes" then return end
+  if state == "begin" then
+    hold_down()
+  elseif state == "end" then
+    hold_up()
+  end
+end)
+
+if o.svp == "yes" then
+  bind_seek("RIGHT", "phoenix-hold-right", "5", false)
+  bind_seek("LEFT", "phoenix-hold-left", "-5", false)
+  bind_seek("UP", "phoenix-hold-up", "60", false)
+  bind_seek("DOWN", "phoenix-hold-down", "-60", false)
+  bind_seek("Shift+RIGHT", "phoenix-hold-shift-right", "1", true)
+  bind_seek("Shift+LEFT", "phoenix-hold-shift-left", "-1", true)
+  bind_seek("Shift+UP", "phoenix-hold-shift-up", "5", true)
+  bind_seek("Shift+DOWN", "phoenix-hold-shift-down", "-5", true)
+end

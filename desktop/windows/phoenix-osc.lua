@@ -378,6 +378,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   if kind == "down" then
     if zone and zone.kind == "seek" then
       dragging = true
+      mp.commandv("script-message", "phoenix-scrub", "begin")
       seek_at(x)
       visible = true
       render()
@@ -390,7 +391,11 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   if kind ~= "up" and kind ~= "press" then return end
   local was = dragging
   dragging = false
-  if was then sync() return end
+  if was then
+    mp.commandv("script-message", "phoenix-scrub", "end")
+    sync()
+    return
+  end
   zone = hit(x, y)
   if zone and zone.fn then
     act(zone.fn)
@@ -413,6 +418,7 @@ mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
 end)
 
 mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
+  if dragging then mp.commandv("script-message", "phoenix-scrub", "end") end
   dragging = false
   visible = false
   osd:remove()
