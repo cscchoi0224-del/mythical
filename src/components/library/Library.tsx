@@ -416,7 +416,7 @@ export function Library() {
 			setFiles((current) => {
 				const next = mergeFiles(current, found);
 				publishList(listCache.current, page.navKey, next, page.done);
-				if (desktopBridge()) {
+				if (desktopBridge() && !page.navKey.startsWith("all:") && !page.navKey.startsWith("star:")) {
 					const shown = listCache.current.get(page.navKey);
 					if (shown) void writeCachedList(page.navKey, shown);
 				}

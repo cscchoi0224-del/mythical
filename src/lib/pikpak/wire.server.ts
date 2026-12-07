@@ -1005,15 +1005,37 @@ function readCursor(token) {
 function writeCursor(file, query) {
 	return `walk:${encodeURIComponent(JSON.stringify(rankKey(file, query)))}`;
 }
-function rankedHits(bucket, query, rootId, cursor) {
-	const hits = [];
+function topHits(bucket, query, rootId, cursor, limit) {
+	const compare = byRank(query);
+	const best = [];
+	let extra = false;
 	for (const file of bucket.byId.values()) {
 		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
 		if (cursor && !worseThan(file, cursor, query)) continue;
-		hits.push(file);
+		if (best.length < limit) {
+			let at = best.length;
+			while (at > 0 && compare(file, best[at - 1]) < 0) at -= 1;
+			best.splice(at, 0, file);
+			continue;
+		}
+		extra = true;
+		if (compare(file, best[limit - 1]) >= 0) continue;
+		let at = limit - 1;
+		while (at > 0 && compare(file, best[at - 1]) < 0) at -= 1;
+		best.splice(at, 0, file);
+		best.pop();
 	}
-	hits.sort(byRank(query));
-	return hits;
+	return { files: best, more: extra || bucket.pending.length > 0 };
+}
+function enoughHits(bucket, query, rootId, cursor, limit) {
+	let count = 0;
+	for (const file of bucket.byId.values()) {
+		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
+		if (cursor && !worseThan(file, cursor, query)) continue;
+		count += 1;
+		if (count >= limit) return true;
+	}
+	return false;
 }
 function underFolder(bucket, file, rootId) {
 	if (!rootId) return true;
@@ -1029,7 +1051,6 @@ function underFolder(bucket, file, rootId) {
 }
 async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
-		thumbnail_size: "SIZE_MEDIUM",
 		limit: "500",
 		with_audit: "true",
 		filters: JSON.stringify({
@@ -1071,22 +1092,14 @@ async function searchDeep(input) {
 	const query = searchQuery(input);
 	const cursor = readCursor(input.pageToken);
 	const limit = Math.min(100, Math.max(1, Number(input.limit) || 48));
-	const take = () => {
-		const hits = rankedHits(bucket, query, rootId, cursor);
-		const files = hits.slice(0, limit);
-		const last = files[files.length - 1];
-		const more = hits.length > files.length || bucket.pending.length > 0;
-		return {
-			files,
-			nextPageToken: more ? last ? writeCursor(last, query) : "walk:1" : ""
-		};
-	};
+	const take = () => topHits(bucket, query, rootId, cursor, limit);
 	if (bucket.running) {
 		const page = take();
+		const last = page.files[page.files.length - 1];
 		return {
 			ok: true,
 			files: page.files,
-			nextPageToken: page.nextPageToken || "walk:1",
+			nextPageToken: (page.more ? last ? writeCursor(last, query) : "walk:1" : "") || "walk:1",
 			creds
 		};
 	}
@@ -1097,7 +1110,7 @@ async function searchDeep(input) {
 	let failure = null;
 	try {
 	while (bucket.pending.length && Date.now() - started < budget && hops < 24) {
-		if (rankedHits(bucket, query, rootId, cursor).length >= limit) break;
+		if (enoughHits(bucket, query, rootId, cursor, limit)) break;
 		const batch = bucket.pending.splice(0, 4);
 		hops += batch.length;
 		const pages = await Promise.all(batch.map((job) => listFolderPage(creds, job.id, job.token)));
@@ -1127,11 +1140,13 @@ async function searchDeep(input) {
 		}
 	}
 	const page = take();
+	const last = page.files[page.files.length - 1];
+	const nextPageToken = page.more ? last ? writeCursor(last, query) : "walk:1" : "";
 	if (!page.files.length && failure && !bucket.byId.size) return failure;
 	return {
 		ok: true,
 		files: page.files,
-		nextPageToken: page.nextPageToken,
+		nextPageToken,
 		creds
 	};
 }
