@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
@@ -32,7 +32,7 @@ import { arrange, isStarredFile, mergeFiles, orderOf, publishList, snapKey } fro
 import { onIdle } from "@/lib/library/idle";
 
 const LOCAL_PAGE = 250;
-const SCREEN_FILES = 96;
+const LIST_LIMIT = 48;
 
 function loadDownloads() {
 	return import("@/lib/download-manager");
@@ -172,6 +172,9 @@ export function Library() {
 	const localRootRef = useRef(null);
 	const localDirRef = useRef(/* @__PURE__ */ new Map());
 	const requestId = useRef(0);
+	const listAbort = useRef(null);
+	const searchAbort = useRef(null);
+	const prefetchAbort = useRef(null);
 	const searchSeq = useRef(0);
 	const searchPage = useRef(null);
 	const searchLive = useRef(false);
@@ -340,18 +343,21 @@ export function Library() {
 			hunt.busy = true;
 			setLocalPaging(true);
 			try {
-				const result = await pikpakList({ data: {
-					creds: hunt.creds,
-					parentId: hunt.parent,
-					scope: "all",
-					pages: 2,
-					pageToken: hunt.token,
-					nameMatch: hunt.word || void 0,
-					searchFilter: hunt.filter || void 0,
-					inFolder: hunt.inFolder,
-					limit: 100,
-					thumb: "medium"
-				} });
+				const result = await pikpakList({
+					data: {
+						creds: hunt.creds,
+						parentId: hunt.parent,
+						scope: "all",
+						pages: 1,
+						pageToken: hunt.token,
+						nameMatch: hunt.word || void 0,
+						searchFilter: hunt.filter || void 0,
+						inFolder: hunt.inFolder,
+						limit: LIST_LIMIT,
+						thumb: "medium"
+					},
+					signal: searchAbort.current?.signal
+				});
 				if (searchPage.current !== hunt) return;
 				noteAuth(result);
 				if (!result.ok) return;
@@ -359,6 +365,8 @@ export function Library() {
 				hunt.token = result.nextPageToken || "";
 				setSearchHits((current) => mergeFiles(current, result.files ?? []));
 				if (!hunt.token) searchPage.current = null;
+			} catch (error) {
+				if (searchAbort.current?.signal.aborted || error?.name === "AbortError") return;
 			} finally {
 				if (searchPage.current === hunt) hunt.busy = false;
 				setLocalPaging(false);
@@ -370,16 +378,19 @@ export function Library() {
 		page.busy = true;
 		setLocalPaging(true);
 		try {
-			const result = await pikpakList({ data: {
-				creds: page.creds,
-				parentId: page.parent,
-				scope: page.scope,
-				pages: 2,
-				pageToken: page.token,
-				order: orderOf(page.sort),
-				limit: 100,
-				thumb: "medium"
-			} });
+			const result = await pikpakList({
+				data: {
+					creds: page.creds,
+					parentId: page.parent,
+					scope: page.scope,
+					pages: 1,
+					pageToken: page.token,
+					order: orderOf(page.sort),
+					limit: LIST_LIMIT,
+					thumb: "medium"
+				},
+				signal: listAbort.current?.signal
+			});
 			if (cloudPage.current !== page || page.id !== requestId.current) return;
 			noteAuth(result);
 			if (!result.ok) return;
@@ -396,6 +407,8 @@ export function Library() {
 				return next;
 			});
 			if (page.done) cloudPage.current = null;
+		} catch (error) {
+			if (listAbort.current?.signal.aborted || error?.name === "AbortError") return;
 		} finally {
 			if (cloudPage.current === page) page.busy = false;
 			setLocalPaging(false);
@@ -408,13 +421,17 @@ export function Library() {
 		const word = query.trim();
 		const cloud = view !== "local" && view !== "tags";
 		searchLive.current = cloud && Boolean(word || searchFilter);
+		searchAbort.current?.abort();
 		if (!cloud || (!word && !searchFilter)) {
 			searchPage.current = null;
+			searchAbort.current = null;
 			setSearchHits([]);
 			setSearchBusy(false);
 			return;
 		}
 		const seq = ++searchSeq.current;
+		const ctrl = new AbortController();
+		searchAbort.current = ctrl;
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const inFolder = Boolean(searchInFolder && parent);
 		searchPage.current = null;
@@ -428,18 +445,21 @@ export function Library() {
 				let all = [];
 				try {
 					for (let round = 0; round < 40 && seq === searchSeq.current; round += 1) {
-						const result = await pikpakList({ data: {
-							creds: credsNow,
-							parentId: parent,
-							scope: "all",
-							pages: 1,
-							pageToken: token || void 0,
-							nameMatch: word || void 0,
-							searchFilter: searchFilter || void 0,
-							inFolder,
-							limit: 100,
-							thumb: "medium"
-						} });
+						const result = await pikpakList({
+							data: {
+								creds: credsNow,
+								parentId: parent,
+								scope: "all",
+								pages: 1,
+								pageToken: token || void 0,
+								nameMatch: word || void 0,
+								searchFilter: searchFilter || void 0,
+								inFolder,
+								limit: LIST_LIMIT,
+								thumb: "medium"
+							},
+							signal: ctrl.signal
+						});
 						if (seq !== searchSeq.current) return;
 						noteAuth(result);
 						if (!result.ok) {
@@ -472,14 +492,17 @@ export function Library() {
 						writeSearchHistory(next);
 						return next;
 					});
-				} catch {
-					if (seq !== searchSeq.current) return;
+				} catch (error) {
+					if (seq !== searchSeq.current || ctrl.signal.aborted || error?.name === "AbortError") return;
 					setSearchBusy(false);
 					setNote("搜索失敗。");
 				}
 			})();
 		}, 280);
-		return () => window.clearTimeout(timer);
+		return () => {
+			window.clearTimeout(timer);
+			ctrl.abort();
+		};
 	}, [inPinsFolder, noteAuth, parentId, pinAt, query, searchFilter, searchInFolder, view]);
 	const load = useCallback(async () => {
 		const replace = replaceList.current;
@@ -646,24 +669,17 @@ export function Library() {
 			return;
 		}
 		const id = ++requestId.current;
+		listAbort.current?.abort();
+		prefetchAbort.current?.abort();
+		const ctrl = new AbortController();
+		listAbort.current = ctrl;
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
 		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
-		if (cached && !listCache.current.has(navKey)) listCache.current.set(navKey, cached);
 		if (cached) {
-			const rows = cached.files;
-			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
+			setFiles(cached.files.slice(0, LIST_LIMIT));
 			setSettled(true);
 			setReadyKey(navKey);
-			if (rows.length > SCREEN_FILES) {
-				onIdle(() => {
-					if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
-					startTransition(() => {
-						if (id !== requestId.current || listCache.current.get(navKey) !== cached) return;
-						setFiles(rows);
-					});
-				}, 48);
-			}
 		} else {
 			setError("");
 			setSettled(false);
@@ -672,27 +688,20 @@ export function Library() {
 		if (bulk && !cached && !replace) {
 			readCachedListAhead(navKey, (head) => {
 				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
-				setFiles(head);
+				setFiles(head.slice(0, LIST_LIMIT));
 				setSettled(true);
 				setReadyKey(navKey);
 			}, (disk) => {
-				if (id !== requestId.current || !disk?.files.length || listCache.current.has(navKey)) return;
-				listCache.current.set(navKey, disk);
-				const apply = () => {
-					if (id !== requestId.current) return;
-					setFiles(disk.files);
-					setSettled(true);
-					setReadyKey(navKey);
-				};
-				if (disk.files.length > SCREEN_FILES) startTransition(apply);
-				else apply();
+				if (id !== requestId.current || listCache.current.has(navKey) || !disk?.files?.length) return;
+				setFiles(disk.files.slice(0, LIST_LIMIT));
+				setSettled(true);
+				setReadyKey(navKey);
 			});
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const scope = view === "all" || view === "star" || view === "trash" ? view : "folder";
 		let current = creds;
 		let token = "";
-		let all = [];
 		const remember = (done) => {
 			cloudPage.current = done ? null : {
 				id,
@@ -703,80 +712,72 @@ export function Library() {
 				sort,
 				navKey,
 				done: false,
-				busy: true
+				busy: false
 			};
 		};
-		const wideList = view === "all" || view === "star" || view === "trash";
 		try {
-			for (let page = 0; page < (wideList ? 1 : 6); page += 1) {
-				const result = await pikpakList({ data: {
+			const result = await pikpakList({
+				data: {
 					creds: current,
 					parentId: parent,
 					scope,
-					pages: all.length ? wideList ? 2 : 8 : view === "all" ? 4 : 1,
-					pageToken: token || void 0,
+					pages: 1,
 					order: orderOf(sort),
-					limit: 100,
+					limit: LIST_LIMIT,
 					thumb: "medium"
-				} });
-				if (id !== requestId.current) return;
-				noteAuth(result);
-				if (!result.ok) {
-					const needsCaptcha = result.code === "captcha" && result.captchaUrl;
-					if (needsCaptcha) setError("");
-					else if (!all.length && !listCache.current.get(navKey)?.files.length) {
-						setError(result.message || "讀取片庫失敗。");
-						setSettled(true);
-						setReadyKey(navKey);
-					}
-					if (needsCaptcha || all.length) {
-						setSettled(true);
-						setReadyKey(navKey);
-					}
-					remember(!token);
-					if (cloudPage.current) cloudPage.current.busy = false;
-					return;
-				}
-				if (result.creds) current = result.creds;
-				const incoming = result.files ?? [];
-				if (!incoming.length) {
+				},
+				signal: ctrl.signal
+			});
+			if (id !== requestId.current || ctrl.signal.aborted) return;
+			noteAuth(result);
+			if (!result.ok) {
+				const needsCaptcha = result.code === "captcha" && result.captchaUrl;
+				if (needsCaptcha) setError("");
+				else if (!listCache.current.get(navKey)?.files.length) {
+					setError(result.message || "讀取片庫失敗。");
 					setSettled(true);
 					setReadyKey(navKey);
-					remember(!token);
-					if (cloudPage.current) cloudPage.current.busy = false;
-					return;
 				}
-				all = mergeFiles(all, incoming);
-				token = result.nextPageToken ?? "";
-				const shown = publishList(listCache.current, navKey, all, !token);
-				if (id !== requestId.current) return;
-				setFiles(shown);
+				if (needsCaptcha) {
+					setSettled(true);
+					setReadyKey(navKey);
+				}
+				return;
+			}
+			if (result.creds) current = result.creds;
+			const incoming = result.files ?? [];
+			token = result.nextPageToken ?? "";
+			if (!incoming.length) {
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
-				if (!token) break;
+				return;
 			}
-			if (cloudPage.current) cloudPage.current.busy = false;
+			listCache.current.set(navKey, { files: incoming, done: !token });
+			setFiles(incoming);
+			setSettled(true);
+			setReadyKey(navKey);
+			remember(!token);
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
 				if (shown?.files.length) onIdle(() => {
+					if (id !== requestId.current) return;
 					void writeCachedList(navKey, shown);
 				}, 600);
 			}
 			if (id !== requestId.current || quotaRef.current) return;
 			const about = await pikpakAbout({ data: current });
-			if (id !== requestId.current) return;
+			if (id !== requestId.current || ctrl.signal.aborted) return;
 			noteAuth(about);
 			if (about.ok && about.quota) {
 				quotaRef.current = about.quota;
 				setQuota(about.quota);
 			}
-		} catch {
-			if (id === requestId.current) {
-				setError("讀取片庫失敗。");
-				setSettled(true);
-				setReadyKey(navKey);
-			}
+		} catch (error) {
+			if (id !== requestId.current || ctrl.signal.aborted || error?.name === "AbortError") return;
+			setError("讀取片庫失敗。");
+			setSettled(true);
+			setReadyKey(navKey);
 		}
 	}, [
 		inPinsFolder,
@@ -816,37 +817,31 @@ export function Library() {
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
 		const run = ++starSync.current;
-		let cancel = false;
+		const ctrl = new AbortController();
 		const timer = window.setTimeout(() => {
 			void (async () => {
-			let current = creds;
-			let token = "";
-			const found = new Set();
-			for (let page = 0; page < 30; page += 1) {
-				let result;
-				try {
-					result = await pikpakList({ data: {
+			const current = creds;
+			let result;
+			try {
+				result = await pikpakList({
+					data: {
 						creds: current,
 						scope: "star",
-						pages: 4,
-						pageToken: token || void 0,
-						limit: 100,
-						thumb: "medium"
-					} });
-				} catch {
-					return;
-				}
-				if (cancel || starSync.current !== run || !result?.ok) return;
-				noteAuth(result);
-				if (result.creds) current = result.creds;
-				for (const file of result.files || []) if (file?.id) found.add(file.id);
-				token = result.nextPageToken || "";
-				if (!token) break;
-				if (page === 29) return;
+						pages: 1,
+						limit: LIST_LIMIT,
+						thumb: "none"
+					},
+					signal: ctrl.signal
+				});
+			} catch {
+				return;
 			}
-			if (cancel || starSync.current !== run) return;
-			setStarBook(() => {
-				const next = {};
+			if (ctrl.signal.aborted || starSync.current !== run || !result?.ok) return;
+			noteAuth(result);
+			const found = new Set();
+			for (const file of result.files || []) if (file?.id) found.add(file.id);
+			setStarBook((current) => {
+				const next = { ...(current || {}) };
 				for (const id of found) next[id] = true;
 				const override = starredOverrideRef.current || {};
 				for (const id of Object.keys(override)) next[id] = override[id];
@@ -856,7 +851,7 @@ export function Library() {
 		})();
 		}, 800);
 		return () => {
-			cancel = true;
+			ctrl.abort();
 			window.clearTimeout(timer);
 		};
 	}, [credsUser, noteAuth, prefsReady]);
@@ -877,6 +872,7 @@ export function Library() {
 		setPicked(/* @__PURE__ */ new Set());
 		setNaming(null);
 		load();
+		return () => listAbort.current?.abort();
 	}, [load]);
 	useEffect(() => {
 		const refresh = () => {
@@ -949,40 +945,56 @@ export function Library() {
 	useEffect(() => {
 		if (!moveOpen) return;
 		const parent = moveCrumbs[moveCrumbs.length - 1]?.id ?? "";
-		let cancel = false;
+		const ctrl = new AbortController();
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
 		setMoveFolders([]);
 		setMoveBusy(true);
 		setMoveError("");
-		pikpakList({ data: {
-			creds,
-			parentId: parent,
-			scope: "folder",
-			pages: 8,
-			onlyFolders: true,
-			order: "name asc",
-			limit: 100
-		} }).then((result) => {
-			if (cancel) return;
-			noteAuth(result);
-			if (!result.ok) {
-				setMoveFolders([]);
-				setMoveError(result.message || "讀不到資料夾。");
-				return;
-			}
-			const blocked = new Set(moveIds.current);
-			setMoveFolders((result.files ?? []).filter((file) => file.kind === "drive#folder" && !blocked.has(file.id)));
-		}).catch(() => {
-			if (!cancel) {
+		void (async () => {
+			let current = creds;
+			let token = "";
+			let rows = [];
+			try {
+				for (let page = 0; page < 4 && !ctrl.signal.aborted; page += 1) {
+					const result = await pikpakList({
+						data: {
+							creds: current,
+							parentId: parent,
+							scope: "folder",
+							pages: 1,
+							onlyFolders: true,
+							order: "name asc",
+							pageToken: token || void 0,
+							limit: LIST_LIMIT,
+							thumb: "none"
+						},
+						signal: ctrl.signal
+					});
+					if (ctrl.signal.aborted) return;
+					noteAuth(result);
+					if (!result.ok) {
+						if (!rows.length) setMoveError(result.message || "讀不到資料夾。");
+						break;
+					}
+					if (result.creds) current = result.creds;
+					rows = rows.concat((result.files ?? []).filter((file) => file.kind === "drive#folder"));
+					token = result.nextPageToken || "";
+					if (!token) break;
+				}
+				if (ctrl.signal.aborted) return;
+				const blocked = new Set(moveIds.current);
+				setMoveFolders(rows.filter((file) => !blocked.has(file.id)));
+			} catch (error) {
+				if (ctrl.signal.aborted || error?.name === "AbortError") return;
 				setMoveFolders([]);
 				setMoveError("讀不到資料夾。");
+			} finally {
+				if (!ctrl.signal.aborted) setMoveBusy(false);
 			}
-		}).finally(() => {
-			if (!cancel) setMoveBusy(false);
-		});
+		})();
 		return () => {
-			cancel = true;
+			ctrl.abort();
 		};
 	}, [moveCrumbs, moveOpen, noteAuth]);
 	useEffect(() => {
@@ -1070,33 +1082,34 @@ export function Library() {
 		if (!folderId || String(folderId).startsWith("local-")) return;
 		const sortName = useShelf.getState().sorts[`folder:${folderId}`] ?? useShelf.getState().defaultSort ?? "new";
 		const key = `folder:${folderId}:${sortName}`;
-		if (listCache.current.has(key) || prefetched.current.has(key) || prefetching.current.has(key)) return;
+		if (listCache.current.has(key) || prefetched.current.has(key) || prefetching.current.size) return;
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
+		prefetchAbort.current?.abort();
+		const ctrl = new AbortController();
+		prefetchAbort.current = ctrl;
 		prefetching.current.add(key);
-		void pikpakList({ data: {
-			creds,
-			parentId: folderId,
-			scope: "folder",
-			pages: 4,
-			order: orderOf(sortName),
-			limit: 100,
-			thumb: "large"
-		} }).then((result) => {
+		void pikpakList({
+			data: {
+				creds,
+				parentId: folderId,
+				scope: "folder",
+				pages: 1,
+				order: orderOf(sortName),
+				limit: LIST_LIMIT,
+				thumb: "none"
+			},
+			signal: ctrl.signal
+		}).then((result) => {
 			noteAuth(result);
-			if (!result?.ok) {
-				prefetching.current.delete(key);
-				return;
-			}
-			if (prefetched.current.size >= 24) {
+			prefetching.current.delete(key);
+			if (ctrl.signal.aborted || !result?.ok) return;
+			if (prefetched.current.size >= 4) {
 				const oldest = prefetched.current.keys().next().value;
-				if (oldest) {
-					prefetched.current.delete(oldest);
-					prefetching.current.delete(oldest);
-				}
+				if (oldest) prefetched.current.delete(oldest);
 			}
 			prefetched.current.set(key, {
-				files: result.files ?? [],
+				files: (result.files ?? []).slice(0, LIST_LIMIT),
 				done: !result.nextPageToken
 			});
 		}).catch(() => {
@@ -1146,6 +1159,7 @@ export function Library() {
 	}, [photo, gridFiles]);
 	useEffect(() => {
 		if (!prefsReady || view === "local" || view === "tags" || view === "trash") return;
+		const ctrl = new AbortController();
 		let cancel = false;
 		const stop = onIdle(() => {
 			if (cancel) return;
@@ -1182,16 +1196,19 @@ export function Library() {
 					let current = creds;
 					async function gather(parentId, depth) {
 						if (cancel || urls.length >= 6 || depth > 2) return;
-						const result = await pikpakList({ data: {
-							creds: current,
-							parentId,
-							scope: "folder",
-							pages: 1,
-							sample: true,
-							order,
-							limit: 40,
-							thumb: "large"
-						} });
+						const result = await pikpakList({
+							data: {
+								creds: current,
+								parentId,
+								scope: "folder",
+								pages: 1,
+								sample: true,
+								order,
+								limit: LIST_LIMIT,
+								thumb: "small"
+							},
+							signal: ctrl.signal
+						});
 						noteAuth(result);
 						if (result?.creds) current = result.creds;
 						const rows = result?.ok ? result.files ?? [] : [];
@@ -1232,6 +1249,7 @@ export function Library() {
 		}, 360);
 		return () => {
 			cancel = true;
+			ctrl.abort();
 			stop();
 		};
 	}, [
@@ -1258,8 +1276,7 @@ export function Library() {
 			setError("");
 		} else if (cached) {
 			if (!listCache.current.has(navKey)) listCache.current.set(navKey, cached);
-			const rows = cached.files;
-			setFiles(rows.length > SCREEN_FILES ? rows.slice(0, SCREEN_FILES) : rows);
+			setFiles(cached.files.slice(0, LIST_LIMIT));
 			setSettled(true);
 			setReadyKey(navKey);
 			setError("");

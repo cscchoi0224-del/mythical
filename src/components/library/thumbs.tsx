@@ -198,18 +198,20 @@ export function FolderCover({ name, thumb, onFail }) {
       return;
     }
     let stop = false;
+    const ctrl = new AbortController();
     const cancel = whenShown(node, () => {
       const known = id ? peekThumb(id) : "";
       if (known) {
         setSrc(known);
         return;
       }
-      void loadThumb(id, remote).then((url) => {
+      void loadThumb(id, remote, ctrl.signal).then((url) => {
         if (!stop && url) setSrc(url);
       });
     });
     return () => {
       stop = true;
+      ctrl.abort();
       cancel();
     };
   }, [id, remote]);
