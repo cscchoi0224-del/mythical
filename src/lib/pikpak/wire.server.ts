@@ -1014,6 +1014,13 @@ function readCursor(token) {
 function writeCursor(file, query) {
 	return `walk:${encodeURIComponent(JSON.stringify(rankKey(file, query)))}`;
 }
+function nextWalk(page, query, input) {
+	if (!page.more) return "";
+	const last = page.files[page.files.length - 1];
+	if (last) return writeCursor(last, query);
+	const current = String(input.pageToken || "");
+	return current.startsWith("walk:") ? current : "walk:1";
+}
 function topHits(bucket, query, rootId, cursor, limit) {
 	const compare = byRank(query);
 	const best = [];
@@ -1104,11 +1111,10 @@ async function searchDeep(input) {
 	const take = () => topHits(bucket, query, rootId, cursor, limit);
 	if (bucket.running) {
 		const page = take();
-		const last = page.files[page.files.length - 1];
 		return {
 			ok: true,
 			files: page.files,
-			nextPageToken: (page.more ? last ? writeCursor(last, query) : "walk:1" : "") || "walk:1",
+			nextPageToken: nextWalk(page, query, input),
 			creds
 		};
 	}
@@ -1149,8 +1155,7 @@ async function searchDeep(input) {
 		}
 	}
 	const page = take();
-	const last = page.files[page.files.length - 1];
-	const nextPageToken = page.more ? last ? writeCursor(last, query) : "walk:1" : "";
+	const nextPageToken = nextWalk(page, query, input);
 	if (!page.files.length && failure && !bucket.byId.size) return failure;
 	return {
 		ok: true,

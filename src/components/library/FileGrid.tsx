@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
@@ -64,6 +64,10 @@ export const FileGrid = memo(function FileGrid({
   const parentRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
+  const setParent = useCallback((node: HTMLDivElement | null) => {
+    parentRef.current = node;
+    if (scrollRef) scrollRef.current = node;
+  }, [scrollRef]);
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
     const apply = () => setWide(query.matches);
@@ -77,14 +81,10 @@ export const FileGrid = memo(function FileGrid({
     count: rows,
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight(cardSize),
-    overscan: 1,
+    overscan: 2,
     initialRect: { width: 1024, height: 720 },
     getItemKey: (index) => index,
   });
-  const setParent = (node: HTMLDivElement | null) => {
-    parentRef.current = node;
-    if (scrollRef) scrollRef.current = node;
-  };
   useEffect(() => {
     const node = parentRef.current;
     if (!node || !files.length || paging) return;

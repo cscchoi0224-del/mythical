@@ -403,16 +403,23 @@ export function Library() {
 			noteAuth(result);
 			if (!result.ok) return;
 			if (result.creds) page.creds = result.creds;
-			page.token = result.nextPageToken || "";
-			page.done = !page.token;
 			const found = result.files ?? [];
-			if (!found.length && page.token.startsWith("walk:") && (page.emptyRuns || 0) < 8) {
+			const seen = new Set(filesRef.current.map((file) => file.id));
+			const fresh = found.filter((file) => file?.id && !seen.has(file.id));
+			const token = result.nextPageToken || "";
+			if (!fresh.length && token.startsWith("walk:") && (page.emptyRuns || 0) < 12) {
 				page.emptyRuns = (page.emptyRuns || 0) + 1;
+				if (token !== "walk:1") page.token = token;
 				chained = true;
 				page.busy = false;
-				void moreCloud();
+				window.setTimeout(() => {
+					if (cloudPage.current === page) void moreCloud();
+				}, 120);
 				return;
 			}
+			page.emptyRuns = 0;
+			page.token = token;
+			page.done = !page.token;
 			setFiles((current) => {
 				const next = mergeFiles(current, found);
 				publishList(listCache.current, page.navKey, next, page.done);
