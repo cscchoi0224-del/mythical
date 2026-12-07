@@ -947,6 +947,74 @@ function pikpakHit(file, query) {
 	const okPlatform = !query.platform || String(file.platform || "").toLowerCase() === query.platform;
 	return okName && okStar && okKind && okMime && okPlatform;
 }
+function keywordScore(name, query) {
+	if (!query) return 0;
+	const text = String(name || "").toLowerCase();
+	if (text === query) return 1000;
+	if (text.startsWith(query)) return 800;
+	const parts = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+	if (parts.some((part) => part === query)) return 700;
+	if (parts.some((part) => part.startsWith(query))) return 600;
+	const at = text.indexOf(query);
+	return at >= 0 ? 400 - Math.min(at, 199) : 0;
+}
+function rankKey(file, query) {
+	return {
+		score: keywordScore(file.name, query.name),
+		kind: file.kind === "drive#folder" ? 1 : 0,
+		time: String(file.modifiedTime || ""),
+		id: String(file.id || "")
+	};
+}
+function worseThan(file, cursor, query) {
+	const key = rankKey(file, query);
+	if (key.score !== cursor.score) return key.score < cursor.score;
+	if (key.kind !== cursor.kind) return key.kind > cursor.kind;
+	if (key.time !== cursor.time) return key.time < cursor.time;
+	return key.id < cursor.id;
+}
+function byRank(query) {
+	return (a, b) => {
+		const left = rankKey(a, query);
+		const right = rankKey(b, query);
+		if (left.score !== right.score) return right.score - left.score;
+		if (left.kind !== right.kind) return left.kind - right.kind;
+		if (left.time !== right.time) return left.time < right.time ? 1 : -1;
+		if (left.id === right.id) return 0;
+		return left.id < right.id ? 1 : -1;
+	};
+}
+function readCursor(token) {
+	const raw = String(token || "");
+	if (!raw.startsWith("walk:")) return null;
+	const body = raw.slice(5);
+	if (!body || body === "1") return null;
+	try {
+		const data = JSON.parse(decodeURIComponent(body));
+		if (!data || typeof data !== "object") return null;
+		return {
+			score: Number(data.score) || 0,
+			kind: Number(data.kind) || 0,
+			time: String(data.time || ""),
+			id: String(data.id || "")
+		};
+	} catch {
+		return null;
+	}
+}
+function writeCursor(file, query) {
+	return `walk:${encodeURIComponent(JSON.stringify(rankKey(file, query)))}`;
+}
+function rankedHits(bucket, query, rootId, cursor) {
+	const hits = [];
+	for (const file of bucket.byId.values()) {
+		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
+		if (cursor && !worseThan(file, cursor, query)) continue;
+		hits.push(file);
+	}
+	hits.sort(byRank(query));
+	return hits;
+}
 function underFolder(bucket, file, rootId) {
 	if (!rootId) return true;
 	if (file.id === rootId) return false;
@@ -958,15 +1026,6 @@ function underFolder(bucket, file, rootId) {
 		guard += 1;
 	}
 	return false;
-}
-function searchHits(bucket, query, rootId) {
-	const hits = [];
-	for (const file of bucket.byId.values()) {
-		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
-		hits.push(file);
-		if (hits.length >= 300) break;
-	}
-	return hits;
 }
 async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
@@ -1010,20 +1069,35 @@ async function searchDeep(input) {
 	const rootId = input.inFolder && input.parentId ? input.parentId : "";
 	queueFolder(bucket, rootId);
 	const query = searchQuery(input);
+	const cursor = readCursor(input.pageToken);
+	const limit = Math.min(100, Math.max(1, Number(input.limit) || 48));
+	const take = () => {
+		const hits = rankedHits(bucket, query, rootId, cursor);
+		const files = hits.slice(0, limit);
+		const last = files[files.length - 1];
+		const more = hits.length > files.length || bucket.pending.length > 0;
+		return {
+			files,
+			nextPageToken: more ? last ? writeCursor(last, query) : "walk:1" : ""
+		};
+	};
 	if (bucket.running) {
+		const page = take();
 		return {
 			ok: true,
-			files: searchHits(bucket, query, rootId),
-			nextPageToken: "walk:1",
+			files: page.files,
+			nextPageToken: page.nextPageToken || "walk:1",
 			creds
 		};
 	}
 	bucket.running = true;
 	const started = Date.now();
+	const budget = cursor ? 1600 : 2800;
 	let hops = 0;
 	let failure = null;
 	try {
-	while (bucket.pending.length && Date.now() - started < 2800 && hops < 24) {
+	while (bucket.pending.length && Date.now() - started < budget && hops < 24) {
+		if (rankedHits(bucket, query, rootId, cursor).length >= limit) break;
 		const batch = bucket.pending.splice(0, 4);
 		hops += batch.length;
 		const pages = await Promise.all(batch.map((job) => listFolderPage(creds, job.id, job.token)));
@@ -1052,17 +1126,17 @@ async function searchDeep(input) {
 			else scheduleSave(userId, bucket);
 		}
 	}
-	const hits = searchHits(bucket, query, rootId);
-	if (!hits.length && failure && !bucket.byId.size) return failure;
+	const page = take();
+	if (!page.files.length && failure && !bucket.byId.size) return failure;
 	return {
 		ok: true,
-		files: hits,
-		nextPageToken: bucket.pending.length ? "walk:1" : "",
+		files: page.files,
+		nextPageToken: page.nextPageToken,
 		creds
 	};
 }
 async function listFiles(input) {
-	if (String(input.nameMatch || "").trim() || input.searchFilter || String(input.pageToken || "").startsWith("walk:")) return searchDeep(input);
+	if (input.scope === "all" || String(input.nameMatch || "").trim() || input.searchFilter || String(input.pageToken || "").startsWith("walk:")) return searchDeep(input);
 	const wide = input.scope === "all" || input.scope === "star";
 	const trash = input.scope === "trash";
 	const searching = Boolean(String(input.nameMatch || "").trim() || input.searchFilter);

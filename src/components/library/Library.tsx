@@ -342,6 +342,7 @@ export function Library() {
 		if (!hunt?.token || hunt.busy) return;
 			hunt.busy = true;
 			setLocalPaging(true);
+			let chained = false;
 			try {
 				const result = await pikpakList({
 					data: {
@@ -363,13 +364,21 @@ export function Library() {
 				if (!result.ok) return;
 				if (result.creds) hunt.creds = result.creds;
 				hunt.token = result.nextPageToken || "";
-				setSearchHits((current) => mergeFiles(current, result.files ?? []));
+				const found = result.files ?? [];
+				if (!found.length && hunt.token.startsWith("walk:") && (hunt.emptyRuns || 0) < 8) {
+					hunt.emptyRuns = (hunt.emptyRuns || 0) + 1;
+					chained = true;
+					hunt.busy = false;
+					void moreCloud();
+					return;
+				}
+				setSearchHits((current) => mergeFiles(current, found));
 				if (!hunt.token) searchPage.current = null;
 			} catch (error) {
 				if (searchAbort.current?.signal.aborted || error?.name === "AbortError") return;
 			} finally {
-				if (searchPage.current === hunt) hunt.busy = false;
-				setLocalPaging(false);
+				if (!chained && searchPage.current === hunt) hunt.busy = false;
+				if (!chained) setLocalPaging(false);
 			}
 			return;
 		}
@@ -377,6 +386,7 @@ export function Library() {
 		if (!page || page.done || page.busy || !page.token || page.id !== requestId.current) return;
 		page.busy = true;
 		setLocalPaging(true);
+		let chained = false;
 		try {
 			const result = await pikpakList({
 				data: {
@@ -386,7 +396,7 @@ export function Library() {
 					pages: 1,
 					pageToken: page.token,
 					order: orderOf(page.sort),
-					limit: page.scope === "all" ? 100 : LIST_LIMIT,
+					limit: LIST_LIMIT,
 					thumb: "medium"
 				},
 				signal: listAbort.current?.signal
@@ -397,8 +407,16 @@ export function Library() {
 			if (result.creds) page.creds = result.creds;
 			page.token = result.nextPageToken || "";
 			page.done = !page.token;
+			const found = result.files ?? [];
+			if (!found.length && page.token.startsWith("walk:") && (page.emptyRuns || 0) < 8) {
+				page.emptyRuns = (page.emptyRuns || 0) + 1;
+				chained = true;
+				page.busy = false;
+				void moreCloud();
+				return;
+			}
 			setFiles((current) => {
-				const next = mergeFiles(current, result.files ?? []);
+				const next = mergeFiles(current, found);
 				publishList(listCache.current, page.navKey, next, page.done);
 				if (desktopBridge()) {
 					const shown = listCache.current.get(page.navKey);
@@ -410,8 +428,8 @@ export function Library() {
 		} catch (error) {
 			if (listAbort.current?.signal.aborted || error?.name === "AbortError") return;
 		} finally {
-			if (cloudPage.current === page) page.busy = false;
-			setLocalPaging(false);
+			if (!chained && cloudPage.current === page) page.busy = false;
+			if (!chained) setLocalPaging(false);
 		}
 	}, [noteAuth]);
 	useEffect(() => {
@@ -444,7 +462,7 @@ export function Library() {
 				let token = "";
 				let all = [];
 				try {
-					for (let round = 0; round < 40 && seq === searchSeq.current; round += 1) {
+					for (let round = 0; round < 8 && seq === searchSeq.current; round += 1) {
 						const result = await pikpakList({
 							data: {
 								creds: credsNow,
@@ -471,9 +489,8 @@ export function Library() {
 						}
 						credsNow = result.creds || credsNow;
 						all = mergeFiles(all, result.files ?? []);
-						if (all.length) setSearchHits(all.slice());
 						token = result.nextPageToken || "";
-						if (!token.startsWith("walk:")) break;
+						if (all.length || !token.startsWith("walk:")) break;
 					}
 					if (seq !== searchSeq.current) return;
 					setSearchHits(all);
@@ -721,9 +738,9 @@ export function Library() {
 					creds: current,
 					parentId: parent,
 					scope,
-					pages: view === "all" ? 4 : 1,
+					pages: 1,
 					order: orderOf(sort),
-					limit: view === "all" ? 100 : LIST_LIMIT,
+					limit: LIST_LIMIT,
 					thumb: "medium"
 				},
 				signal: ctrl.signal
@@ -752,6 +769,7 @@ export function Library() {
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
+				if (view === "all" && token.startsWith("walk:")) void moreCloud();
 				return;
 			}
 			listCache.current.set(navKey, { files: incoming, done: !token });
@@ -1123,7 +1141,8 @@ export function Library() {
 		});
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && Boolean(query.trim() || searchFilter);
-	const visible = usePresentedFiles(cloudSearch ? searchHits : files, tagBook, view, pickedTags, cloudSearch ? "" : query, sort, handOrder, sortKey, cloudSearch ? "all" : fileKind);
+	const orderKey = cloudSearch || view === "all" ? "keep" : sort;
+	const visible = usePresentedFiles(cloudSearch ? searchHits : files, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;

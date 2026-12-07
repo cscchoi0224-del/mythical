@@ -11,6 +11,7 @@ export function orderOf(sort: string) {
 }
 
 function compareListed(sort: string) {
+  if (sort === "keep") return () => 0;
   return (a: ListedFile, b: ListedFile) => {
     const folder = (a.kind === "drive#folder" ? 0 : 1) - (b.kind === "drive#folder" ? 0 : 1);
     if (folder) return folder;
