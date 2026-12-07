@@ -400,6 +400,7 @@ async function resolveMedia(raw, pageUrl) {
 }
 
 function installBrowser(win, readHome) {
+  Menu.setApplicationMenu(null);
   const tabs = new Map();
   let seq = 0;
   let activeId = 0;
@@ -998,6 +999,31 @@ function installBrowser(win, readHome) {
     if (dockView && !dockView.webContents.isDestroyed()) dockView.webContents.send("browser:magnet-ask", payload);
   }
 
+  function zoomCommand(input) {
+    if (!input || input.type !== "keyDown" || input.alt || input.isComposing) return "";
+    if (!(input.control || input.meta)) return "";
+    const key = String(input.key || "");
+    const code = String(input.code || "");
+    if (!input.shift && (key === "0" || code === "Digit0" || code === "Numpad0")) return "reset";
+    if (key === "=" || key === "+" || code === "Equal" || code === "NumpadAdd") return "in";
+    if (!input.shift && (key === "-" || code === "Minus" || code === "NumpadSubtract")) return "out";
+    return "";
+  }
+
+  function applyZoom(contents, command) {
+    if (!contents || contents.isDestroyed() || !command) return;
+    const clamp = (value) => Math.round(Math.min(3, Math.max(0.5, value)) * 100) / 100;
+    if (command === "reset") contents.setZoomFactor(1);
+    else if (command === "in") contents.setZoomFactor(clamp(contents.getZoomFactor() + 0.1));
+    else contents.setZoomFactor(clamp(contents.getZoomFactor() - 0.1));
+  }
+
+  function pageContents() {
+    if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) return settingsView.webContents;
+    const tab = tabs.get(activeId);
+    return tab?.view.webContents || null;
+  }
+
   function watchZoom(contents) {
     const clamp = (value) => Math.round(Math.min(3, Math.max(0.5, value)) * 100) / 100;
     contents.on("zoom-changed", (_event, direction) => {
@@ -1006,22 +1032,10 @@ function installBrowser(win, readHome) {
       contents.setZoomFactor(clamp(contents.getZoomFactor() + step));
     });
     contents.on("before-input-event", (event, input) => {
-      if (!input || input.type !== "keyDown" || !(input.control || input.meta) || input.alt || input.shift) return;
-      const key = String(input.key || "");
-      if (key === "0") {
-        contents.setZoomFactor(1);
-        event.preventDefault();
-        return;
-      }
-      if (key === "=" || key === "+" || key === "Add") {
-        contents.setZoomFactor(clamp(contents.getZoomFactor() + 0.1));
-        event.preventDefault();
-        return;
-      }
-      if (key === "-" || key === "Subtract") {
-        contents.setZoomFactor(clamp(contents.getZoomFactor() - 0.1));
-        event.preventDefault();
-      }
+      const command = zoomCommand(input);
+      if (!command) return;
+      applyZoom(contents, command);
+      event.preventDefault();
     });
   }
 
@@ -1094,6 +1108,14 @@ function installBrowser(win, readHome) {
   }
 
   watchCopy(win.webContents);
+  win.webContents.on("before-input-event", (event, input) => {
+    const command = zoomCommand(input);
+    if (!command) return;
+    const contents = pageContents();
+    if (!contents || contents.isDestroyed() || contents.id === win.webContents.id) return;
+    applyZoom(contents, command);
+    event.preventDefault();
+  });
   try { lastClip = clipboard.readText() || ""; clipReady = true; } catch { /* clipboard is locked */ }
   const clipTimer = setInterval(readClipboard, 400);
   let clipAway = false;
