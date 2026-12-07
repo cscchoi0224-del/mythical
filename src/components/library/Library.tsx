@@ -45,6 +45,49 @@ function asLocalPage(listed) {
 	return { items, total: Number.isFinite(total) ? total : items.length, done: Boolean(listed?.done) };
 }
 
+function localProbe(file) {
+	return {
+		kind: "drive#file",
+		name: file.name,
+		extension: file.name.includes(".") ? file.name.split(".").pop() : "",
+		category: "",
+		mimeType: ""
+	};
+}
+
+function mergeThumbs(current, items) {
+	if (!items?.length) return current;
+	let changed = false;
+	const next = current.map((file) => {
+		const hit = items.find((item) => samePath(file.localPath, item.path));
+		if (!hit?.thumbnail || hit.thumbnail === file.thumbnailLink) return file;
+		changed = true;
+		return { ...file, thumbnailLink: hit.thumbnail };
+	});
+	return changed ? next : current;
+}
+
+async function localImageThumbs(files, paint, alive) {
+	const bridge = desktopBridge();
+	if (!bridge?.image) return;
+	const images = files.filter((file) => file.kind === "drive#file" && file.path && file.size > 0 && file.size <= 8 * 1024 * 1024 && isImage(localProbe(file))).slice(0, 40);
+	let cursor = 0;
+	async function worker() {
+		while (cursor < images.length) {
+			const file = images[cursor];
+			cursor += 1;
+			if (!alive()) return;
+			try {
+				const result = await bridge.image({ path: file.path });
+				if (alive() && result?.ok && result.url) paint([{ path: file.path, thumbnail: result.url }]);
+			} catch {
+				/* 一張圖片失敗不擋其他檔案 */
+			}
+		}
+	}
+	await Promise.all([worker(), worker()]);
+}
+
 function localFileFrom(file, relative) {
 	const child = relative ? `${relative}/${file.name}` : file.name;
 	return {
@@ -324,8 +367,15 @@ export function Library() {
 						size: file.size,
 						modifiedTime: file.modifiedTime
 					}))
+				}).then((done) => {
+					if (localPage.current !== page || page.id !== requestId.current) return;
+					if (done?.items?.length) setFiles((current) => mergeThumbs(current, done.items));
 				});
 			}
+			void localImageThumbs(next.items, (items) => {
+				if (localPage.current !== page || page.id !== requestId.current) return;
+				setFiles((current) => mergeThumbs(current, items));
+			}, () => localPage.current === page && page.id === requestId.current);
 		} finally {
 			if (localPage.current === page) page.busy = false;
 			setLocalPaging(false);
@@ -593,10 +643,7 @@ export function Library() {
 					if (desktopBridge()?.thumbs) {
 						thumbStop.current = desktopBridge()?.onThumb?.((payload) => {
 							if (id !== requestId.current || !payload?.thumbnail) return;
-							setFiles((current) => current.map((file) => samePath(file.localPath, payload.path) ? {
-								...file,
-								thumbnailLink: payload.thumbnail
-							} : file));
+							setFiles((current) => mergeThumbs(current, [{ path: payload.path, thumbnail: payload.thumbnail }]));
 						}) ?? null;
 					}
 					if (videos.length && desktopBridge()?.thumbs) {
@@ -608,12 +655,12 @@ export function Library() {
 								modifiedTime: file.modifiedTime
 							}))
 						});
-						if (id !== requestId.current || !done?.items?.length) return;
-						setFiles((current) => current.map((file) => {
-							const hit = done.items.find((item) => samePath(file.localPath, item.path));
-							return hit ? { ...file, thumbnailLink: hit.thumbnail } : file;
-						}));
+						if (id === requestId.current && done?.items?.length) setFiles((current) => mergeThumbs(current, done.items));
 					}
+					void localImageThumbs(page.items, (items) => {
+						if (id !== requestId.current) return;
+						setFiles((current) => mergeThumbs(current, items));
+					}, () => id === requestId.current);
 				} catch {
 					if (id !== requestId.current) return;
 					setError("讀取本地資料夾失敗。");
@@ -713,7 +760,7 @@ export function Library() {
 				setFiles(disk.files.slice(0, LIST_LIMIT));
 				setSettled(true);
 				setReadyKey(navKey);
-			});
+			}, view === "all" || view === "star");
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const scope = view === "all" || view === "star" || view === "trash" ? view : "folder";

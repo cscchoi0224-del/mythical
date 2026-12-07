@@ -143,6 +143,13 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     const ctrl = new AbortController();
     tried.current = false;
     usedAlt.current = false;
+    if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
+      setSrc(remote);
+      return () => {
+        stop = true;
+        ctrl.abort();
+      };
+    }
     setSrc("");
     const cancel = whenShown(node, () => {
       void (async () => {

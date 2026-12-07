@@ -99,7 +99,7 @@ async function shellThumbs(jobs) {
 function grab(video, dest) {
   const mpv = mpvBin();
   const cwd = path.dirname(mpv);
-  const common = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg"];
+  const common = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", "--vf=scale=480:270:force_original_aspect_ratio=decrease", `--o=${dest}`, "--ovc=mjpeg"];
   const attempts = [
     [video, ...common, "--start=5", "--of=mjpeg"],
     [video, ...common, "--start=1", "--of=image2", "--ofopts=update=1"],
@@ -125,12 +125,15 @@ async function jpegFile(file) {
 }
 
 async function asData(file, video) {
-  if (!(await jpegFile(file))) {
+  let stat = 0;
+  try { stat = (await fs.promises.stat(file)).size; } catch { stat = 0; }
+  if (!(await jpegFile(file)) || stat > 180000) {
+    await fs.promises.rm(file, { force: true }).catch(() => undefined);
     const ok = await grab(video, file);
-    if (!ok) return "";
+    if (!ok || !(await jpegFile(file))) return "";
   }
   const data = await fs.promises.readFile(file);
-  if (data.length < 32 || data.length > 700000) return "";
+  if (data.length < 32 || data.length > 500000) return "";
   return `data:image/jpeg;base64,${data.toString("base64")}`;
 }
 

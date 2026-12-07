@@ -396,16 +396,14 @@ ipcMain.handle("pianxia:play-local-finish", (_event, body) => {
 });
 
 const directJobs = new Map();
-let thumbGen = 0;
 
 ipcMain.handle("pianxia:thumbs", async (event, body) => {
-  const token = ++thumbGen;
   const cache = path.join(app.getPath("userData"), "thumbs");
   const items = await thumbs(cache, body?.directory, body?.files, (item) => {
-    if (token !== thumbGen) return;
+    if (event.sender.isDestroyed()) return;
     event.sender.send("pianxia:thumb", item);
-  }, () => token !== thumbGen);
-  return { ok: token === thumbGen, items: token === thumbGen ? items : [] };
+  }, () => event.sender.isDestroyed());
+  return { ok: !event.sender.isDestroyed(), items: event.sender.isDestroyed() ? [] : items };
 });
 
 ipcMain.handle("pianxia:pick-folder", async () => {
