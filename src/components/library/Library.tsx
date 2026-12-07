@@ -12,7 +12,7 @@ import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
-import { deleteCachedList, deleteLocalList, patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -1859,27 +1859,6 @@ export function Library() {
 		prefetching.current.delete(navKeyRef.current);
 		replaceList.current = true;
 	}
-	async function clearCurrentCache() {
-		const key = navKeyRef.current;
-		listCache.current.delete(key);
-		prefetched.current.delete(key);
-		prefetching.current.delete(key);
-		replaceList.current = true;
-		setFiles([]);
-		setError("");
-		setSettled(false);
-		setNote("正在清除快取…");
-		if (view === "local") {
-			const downloads = await loadDownloads();
-			const saved = downloads.readDownloadPath();
-			if (saved?.path) {
-				const relative = localAt === "local-root" ? "" : localAt.slice("local-root/".length);
-				await deleteLocalList(`disk:${saved.path}:${relative}:${sort}`);
-			}
-		} else await deleteCachedList(key);
-		await load();
-		setNote("已清除這個頁面的快取。");
-	}
 	async function mutate(run, okNote) {
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
@@ -2963,12 +2942,6 @@ export function Library() {
 									"aria-label": "重新整理",
 									onClick: () => void load(),
 									children: /* @__PURE__ */ jsx(RefreshCw, { className: "size-4" })
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-10 shrink-0 rounded-lg border border-line px-3 text-sm",
-									onClick: () => void clearCurrentCache(),
-									children: "清除快取"
 								})
 							]
 						}),
@@ -3327,16 +3300,6 @@ export function Library() {
 								load();
 							},
 							children: [/* @__PURE__ */ jsx(RefreshCw, { className: "size-4" }), "重新整理"]
-						}) : null,
-						!menuTarget ? /* @__PURE__ */ jsxs("button", {
-							type: "button",
-							role: "menuitem",
-							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
-							onClick: () => {
-								setFileMenu(null);
-								void clearCurrentCache();
-							},
-							children: [/* @__PURE__ */ jsx(X, { className: "size-4" }), "清除快取"]
 						}) : null,
 						view === "trash" ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
