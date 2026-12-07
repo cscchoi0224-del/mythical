@@ -15,7 +15,7 @@ local noise = ""
 local nvidia = ""
 local scrubbing = false
 local holds = 0
-local saved_svp = ""
+local saved_vf = ""
 
 local function script_dir()
   local src = debug.getinfo(1, "S").source or ""
@@ -205,7 +205,7 @@ local function drop_svp()
   local raw = mp.get_property("vf") or ""
   local clause = svp_clause(raw)
   if clause == "" then return end
-  saved_svp = clause
+  if saved_vf == "" then saved_vf = raw end
   applying = true
   local label = clause:match("^@([^:]+):")
   if label then
@@ -235,14 +235,12 @@ local function hold_up()
   if holds > 0 then holds = holds - 1 end
   if holds > 0 or not scrubbing then return end
   scrubbing = false
-  local clause = saved_svp
-  saved_svp = ""
-  if clause ~= "" and svp_clause(mp.get_property("vf") or "") == "" then
-    applying = true
-    mp.commandv("vf", "add", clause)
-    applying = false
-  end
-  schedule()
+  local restore = saved_vf
+  saved_vf = ""
+  if restore == "" then return end
+  applying = true
+  mp.set_property("vf", restore)
+  applying = false
 end
 
 local function bind_seek(key, name, amount, exact)
@@ -314,7 +312,7 @@ mp.register_event("file-loaded", function()
   tries = 0
   holds = 0
   scrubbing = false
-  saved_svp = ""
+  saved_vf = ""
   if o.svp ~= "yes" then mp.set_property("framedrop", "vo") end
   apply()
   schedule()
