@@ -907,6 +907,7 @@ function installBrowser(win, readHome) {
     contents.on("did-navigate", touch);
     contents.on("did-navigate-in-page", touch);
     contents.on("dom-ready", () => {
+      contents.insertCSS("input::selection,textarea::selection,[contenteditable]::selection{background-color:rgba(212,161,90,.45)!important;color:#1a1208!important}").catch(() => undefined);
       contents.executeJavaScript(MENU_WATCH).catch(() => undefined);
       if (tab.kind === "phoenix" || tab.kind === "chimera") return;
       contents.executeJavaScript(WATCH).catch(() => undefined);

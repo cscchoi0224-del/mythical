@@ -75,6 +75,10 @@
       .app img { width: 18px; height: 18px; border-radius: 4px; }
       .address { flex: 1; height: 28px; border-radius: 999px; border: 1px solid #3c342c; background: #1c1814; padding: 0 14px; outline: none; }
       .address:focus { border-color: #d4a15a; }
+      ::selection, input::selection, textarea::selection {
+        background: rgba(212, 161, 90, 0.45);
+        color: #f6f1e8;
+      }
       .link { height: 26px; border-radius: 999px; padding: 0 10px; border: 1px solid #3c342c; color: #b7ab9d; flex: 0 0 auto; }
       .link.local { border-color: #d4a15a; color: #d4a15a; }
       .link.bad { border-color: #e07a5f; color: #e07a5f; }

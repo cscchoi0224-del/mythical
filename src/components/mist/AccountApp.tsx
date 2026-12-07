@@ -1759,11 +1759,27 @@ function Conversation({
                   tabIndex={0}
                   data-mid={msg.id}
                   onMouseDown={(event) => {
-                    if (event.button === 0) event.preventDefault();
+                    if (event.button !== 0) return;
+                    const node = event.currentTarget;
+                    node.dataset.drag = "0";
+                    const x = event.clientX;
+                    const y = event.clientY;
+                    const move = (ev: MouseEvent) => {
+                      if (Math.abs(ev.clientX - x) > 4 || Math.abs(ev.clientY - y) > 4) node.dataset.drag = "1";
+                    };
+                    const up = () => {
+                      window.removeEventListener("mousemove", move);
+                      window.removeEventListener("mouseup", up);
+                    };
+                    window.addEventListener("mousemove", move);
+                    window.addEventListener("mouseup", up);
                   }}
                   onClick={(event) => {
                     const target = event.target as HTMLElement;
                     if (target.closest("button, a, video, input, textarea")) return;
+                    if (event.currentTarget.dataset.drag === "1") return;
+                    const selection = window.getSelection();
+                    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
                     const point = { x: event.clientX, y: event.clientY };
                     if (event.ctrlKey || event.metaKey) {
                       event.preventDefault();
@@ -1788,7 +1804,7 @@ function Conversation({
                     replacePick(albumIds, { x: rect.left, y: rect.bottom });
                   }}
                   className={cn(
-                    "msg-bubble min-w-0 max-w-full rounded-3xl text-left break-words outline-none",
+                    "msg-bubble select-text min-w-0 max-w-full rounded-3xl text-left break-words outline-none",
                     album.length > 1 || msg.visual ? "w-full p-1" : "w-fit px-3.5 py-2",
                     msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them text-ivory",
                     allOn && "ring-2 ring-mint",
