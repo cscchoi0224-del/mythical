@@ -9,7 +9,7 @@ const { play, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
-const { thumbs } = require("./thumb.cjs");
+const { thumbs, frameOf } = require("./thumb.cjs");
 const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
@@ -404,6 +404,34 @@ ipcMain.handle("pianxia:thumbs", async (event, body) => {
     event.sender.send("pianxia:thumb", item);
   }, () => event.sender.isDestroyed());
   return { ok: !event.sender.isDestroyed(), items: event.sender.isDestroyed() ? [] : items };
+});
+
+const frameWait = [];
+let frameActive = 0;
+function takeFrame() {
+  if (frameActive < 1) {
+    frameActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => frameWait.push(resolve));
+}
+function releaseFrame() {
+  const next = frameWait.shift();
+  if (next) next();
+  else frameActive -= 1;
+}
+ipcMain.handle("pianxia:frame", async (_event, body) => {
+  const id = String(body?.id || "");
+  const url = String(body?.url || "");
+  if (!id || !/^https:\/\//.test(url)) return { ok: false };
+  await takeFrame();
+  try {
+    const cache = path.join(app.getPath("userData"), "thumbs");
+    const thumbnail = await frameOf(cache, id, url);
+    return { ok: Boolean(thumbnail), thumbnail };
+  } finally {
+    releaseFrame();
+  }
 });
 
 ipcMain.handle("pianxia:pick-folder", async () => {

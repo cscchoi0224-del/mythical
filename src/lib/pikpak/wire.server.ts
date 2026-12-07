@@ -465,25 +465,34 @@ async function moveFiles(input) {
 		to: { parent_id: input.parentId }
 	}, "沒有移動。");
 }
+function realThumb(value) {
+	const url = str(value).trim();
+	if (!url.startsWith("http")) return "";
+	try {
+		const host = new URL(url).hostname.toLowerCase();
+		if (host === "static.mypikpak.com" || host.endsWith(".static.mypikpak.com")) return "";
+	} catch {
+		return "";
+	}
+	return url;
+}
 function collectThumbs(row) {
 	const found = [];
 	const push = (value) => {
-		const url = str(value).trim();
+		const url = realThumb(value);
 		if (!url || found.includes(url)) return;
 		found.push(url);
 	};
 	push(row.thumbnail_link);
-	push(row.icon_link);
 	const ref = asRecord(row.reference_resource);
-	if (ref) {
-		push(ref.thumbnail_link);
-		push(ref.icon_link);
-	}
+	if (ref) push(ref.thumbnail_link);
 	const medias = Array.isArray(row.medias) ? row.medias : [];
 	for (const item of medias) {
 		const media = asRecord(item);
 		if (!media) continue;
-		push(media.icon_link);
+		push(media.thumbnail_link);
+		const video = asRecord(media.video);
+		push(video?.thumbnail_link);
 	}
 	return found;
 }
@@ -1238,8 +1247,19 @@ async function fileThumb(input) {
 		if (!result || typeof result !== "object") return fail("api", "讀不到縮圖。", { creds });
 		if ("ok" in result) return result;
 		creds = result.creds || creds;
-		const link = thumbOf(result.body || {});
+		const link = realThumb(thumbOf(result.body || {}));
 		if (link && link !== skip) return { ok: true, thumbnailLink: link, creds };
+	}
+	const fetched = await fetchFile(creds, input.fileId, "FETCH");
+	if (!("ok" in fetched)) {
+		creds = fetched.creds || creds;
+		const link = realThumb(thumbOf(fetched.body || {}));
+		if (link && link !== skip) return { ok: true, thumbnailLink: link, creds };
+		const file = mapFile(fetched.body) ?? blankFile(input.fileId);
+		const choices = collectChoices(fetched.body, file).filter((choice) => choice.url);
+		choices.sort((a, b) => (a.height || 100000) - (b.height || 100000));
+		const stream = choices[0]?.url || "";
+		if (stream) return { ok: true, thumbnailLink: "", stream, creds };
 	}
 	return { ok: true, thumbnailLink: "", creds };
 }

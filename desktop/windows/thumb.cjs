@@ -121,12 +121,13 @@ async function shellThumbs(jobs) {
 function grab(video, dest) {
   const mpv = mpvBin();
   const cwd = path.dirname(mpv);
-  const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg"];
+  const remote = /^https?:\/\//i.test(String(video || ""));
+  const net = remote ? ["--user-agent=Mozilla/5.0", "--referrer=https://mypikpak.com/"] : [];
+  const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", ...net];
   const attempts = [
-    [video, ...base, "--start=5", "--of=mjpeg"],
-    [video, "--vo=null", ...base, "--start=3", "--of=mjpeg"],
-    [video, ...base, "--start=1", "--of=image2", "--ofopts=update=1"],
-    [video, ...base, "--vf=scale=480:-2", "--start=5", "--of=mjpeg"],
+    [video, ...base, "--start=1", "--of=mjpeg"],
+    [video, "--vo=null", ...base, "--start=0.2", "--of=mjpeg"],
+    [video, ...base, "--start=0", "--of=image2", "--ofopts=update=1"],
   ];
   return (async () => {
     for (const args of attempts) {
@@ -220,4 +221,11 @@ async function thumbs(cacheDir, directory, files, onOne, canceled) {
   return items;
 }
 
-module.exports = { thumbs };
+async function frameOf(cacheDir, id, url) {
+  if (!cacheDir || !id || !/^https?:\/\//i.test(String(url || ""))) return "";
+  await fs.promises.mkdir(cacheDir, { recursive: true });
+  const key = crypto.createHash("sha1").update(String(id)).digest("hex");
+  return asData(path.join(cacheDir, `cloud-${key}.jpg`), url);
+}
+
+module.exports = { thumbs, frameOf };

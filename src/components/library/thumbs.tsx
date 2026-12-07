@@ -4,6 +4,7 @@ import { jsx } from "react/jsx-runtime";
 import { Folder } from "lucide-react";
 import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
+import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
@@ -137,14 +138,27 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     try {
       const result = await pikpakThumb({ data: { creds, fileId: id, skip: raw || "" } });
       if (result?.creds) useShelf.getState().setCreds(result.creds);
-      if (stopped?.() || !result?.ok || !result.thumbnailLink || result.thumbnailLink === raw || result.thumbnailLink === alt) {
+      if (stopped?.() || !result?.ok) {
         if (!useAlt()) setSrc("");
         return;
       }
-      const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
-      const url = await loadThumb(id, next);
-      if (!stopped?.() && url) setSrc(url);
-      else if (!useAlt()) setSrc("");
+      if (result.thumbnailLink && result.thumbnailLink !== raw && result.thumbnailLink !== alt) {
+        const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
+        const url = await loadThumb(id, next);
+        if (!stopped?.() && url) setSrc(url);
+        else if (!useAlt()) setSrc("");
+        return;
+      }
+      const stream = result.stream || "";
+      const frame = desktopBridge()?.frame;
+      if (stream && frame) {
+        const shot = await frame({ id, url: stream });
+        if (!stopped?.() && shot?.thumbnail) {
+          setSrc(shot.thumbnail);
+          return;
+        }
+      }
+      if (!useAlt()) setSrc("");
     } catch {
       if (!useAlt()) setSrc("");
     } finally {
