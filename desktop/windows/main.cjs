@@ -21,7 +21,7 @@ app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("enable-accelerated-video-decode");
 app.commandLine.appendSwitch("enable-accelerated-video-encode");
 app.commandLine.appendSwitch("use-angle", "d3d11");
-app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization");
+app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization,EnableDrDc");
 app.commandLine.appendSwitch("disable-direct-composition-video-overlays");
 app.commandLine.appendSwitch("disable-features", "ExtensionManifestV2Unsupported,ExtensionManifestV2Disabled");
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=4096");

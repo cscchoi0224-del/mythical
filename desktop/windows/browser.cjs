@@ -8,54 +8,13 @@ const { isLoopback, readStatus } = require("./link.cjs");
 
 const PARTITION = "persist:mythical-browser";
 
-const PREHIDE = `(function () {
-  var root = document.documentElement;
-  if (!root) return;
-  window.__mythFade = (window.__mythFade || 0) + 1;
-  root.style.transition = "none";
-  root.style.opacity = "0";
-})()`;
+const PREHIDE = `Promise.resolve()`;
 
-const FADE_IN = `(function () {
-  var root = document.documentElement;
-  if (!root) return;
-  var mine = (window.__mythFade = (window.__mythFade || 0) + 1);
-  root.style.transition = "none";
-  root.style.opacity = "0";
-  requestAnimationFrame(function () {
-    if (mine !== window.__mythFade) return;
-    root.style.transition = "opacity 200ms ease";
-    root.style.opacity = "1";
-  });
-  setTimeout(function () {
-    if (mine !== window.__mythFade) return;
-    root.style.transition = "";
-    root.style.opacity = "";
-  }, 230);
-})()`;
+const FADE_IN = `void 0`;
 
-const FADE_OUT = `(function () {
-  var root = document.documentElement;
-  if (!root) return Promise.resolve();
-  window.__mythFade = (window.__mythFade || 0) + 1;
-  if (parseFloat(getComputedStyle(root).opacity) < 0.05) return Promise.resolve();
-  root.style.transition = "opacity 180ms ease";
-  root.style.opacity = "0";
-  return new Promise(function (resolve) { setTimeout(resolve, 190); });
-})()`;
+const FADE_OUT = `Promise.resolve()`;
 
-const FADE_CANCEL = `(function () {
-  var root = document.documentElement;
-  if (!root) return;
-  var mine = (window.__mythFade = (window.__mythFade || 0) + 1);
-  root.style.transition = "opacity 120ms ease";
-  root.style.opacity = "1";
-  setTimeout(function () {
-    if (mine !== window.__mythFade) return;
-    root.style.transition = "";
-    root.style.opacity = "";
-  }, 140);
-})()`;
+const FADE_CANCEL = `void 0`;
 
 function saveLinks(text) {
   const raw = String(text || "").replace(/&/g, "&").replace(/&#124;/g, "|");
