@@ -18,12 +18,11 @@ const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
-app.commandLine.appendSwitch("enable-zero-copy");
 app.commandLine.appendSwitch("enable-accelerated-video-decode");
 app.commandLine.appendSwitch("enable-accelerated-video-encode");
-app.commandLine.appendSwitch("disable-gpu-driver-bug-workarounds");
 app.commandLine.appendSwitch("use-angle", "d3d11");
 app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization");
+app.commandLine.appendSwitch("disable-direct-composition-video-overlays");
 app.commandLine.appendSwitch("disable-features", "ExtensionManifestV2Unsupported,ExtensionManifestV2Disabled");
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=4096");
 app.commandLine.appendSwitch("disable-http-cache");

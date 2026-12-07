@@ -571,8 +571,8 @@ function installBrowser(win, readHome) {
 
   function contentBounds() {
     const [width, height] = win.getContentSize();
-    const top = Math.max(48, Math.min(220, chromeHeight));
-    return { x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top) };
+    const top = Math.round(Math.max(48, Math.min(220, chromeHeight)));
+    return { x: 0, y: top, width: Math.max(0, Math.round(width)), height: Math.max(0, Math.round(height) - top) };
   }
 
   function placeDock() {
