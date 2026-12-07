@@ -1071,8 +1071,8 @@ async function listFiles(input) {
 		trashed: { eq: trash }
 	};
 	if (!searching) {
-		if (input.filesOnly || input.scope === "all") filters.kind = { eq: "drive#file" };
-		else if (!trash && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
+		if (input.filesOnly) filters.kind = { eq: "drive#file" };
+		else if (!trash && input.scope !== "all" && (wide || input.onlyFolders)) filters.kind = { eq: input.onlyFolders ? "drive#folder" : "drive#file" };
 		if (input.scope === "star") filters.system_tag = { in: "STAR" };
 	}
 	if (input.namePrefix && !searching) filters.name = { prefix: input.namePrefix };
@@ -1086,16 +1086,16 @@ async function listFiles(input) {
 		else if (pick === "folder") filters.kind = { eq: "drive#folder" };
 		else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") filters.category = { in: pick.toUpperCase() };
 	}
-	const limit = Math.min(50, Math.max(1, Number(input.limit) || 48));
+	const wideLimit = input.scope === "all";
+	const limit = wideLimit ? Math.min(100, Math.max(1, Number(input.limit) || 100)) : Math.min(50, Math.max(1, Number(input.limit) || 48));
+	const bursts = wideLimit ? Math.min(4, Math.max(1, Number(input.pages) || 1)) : 1;
 	let pageToken = input.pageToken ?? "";
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
 	const files = [];
 	const seen = /* @__PURE__ */ new Set();
 	const thumbSize = input.thumb === "large" ? "SIZE_LARGE" : input.thumb === "small" ? "SIZE_SMALL" : input.thumb === "none" ? "" : "SIZE_MEDIUM";
-	const hops = input.scope === "all" ? 8 : 1;
-	let droppedKind = false;
-	for (let hop = 0; hop < hops && files.length < limit; hop += 1) {
+	for (let hop = 0; hop < bursts; hop += 1) {
 		const params = {
 			limit: String(limit),
 			with_audit: "true",
@@ -1108,20 +1108,14 @@ async function listFiles(input) {
 		else if (input.parentId) params.parent_id = input.parentId;
 		const result = await driveGet(creds, "/drive/v1/files", "GET:/drive/v1/files", params);
 		if (!result || typeof result !== "object") return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
-		if ("ok" in result) {
-			if (hop === 0 && input.scope === "all" && filters.kind && !droppedKind && result.code !== "auth" && result.code !== "captcha") {
-				delete filters.kind;
-				droppedKind = true;
-				continue;
-			}
-			return result;
-		}
+		if ("ok" in result) return result;
 		if (!result.creds) return fail("api", "讀取雲端檔案失敗，請稍後再試。", { creds });
 		creds = result.creds;
 		const mapped = Array.isArray(result.body.files) ? result.body.files.map(mapFile).filter(Boolean) : [];
-		for (const file of mapped) {
+		const onlyFiles = !searching && input.scope === "all" ? mapped.filter((file) => file.kind === "drive#file") : mapped;
+		const batch = !searching && input.scope === "all" && onlyFiles.length ? onlyFiles : mapped;
+		for (const file of batch) {
 			if (!file || seen.has(file.id)) continue;
-			if (input.scope === "all" && file.kind !== "drive#file") continue;
 			if (input.scope === "star") file.starred = true;
 			seen.add(file.id);
 			files.push(file);

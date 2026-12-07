@@ -386,7 +386,7 @@ export function Library() {
 					pages: 1,
 					pageToken: page.token,
 					order: orderOf(page.sort),
-					limit: LIST_LIMIT,
+					limit: page.scope === "all" ? 100 : LIST_LIMIT,
 					thumb: "medium"
 				},
 				signal: listAbort.current?.signal
@@ -721,9 +721,9 @@ export function Library() {
 					creds: current,
 					parentId: parent,
 					scope,
-					pages: 1,
+					pages: view === "all" ? 4 : 1,
 					order: orderOf(sort),
-					limit: LIST_LIMIT,
+					limit: view === "all" ? 100 : LIST_LIMIT,
 					thumb: "medium"
 				},
 				signal: ctrl.signal
@@ -748,8 +748,7 @@ export function Library() {
 			const incoming = result.files ?? [];
 			token = result.nextPageToken ?? "";
 			if (!incoming.length) {
-				listCache.current.set(navKey, { files: [], done: !token });
-				setFiles([]);
+				if (!listCache.current.get(navKey)?.files.length) setFiles([]);
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
@@ -874,7 +873,12 @@ export function Library() {
 		setPicked(/* @__PURE__ */ new Set());
 		setNaming(null);
 		load();
-		return () => listAbort.current?.abort();
+		return () => {
+			const ctrl = listAbort.current;
+			queueMicrotask(() => {
+				if (ctrl && listAbort.current === ctrl) ctrl.abort();
+			});
+		};
 	}, [load]);
 	useEffect(() => {
 		const refresh = () => {
