@@ -748,6 +748,8 @@ export function Library() {
 			const incoming = result.files ?? [];
 			token = result.nextPageToken ?? "";
 			if (!incoming.length) {
+				listCache.current.set(navKey, { files: [], done: !token });
+				setFiles([]);
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
