@@ -109,24 +109,35 @@ html[data-theme="light"] {
 }
 
 @layer components {
-  .film-card {
-    filter: brightness(0.78);
-    transition: filter 180ms ease, box-shadow 180ms ease;
-  }
   .film-card:hover,
   .film-card:focus-within,
   .film-card.is-hot {
-    filter: brightness(1.14);
     box-shadow: 0 0 22px color-mix(in srgb, var(--color-brass) 42%, transparent);
-  }
-  .folder-card {
-    filter: brightness(0.84);
-    transition: filter 180ms ease;
   }
   .folder-card:hover,
   .folder-card:focus-within,
   .folder-card.is-hot {
-    filter: brightness(1.08) drop-shadow(0 0 18px color-mix(in srgb, var(--color-brass) 46%, transparent));
+    box-shadow: 0 0 18px color-mix(in srgb, var(--color-brass) 46%, transparent);
+  }
+  .film-card > button:first-child > .aspect-video::after,
+  .folder-card > button:first-child > .aspect-video::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 26%);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .film-card > button:first-child > .aspect-video > span {
+    z-index: 2;
+  }
+  .film-card:hover > button:first-child > .aspect-video::after,
+  .film-card:focus-within > button:first-child > .aspect-video::after,
+  .film-card.is-hot > button:first-child > .aspect-video::after,
+  .folder-card:hover > button:first-child > .aspect-video::after,
+  .folder-card:focus-within > button:first-child > .aspect-video::after,
+  .folder-card.is-hot > button:first-child > .aspect-video::after {
+    opacity: 0;
   }
   .folder-card,
   .film-card {
@@ -157,14 +168,8 @@ html[data-theme="light"] {
     background: color-mix(in srgb, var(--color-brass) 55%, var(--color-ink));
     box-shadow: inset 0 0 0 2px var(--color-brass);
   }
-  .shelf-pane {
-    transition: opacity 200ms ease;
-  }
-  .shelf-pane.is-out,
-  .shelf-pane.is-out * {
-    pointer-events: none !important;
-  }
   .shelf-pane.is-out {
+    pointer-events: none;
     opacity: 0;
   }
   .shelf-pane.is-in {
@@ -224,6 +229,7 @@ html[data-theme="light"] {
   .shelf-grid {
     display: grid;
     gap: 0.75rem;
+    contain: layout paint;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .shelf-grid[data-size="sm"] {
@@ -309,10 +315,6 @@ html[data-theme="light"] {
     animation: none;
     transition: none;
   }
-}
-
-.shelf-pane {
-  transition: opacity 200ms ease;
 }
 
 .realm-pane {

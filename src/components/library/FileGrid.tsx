@@ -77,7 +77,7 @@ export const FileGrid = memo(function FileGrid({
     count: rows,
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight(cardSize),
-    overscan: 4,
+    overscan: 1,
     initialRect: { width: 1024, height: 720 },
     getItemKey: (index) => index,
   });
