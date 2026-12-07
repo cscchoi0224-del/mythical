@@ -7,9 +7,11 @@ const VIDEO = new Set(["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", 
 
 const SHELL = `
 $ErrorActionPreference = "Stop"
-Add-Type -ReferencedAssemblies System.Drawing @"
+Add-Type -AssemblyName System.Drawing
+$source = @"
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 public class PhoenixThumb {
@@ -21,20 +23,38 @@ public class PhoenixThumb {
     int GetImage([MarshalAs(UnmanagedType.Struct)] SIZE size, int flags, out IntPtr phbm);
   }
   [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-  static extern void SHCreateItemFromParsingName([MarshalAs(UnmanagedType.LPWStr)] string pszPath, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);
+  static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr ho);
+  static bool Take(IShellItemImageFactory factory, int flags, out IntPtr hbmp) {
+    int hr = factory.GetImage(new SIZE { cx = 320, cy = 180 }, flags, out hbmp);
+    return hr == 0 && hbmp != IntPtr.Zero;
+  }
   public static void Save(string file, string dest) {
     IShellItemImageFactory factory;
     SHCreateItemFromParsingName(file, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out factory);
     IntPtr hbmp;
-    int hr = factory.GetImage(new SIZE { cx = 480, cy = 270 }, 0, out hbmp);
-    if (hr != 0 || hbmp == IntPtr.Zero) return;
+    if (!Take(factory, 9, out hbmp) && !Take(factory, 0, out hbmp)) return;
     try {
-      using (var bmp = Image.FromHbitmap(hbmp)) bmp.Save(dest, ImageFormat.Jpeg);
+      using (var bmp = Image.FromHbitmap(hbmp)) {
+        if (bmp.Width < 1 || bmp.Height < 1) return;
+        float scale = Math.Min(320f / bmp.Width, 180f / bmp.Height);
+        int w = Math.Max(1, (int)(bmp.Width * scale));
+        int h = Math.Max(1, (int)(bmp.Height * scale));
+        using (var small = new Bitmap(w, h))
+        using (var g = Graphics.FromImage(small)) {
+          g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+          g.DrawImage(bmp, 0, 0, w, h);
+          var quality = new EncoderParameters(1);
+          quality.Param[0] = new EncoderParameter(Encoder.Quality, 68L);
+          var codec = Array.Find(ImageCodecInfo.GetImageEncoders(), item => item.FormatID == ImageFormat.Jpeg.Guid);
+          small.Save(dest, codec, quality);
+        }
+      }
     } finally { DeleteObject(hbmp); }
   }
 }
 "@
+Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing
 $jobs = Get-Content -LiteralPath $env:PHOENIX_THUMB_LIST -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($jobs -isnot [System.Array]) { $jobs = @($jobs) }
 foreach ($job in $jobs) {
@@ -49,7 +69,7 @@ function mpvBin() {
 }
 
 function inside(root, file) {
-  const base = path.resolve(String(root || "")).toLowerCase();
+  const base = path.resolve(String(root || "")).replace(/[\\/]+$/, "").toLowerCase();
   const next = path.resolve(String(file || "")).toLowerCase();
   return Boolean(base && next && (next === base || next.startsWith(base + path.sep)));
 }
@@ -87,11 +107,13 @@ function run(command, args, timeout, env, cwd) {
 
 async function shellThumbs(jobs) {
   if (!jobs.length || process.platform !== "win32") return;
-  const list = path.join(path.dirname(jobs[0].output), "batch.json");
-  const script = path.join(path.dirname(jobs[0].output), "batch.ps1");
+  const dir = path.dirname(jobs[0].output);
+  const stamp = crypto.randomBytes(6).toString("hex");
+  const list = path.join(dir, `batch-${stamp}.json`);
+  const script = path.join(dir, `batch-${stamp}.ps1`);
   await fs.promises.writeFile(list, `\uFEFF${JSON.stringify(jobs.map((job) => ({ src: job.input, dest: job.output })))}`, "utf8");
   await fs.promises.writeFile(script, SHELL, "utf8");
-  await run("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script], 120000, { PHOENIX_THUMB_LIST: list });
+  await run("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script], 20000, { PHOENIX_THUMB_LIST: list });
   await fs.promises.rm(list, { force: true }).catch(() => undefined);
   await fs.promises.rm(script, { force: true }).catch(() => undefined);
 }
@@ -99,11 +121,12 @@ async function shellThumbs(jobs) {
 function grab(video, dest) {
   const mpv = mpvBin();
   const cwd = path.dirname(mpv);
-  const common = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", "--vf=scale=480:270:force_original_aspect_ratio=decrease", `--o=${dest}`, "--ovc=mjpeg"];
+  const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg"];
   const attempts = [
-    [video, ...common, "--start=5", "--of=mjpeg"],
-    [video, ...common, "--start=1", "--of=image2", "--ofopts=update=1"],
-    [video, ...common, "--of=mjpeg"],
+    [video, ...base, "--start=5", "--of=mjpeg"],
+    [video, "--vo=null", ...base, "--start=3", "--of=mjpeg"],
+    [video, ...base, "--start=1", "--of=image2", "--ofopts=update=1"],
+    [video, ...base, "--vf=scale=480:-2", "--start=5", "--of=mjpeg"],
   ];
   return (async () => {
     for (const args of attempts) {
@@ -125,14 +148,17 @@ async function jpegFile(file) {
 }
 
 async function asData(file, video) {
-  let stat = 0;
-  try { stat = (await fs.promises.stat(file)).size; } catch { stat = 0; }
-  if (!(await jpegFile(file)) || stat > 180000) {
-    await fs.promises.rm(file, { force: true }).catch(() => undefined);
+  if (!(await jpegFile(file))) {
     const ok = await grab(video, file);
     if (!ok || !(await jpegFile(file))) return "";
   }
-  const data = await fs.promises.readFile(file);
+  let data = await fs.promises.readFile(file);
+  if (data.length > 500000) {
+    await fs.promises.rm(file, { force: true }).catch(() => undefined);
+    const ok = await grab(video, file);
+    if (!ok || !(await jpegFile(file))) return "";
+    data = await fs.promises.readFile(file);
+  }
   if (data.length < 32 || data.length > 500000) return "";
   return `data:image/jpeg;base64,${data.toString("base64")}`;
 }
@@ -178,13 +204,11 @@ async function thumbs(cacheDir, directory, files, onOne, canceled) {
       if (thumbnail) emit({ path: file.path, thumbnail });
     } else pending.push({ input: file.path, output, source: file.path });
   }
-  if (pending.length && !canceled()) await shellThumbs(pending);
-  let cursor = 0;
-  const worker = async () => {
-    while (!canceled()) {
-      const file = pending[cursor];
-      cursor += 1;
-      if (!file) return;
+  for (let index = 0; index < pending.length && !canceled(); index += 4) {
+    const slice = pending.slice(index, index + 4);
+    await shellThumbs(slice);
+    for (const file of slice) {
+      if (canceled()) return items;
       try {
         const thumbnail = await asData(file.output, file.source);
         if (thumbnail) emit({ path: file.source, thumbnail });
@@ -192,8 +216,7 @@ async function thumbs(cacheDir, directory, files, onOne, canceled) {
         /* one bad file does not stop the folder */
       }
     }
-  };
-  await Promise.all([worker(), worker()]);
+  }
   return items;
 }
 

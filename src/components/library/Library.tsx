@@ -45,16 +45,6 @@ function asLocalPage(listed) {
 	return { items, total: Number.isFinite(total) ? total : items.length, done: Boolean(listed?.done) };
 }
 
-function localProbe(file) {
-	return {
-		kind: "drive#file",
-		name: file.name,
-		extension: file.name.includes(".") ? file.name.split(".").pop() : "",
-		category: "",
-		mimeType: ""
-	};
-}
-
 function mergeThumbs(current, items) {
 	if (!items?.length) return current;
 	let changed = false;
@@ -65,27 +55,6 @@ function mergeThumbs(current, items) {
 		return { ...file, thumbnailLink: hit.thumbnail };
 	});
 	return changed ? next : current;
-}
-
-async function localImageThumbs(files, paint, alive) {
-	const bridge = desktopBridge();
-	if (!bridge?.image) return;
-	const images = files.filter((file) => file.kind === "drive#file" && file.path && file.size > 0 && file.size <= 8 * 1024 * 1024 && isImage(localProbe(file))).slice(0, 40);
-	let cursor = 0;
-	async function worker() {
-		while (cursor < images.length) {
-			const file = images[cursor];
-			cursor += 1;
-			if (!alive()) return;
-			try {
-				const result = await bridge.image({ path: file.path });
-				if (alive() && result?.ok && result.url) paint([{ path: file.path, thumbnail: result.url }]);
-			} catch {
-				/* 一張圖片失敗不擋其他檔案 */
-			}
-		}
-	}
-	await Promise.all([worker(), worker()]);
 }
 
 function localFileFrom(file, relative) {
@@ -274,6 +243,9 @@ export function Library() {
 	const moveIds = useRef([]);
 	const scrollerRef = useRef(null);
 	const localPage = useRef(null);
+	const localThumbQueue = useRef([]);
+	const localThumbActive = useRef(0);
+	const localThumbFlight = useRef(new Set());
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
 	const starredOverrideRef = useRef({});
@@ -352,30 +324,6 @@ export function Library() {
 			});
 			page.offset += next.items.length;
 			page.done = next.done || next.items.length === 0;
-			const videos = next.items.filter((file) => file.kind === "drive#file" && file.path && isVideo({
-				kind: "drive#file",
-				name: file.name,
-				extension: file.name.includes(".") ? file.name.split(".").pop() : "",
-				category: "",
-				mimeType: ""
-			}));
-			if (videos.length) {
-				void desktopBridge()?.thumbs?.({
-					directory: page.directory,
-					files: videos.map((file) => ({
-						path: file.path,
-						size: file.size,
-						modifiedTime: file.modifiedTime
-					}))
-				}).then((done) => {
-					if (localPage.current !== page || page.id !== requestId.current) return;
-					if (done?.items?.length) setFiles((current) => mergeThumbs(current, done.items));
-				});
-			}
-			void localImageThumbs(next.items, (items) => {
-				if (localPage.current !== page || page.id !== requestId.current) return;
-				setFiles((current) => mergeThumbs(current, items));
-			}, () => localPage.current === page && page.id === requestId.current);
 		} finally {
 			if (localPage.current === page) page.busy = false;
 			setLocalPaging(false);
@@ -586,6 +534,8 @@ export function Library() {
 		}
 		if (view === "local") {
 			const id = ++requestId.current;
+			localThumbQueue.current = [];
+			localThumbFlight.current = new Set();
 			setError("");
 			const downloads = await loadDownloads();
 			const saved = downloads.readDownloadPath();
@@ -633,34 +583,12 @@ export function Library() {
 						at: Date.now()
 					});
 					thumbStop.current?.();
-					const videos = page.items.filter((file) => file.kind === "drive#file" && file.path && isVideo({
-						kind: "drive#file",
-						name: file.name,
-						extension: file.name.includes(".") ? file.name.split(".").pop() : "",
-						category: "",
-						mimeType: ""
-					}));
 					if (desktopBridge()?.thumbs) {
 						thumbStop.current = desktopBridge()?.onThumb?.((payload) => {
 							if (id !== requestId.current || !payload?.thumbnail) return;
 							setFiles((current) => mergeThumbs(current, [{ path: payload.path, thumbnail: payload.thumbnail }]));
 						}) ?? null;
 					}
-					if (videos.length && desktopBridge()?.thumbs) {
-						const done = await desktopBridge()?.thumbs?.({
-							directory: saved.path,
-							files: videos.map((file) => ({
-								path: file.path,
-								size: file.size,
-								modifiedTime: file.modifiedTime
-							}))
-						});
-						if (id === requestId.current && done?.items?.length) setFiles((current) => mergeThumbs(current, done.items));
-					}
-					void localImageThumbs(page.items, (items) => {
-						if (id !== requestId.current) return;
-						setFiles((current) => mergeThumbs(current, items));
-					}, () => id === requestId.current);
 				} catch {
 					if (id !== requestId.current) return;
 					setError("讀取本地資料夾失敗。");
@@ -2649,6 +2577,51 @@ export function Library() {
 			void commitName(file);
 		},
 		onCancelName: () => setNaming(null),
+		onLocalThumb: (file) => {
+			const key = file?.localPath;
+			if (!key || file.thumbnailLink || localThumbFlight.current.has(key)) return;
+			if (!isImage(file) && !isVideo(file)) return;
+			localThumbFlight.current.add(key);
+			localThumbQueue.current.push(file);
+			const pump = () => {
+				while (localThumbActive.current < 2 && localThumbQueue.current.length) {
+					const next = localThumbQueue.current.shift();
+					localThumbActive.current += 1;
+					void (async () => {
+						let ok = false;
+						try {
+							const bridge = desktopBridge();
+							const directory = localPage.current?.directory;
+							if (!bridge || !directory || !next?.localPath) return;
+							if (isImage(next)) {
+								if ((next.size || 0) > 8 * 1024 * 1024) return;
+								const result = await bridge.image?.({ path: next.localPath });
+								if (result?.ok && result.url) {
+									ok = true;
+									setFiles((current) => mergeThumbs(current, [{ path: next.localPath, thumbnail: result.url }]));
+								}
+								return;
+							}
+							const done = await bridge.thumbs?.({
+								directory,
+								files: [{ path: next.localPath, size: next.size, modifiedTime: next.modifiedTime }]
+							});
+							if (done?.items?.length) {
+								ok = true;
+								setFiles((current) => mergeThumbs(current, done.items));
+							}
+						} catch {
+							ok = false;
+						} finally {
+							localThumbActive.current -= 1;
+							if (!ok) localThumbFlight.current.delete(next.localPath);
+							pump();
+						}
+					})();
+				}
+			};
+			pump();
+		},
 		onCoverFail: (file) => {
 			const pool = (coverPool.current.get(file.id) ?? []).filter((url) => url && url !== covers[file.id]);
 			coverPool.current.set(file.id, pool);

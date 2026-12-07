@@ -1,6 +1,6 @@
 import { memo, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { Check, Folder, Menu, Pencil, Star, X } from "lucide-react";
-import { FilmThumb, FolderCover } from "@/components/library/thumbs";
+import { FilmThumb, FolderCover, LocalPlaceholder } from "@/components/library/thumbs";
 import { formatBytes, formatDuration } from "@/lib/files";
 import type { LibraryFile } from "@/lib/library/types";
 
@@ -18,6 +18,7 @@ export type FileCardBridge = {
   onCommit: (file: LibraryFile) => void;
   onCancelName: () => void;
   onCoverFail: (file: LibraryFile) => void;
+  onLocalThumb?: (file: LibraryFile) => void;
   onToggleStar: (file: LibraryFile) => void;
   onOpenMenuButton: (file: LibraryFile, x: number, y: number) => void;
   onToggle: (id: string) => void;
@@ -104,9 +105,7 @@ export const FileCard = memo(function FileCard({
           {file.kind === "drive#folder" ? (
             <FolderCover name={file.name} thumb={cover} onFail={() => bridge.current?.onCoverFail(file)} />
           ) : file.local && !thumb ? (
-            <div className="grid h-full place-items-center text-mist">
-              <Folder className="size-6" />
-            </div>
+            <LocalPlaceholder onAsk={() => bridge.current?.onLocalThumb?.(file)} />
           ) : (
             <FilmThumb
               id={file.id}

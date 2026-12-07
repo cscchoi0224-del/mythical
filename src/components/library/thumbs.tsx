@@ -92,6 +92,21 @@ async function decodeUrl(url) {
     /* 解碼失敗就直接顯示 */
   }
 }
+export function LocalPlaceholder({ onAsk }) {
+  const box = useRef(null);
+  const ask = useRef(onAsk);
+  ask.current = onAsk;
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    return whenShown(node, () => ask.current?.());
+  }, []);
+  return jsx("div", {
+    ref: box,
+    className: "grid h-full place-items-center text-mist",
+    children: jsx(Folder, { className: "size-6" })
+  });
+}
 export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
   const box = useRef(null);
   const [src, setSrc] = useState("");
