@@ -1,6 +1,6 @@
 [package]
 name = "mythical"
-version = "6.18.0"
+version = "6.19.0"
 edition = "2021"
 description = "Mythical window. GPUI draws Phoenix and Chimera. No Electron, no browser engine."
 publish = false

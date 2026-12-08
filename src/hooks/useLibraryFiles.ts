@@ -1,5 +1,4 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
-import { onIdle } from "@/lib/library/idle";
 import { applyHand, keepKind, presentFiles, presentScreen, reusePrefix } from "@/lib/library/present";
 import type { HandOrder, ListedFile } from "@/lib/library/types";
 import type { TagBook } from "@/lib/tags";
@@ -38,27 +37,17 @@ export function usePresentedFiles<T extends ListedFile>(
     stableHead = unchanged ? headRef.current : reused;
   }
   headRef.current = stableHead;
-  const [full, setFull] = useState<{ screen: typeof screen; list: typeof stableHead } | null>(null);
+  const [full, setFull] = useState<{ id: string; list: typeof stableHead } | null>(null);
+  const identity = `${view}|${sort}|${query}|${fileKind}|${pickedTags.join(",")}`;
   useEffect(() => {
     if (!screen.partial) return;
-    let cancel = false;
-    const stop = onIdle(() => {
-      if (cancel) return;
-      const publish = (list: typeof stableHead) => {
-        startTransition(() => {
-          if (!cancel) setFull({ screen, list: reusePrefix(headRef.current, list) });
-        });
-      };
-      publish(
-        applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort), hand).filter((file) => keepKind(file, fileKind)),
-      );
-    }, 160);
-    return () => {
-      cancel = true;
-      stop();
-    };
-  }, [fileKind, files, hand, pickedTags, query, screen, sort, tagBook, view]);
+    const list = applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort), hand).filter((file) => keepKind(file, fileKind));
+    const next = reusePrefix(headRef.current, list);
+    startTransition(() => {
+      setFull({ id: identity, list: next });
+    });
+  }, [fileKind, files, hand, identity, pickedTags, query, screen.partial, sort, tagBook, view]);
   if (!screen.partial) return stableHead;
-  if (full && full.screen === screen) return full.list;
+  if (full?.id === identity && full.list.length) return full.list;
   return stableHead;
 }
