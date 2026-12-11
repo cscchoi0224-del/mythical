@@ -16,6 +16,7 @@ const { startLocalService, stopLocalService } = require("./local-server.cjs");
 const { startMediaProxy, stopMediaProxy, mediaFallback } = require("./media-proxy.cjs");
 const { readOnline, readMore, resolveOne } = require("./online.cjs");
 const { readDiscoverPage } = require("./discover.cjs");
+const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -214,18 +215,19 @@ if (!gotLock) {
   });
 }
 
+function shutDown() {
+  try { stopGrokTunnel(); } catch { /* 通道沒開 */ }
+  try { stopLocalService(); } catch { /* 本機服務已停 */ }
+  try { stopMediaProxy(); } catch { /* 媒體代理已停 */ }
+  try { void shutdown(); } catch { /* 播放器已停 */ }
+}
+
 app.on("before-quit", () => {
-  stopGrokTunnel();
-  stopLocalService();
-  stopMediaProxy();
-  void shutdown();
+  shutDown();
 });
 
 app.on("window-all-closed", () => {
-  stopGrokTunnel();
-  stopLocalService();
-  stopMediaProxy();
-  void shutdown();
+  shutDown();
   app.quit();
 });
 
