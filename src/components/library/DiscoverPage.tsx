@@ -364,7 +364,7 @@ export function DiscoverPage({
                 ))}
               </div>
               {actresses.length ? (
-                <div className="flex shrink-0 gap-3 overflow-x-auto overflow-y-hidden pb-1">
+                <div className="flex flex-wrap gap-3">
                   {actresses.map((item) => {
                     const on = actress?.id === item.id;
                     return (
@@ -379,7 +379,7 @@ export function DiscoverPage({
                 </div>
               ) : null}
               {makers.length ? (
-                <div className="flex shrink-0 gap-2 overflow-x-auto overflow-y-hidden pb-1">
+                <div className="flex flex-wrap gap-2">
                   {makers.map((item) => {
                     const on = maker?.id === item.id;
                     return (

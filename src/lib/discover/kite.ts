@@ -100,32 +100,94 @@ function take(rows: KiteRow[], code: string, quality: KiteLink["quality"]) {
     .map((row) => ({ quality, name: row.name, magnet: row.magnet, size: row.size }));
 }
 
+function sizeLabel(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${value >= 10 || index === 0 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
+}
+
+async function readJson(url: string) {
+  const response = await fetch(url, {
+    headers: { "user-agent": UA, accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json();
+}
+
+async function apibay(code: string): Promise<KiteRow[]> {
+  const rows = await readJson(`https://apibay.org/q.php?q=${encodeURIComponent(code)}`) as { name?: string; info_hash?: string; size?: string; seeders?: string }[];
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row) => {
+    const hash = String(row.info_hash || "");
+    if (!hash || /^0+$/.test(hash)) return [];
+    const name = String(row.name || code);
+    return [{
+      name,
+      magnet_url: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(name)}`,
+      size: sizeLabel(Number(row.size) || 0),
+      search_count: Number(row.seeders) || 0,
+    }];
+  });
+}
+
+async function sukebei(code: string): Promise<KiteRow[]> {
+  const response = await fetch(`https://sukebei.nyaa.si/?page=rss&q=${encodeURIComponent(code)}&c=2_0&f=0`, {
+    headers: { "user-agent": UA, accept: "application/rss+xml,text/xml" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  const xml = await response.text();
+  return xml.split("<item>").slice(1).flatMap((item) => {
+    const title = (item.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/)?.[1] || "")
+      .replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">").trim();
+    const hash = item.match(/<nyaa:infoHash>([^<]+)<\/nyaa:infoHash>/i)?.[1] || "";
+    if (!hash) return [];
+    return [{
+      name: title,
+      magnet_url: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title || code)}`,
+      size: item.match(/<nyaa:size>([^<]+)<\/nyaa:size>/i)?.[1] || "",
+      search_count: Number(item.match(/<nyaa:seeders>([^<]+)<\/nyaa:seeders>/i)?.[1] || 0),
+    }];
+  });
+}
+
+function picked(rows: KiteRow[], code: string) {
+  return [...take(rows, code, "4K"), ...take(rows, code, "1080P")];
+}
+
 const memory = new Map<string, { at: number; payload: KiteResult }>();
 
 export async function kiteMagnets(code: string): Promise<KiteResult> {
   const key = code.trim().toUpperCase();
   const cached = memory.get(key);
   if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.payload;
+  let items: KiteLink[] = [];
   try {
     const pass = await captcha();
     const [four, full] = await Promise.all([
       kitePost("/magnet/search/local", { query: `${key} 4K`, page: 1, sort_key: "default" }, pass),
       kitePost("/magnet/search/local", { query: `${key} 1080P`, page: 1, sort_key: "default" }, pass),
     ]);
-    const items = [
-      ...take(four?.results ?? [], key, "4K"),
-      ...take(full?.results ?? [], key, "1080P"),
-    ];
-    const payload: KiteResult = {
-      ok: true,
-      code: key,
-      message: items.length ? "" : "紙鶴沒有這部的 4K 或 1080P。",
-      items,
-    };
-    memory.set(key, { at: Date.now(), payload });
-    return payload;
-  } catch (error) {
+    items = [...take(four?.results ?? [], key, "4K"), ...take(full?.results ?? [], key, "1080P")];
+  } catch {
     token = "";
-    return { ok: false, code: key, message: error instanceof Error ? error.message : "紙鶴沒連上。", items: [] };
   }
+  if (!items.length) {
+    for (const load of [apibay, sukebei]) {
+      try {
+        items = picked(await load(key), key);
+        if (items.length) break;
+      } catch { /* 換下一個 */ }
+    }
+  }
+  const payload: KiteResult = { ok: true, code: key, message: "", items };
+  memory.set(key, { at: Date.now(), payload });
+  return payload;
 }
