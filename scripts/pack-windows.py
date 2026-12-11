@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-6.29.zip"
+ASSET = "Mythical-Windows-6.30.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v6.29"
+TAG = "v6.30"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,8 +136,8 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("6.29\n主頁四個分頁收成一條，切換時高光橫向移動。線上片補上封面，並讀取原檔直連。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.29", "--notes-file", str(notes)])
+            notes.write_text("6.30\n線上片改抓真正封面，點開時從影片頁解析 m3u8 直連，不再向雲端要原檔。\n", encoding="utf-8")
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.30", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

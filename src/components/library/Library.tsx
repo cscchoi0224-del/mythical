@@ -2386,7 +2386,37 @@ export function Library() {
 			parentId: preferredFolder("")
 		} }), "已儲存");
 	}
+	async function playOnline(file) {
+		let stream = file.stream || "";
+		let cover = "";
+		if (!stream && file.pageUrl && desktopBridge()?.onlineResolve) {
+			setNote("正在取得直鏈…");
+			const result = await desktopBridge().onlineResolve(file.pageUrl);
+			stream = result?.stream || "";
+			cover = result?.cover || "";
+		}
+		if (stream || cover) {
+			setHomeOnline((current) => current.map((item) => item.id === file.id ? { ...item, stream: stream || item.stream, thumbnailLink: cover || item.thumbnailLink } : item));
+		}
+		if (!stream) {
+			setNote("這部線上影片還沒有拿到直鏈。");
+			return;
+		}
+		setNote("正在打開…");
+		const local = await desktopPlay({
+			urls: [stream],
+			titles: [file.name],
+			referrer: file.pageUrl,
+			theme,
+			...picturePayload()
+		});
+		setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
+	}
 	async function playFile(file) {
+		if (file.online) {
+			await playOnline(file);
+			return;
+		}
 		if (file.localPath && desktopBridge()?.play) {
 			setNote("正在打開…");
 			const local = await desktopPlay({
@@ -2443,6 +2473,10 @@ export function Library() {
 		if (clickTimer.current) {
 			window.clearTimeout(clickTimer.current);
 			clickTimer.current = null;
+			if (file.online) {
+				void playFile(file);
+				return;
+			}
 			setOpen(file);
 			return;
 		}
@@ -2457,6 +2491,10 @@ export function Library() {
 			clickTimer.current = null;
 		}
 		if (file.kind === "drive#folder") return;
+		if (file.online) {
+			void playFile(file);
+			return;
+		}
 		if (file.localPath && isVideo(file)) {
 			playFile(file);
 			return;
@@ -2543,16 +2581,26 @@ export function Library() {
 		}
 		const queue = mode === "shuffle" ? videos.slice().sort(() => Math.random() - .5) : videos;
 		if (queue[0]?.online) {
-			const playable = queue.filter((file) => file.stream).slice(0, 40);
-			if (!playable.length) {
-				setNote("線上影片的直鏈還在讀，稍等一下再播。");
+			const ready = [];
+			for (const file of queue.slice(0, 12)) {
+				if (file.stream) {
+					ready.push(file);
+					continue;
+				}
+				if (!file.pageUrl || !desktopBridge()?.onlineResolve) continue;
+				setNote("正在取得直鏈…");
+				const result = await desktopBridge().onlineResolve(file.pageUrl);
+				if (result?.stream) ready.push({ ...file, stream: result.stream });
+			}
+			if (!ready.length) {
+				setNote("這部線上影片還沒有拿到直鏈。");
 				return;
 			}
 			setNote("正在打開…");
 			const local = await desktopPlay({
-				urls: playable.map((file) => file.stream),
-				titles: playable.map((file) => file.name),
-				referrer: playable[0].pageUrl,
+				urls: ready.map((file) => file.stream),
+				titles: ready.map((file) => file.name),
+				referrer: ready[0].pageUrl,
 				theme,
 				...picturePayload()
 			});

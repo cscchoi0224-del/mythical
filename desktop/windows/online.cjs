@@ -8,55 +8,87 @@ const PAGES = [
 const EXTRACT = `(() => {
   const out = [];
   const seen = new Set();
+  const bad = /logo|icon|favicon|sprite|brand|avatar|loading|placeholder|blank|\\.svg/i;
   const coverOf = (node) => {
     if (!node) return "";
-    const img = node.querySelector("img");
-    if (!img) return "";
-    const set = img.getAttribute("data-srcset") || img.getAttribute("srcset") || "";
-    const fromSet = set.split(",").map((part) => part.trim().split(/\\s+/)[0]).filter(Boolean).pop() || "";
-    const raw = img.getAttribute("data-src") || img.getAttribute("data-original") || img.getAttribute("data-lazy") || fromSet || img.currentSrc || img.src || "";
-    if (!raw || raw.startsWith("data:") || /placeholder|blank|loading|\\.svg/i.test(raw)) return "";
-    try { return new URL(raw, location.href).href; } catch { return ""; }
+    const imgs = Array.from(node.querySelectorAll("img"));
+    for (const img of imgs) {
+      const set = img.getAttribute("data-srcset") || img.getAttribute("srcset") || "";
+      const fromSet = set.split(",").map((part) => part.trim().split(/\\s+/)[0]).filter(Boolean).pop() || "";
+      const raw = img.getAttribute("data-src") || img.getAttribute("data-original") || img.getAttribute("data-lazy") || fromSet || "";
+      if (!raw || raw.startsWith("data:") || bad.test(raw)) continue;
+      try { return new URL(raw, location.href).href; } catch { continue; }
+    }
+    return "";
   };
-  for (const a of document.querySelectorAll("a[href]")) {
+  const blocks = document.querySelectorAll(".thumbnail, .video-img-box, .video-item, article");
+  const nodes = blocks.length ? blocks : document.querySelectorAll("a[href]");
+  for (const node of nodes) {
+    const a = node.matches("a[href]") ? node : node.querySelector("a[href]");
+    if (!a) continue;
     let url;
     try { url = new URL(a.href); } catch { continue; }
     const last = url.pathname.split("/").filter(Boolean).pop() || "";
     const jable = /jable\\.tv$/i.test(url.hostname) && /^\\/videos\\/[^/]+\\/?$/i.test(url.pathname);
     const miss = /missav\\./i.test(url.hostname) && /[a-z0-9]{2,12}-\\d{2,6}/i.test(last);
-    if (!jable && !miss || seen.has(url.href)) continue;
-    const root = a.closest(".thumbnail, .video-img-box, article, .group") || a.parentElement;
-    const heading = (root || a).querySelector(".title, h6, .text-secondary");
-    const img = a.querySelector("img") || (root && root.querySelector("img"));
-    const title = ((img && img.getAttribute("alt")) || a.getAttribute("title") || (heading && heading.textContent) || "").replace(/\\s+/g, " ").trim();
-    if (title.length < 2 || /^https?:/i.test(title)) continue;
+    if ((!jable && !miss) || seen.has(url.href)) continue;
+    const img = node.querySelector("img");
+    const heading = node.querySelector(".title, h6, .text-secondary");
+    const title = ((img && img.getAttribute("alt")) || a.getAttribute("title") || (heading && heading.textContent) || a.textContent || "").replace(/\\s+/g, " ").trim();
+    if (title.length < 2 || /^https?:/i.test(title) || bad.test(title)) continue;
     seen.add(url.href);
-    out.push({ title: title.slice(0, 180), href: url.href, cover: coverOf(a) || coverOf(root), stream: "" });
+    out.push({ title: title.slice(0, 180), href: url.href, cover: coverOf(node), stream: "" });
     if (out.length >= 24) break;
   }
   return out;
 })()`;
 
 const DETAIL = `(() => {
-  const abs = (value) => { try { return new URL(value, location.href).href; } catch { return ""; } };
-  const video = document.querySelector("video");
-  const source = video && (video.currentSrc || (video.querySelector("source") && video.querySelector("source").src) || "");
-  let stream = source && /m3u8|\\.mp4/i.test(source) ? source : "";
+  const bad = /logo|icon|favicon|sprite|brand|avatar/i;
+  const abs = (value) => {
+    try { return new URL(value, location.href).href; } catch { return ""; }
+  };
+  const unpack = (html) => {
+    const hls = html.match(/hlsUrl\\s*=\\s*['"]([^'"]+)['"]/);
+    if (hls && /m3u8|mp4/i.test(hls[1])) return hls[1];
+    const direct = html.match(/https?:\\/\\/surrit\\.com\\/[a-f0-9-]+\\/playlist\\.m3u8/i);
+    if (direct) return direct[0];
+    const packed = html.match(/m3u8\\|([a-f0-9|]+)\\|com\\|surrit\\|https\\|video/i);
+    if (packed) {
+      const uuid = packed[1].split("|").reverse().join("-");
+      if (/^[a-f0-9-]{16,}$/.test(uuid)) return "https://surrit.com/" + uuid + "/playlist.m3u8";
+    }
+    const chunk = html.split("m3u8|")[1];
+    if (chunk) {
+      const words = chunk.split("|playlist|source")[0].split("|");
+      const at = words.indexOf("video");
+      if (at > 5) {
+        const protocol = words[at - 1];
+        const format = words[at + 1];
+        const id = words.slice(0, 5).reverse().join("-");
+        const host = words.slice(5, at - 1).reverse().join(".");
+        if (/^https?$/.test(protocol) && host && format) return protocol + "://" + host + "/" + id + "/" + format + "/video.m3u8";
+      }
+    }
+    const any = html.match(/https?:[^"'\\\\\\s<>]+\\.m3u8/i);
+    return any ? any[0].replace(/\\\\\\//g, "/") : "";
+  };
+  const html = document.documentElement.innerHTML;
+  let stream = unpack(html);
   if (!stream && performance.getEntriesByType) {
-    const hit = performance.getEntriesByType("resource").map((row) => row.name).find((name) => /\\.m3u8|\\.mp4/i.test(name) && !/ads?\\.|doubleclick|googletag/i.test(name));
+    const hit = performance.getEntriesByType("resource").map((row) => row.name).find((name) => /\\.m3u8/i.test(name) && !/ads?\\.|doubleclick|googletag/i.test(name));
     if (hit) stream = hit;
   }
-  if (!stream) {
-    const html = document.documentElement.innerHTML;
-    const found = html.match(/https?:[^"'\\s<>]+\\.m3u8/i);
-    if (found) stream = found[0].replace(/\\\\\\//g, "/");
+  const video = document.querySelector("video");
+  const imgs = Array.from(document.querySelectorAll("img[data-src], img[src], video[poster]"));
+  let poster = (video && video.poster) || "";
+  if (!poster || bad.test(poster)) {
+    const found = imgs.map((node) => node.getAttribute("data-src") || node.getAttribute("poster") || node.getAttribute("src") || "").find((value) => value && !value.startsWith("data:") && !bad.test(value) && /cover|fourhoi|thumbnail|preview|pics|cdn/i.test(value));
+    poster = found || "";
   }
-  const meta = document.querySelector('meta[property="og:image"]');
-  const poster = (meta && meta.content) || (video && video.poster) || "";
   const play = document.querySelector(".plyr__control--overlaid, .vjs-big-play-button, .play-button");
   if (play) play.click();
-  if (video && video.play) video.play().catch(() => {});
-  return { poster: abs(poster), stream: stream || "" };
+  return { poster: poster && !bad.test(poster) ? abs(poster) : "", stream: stream || "" };
 })()`;
 
 let cache = { at: 0, files: [] };
@@ -83,6 +115,7 @@ function windowOf() {
 
 async function readScript(win, script, url) {
   await win.loadURL(url);
+  try { await win.webContents.executeJavaScript("window.scrollTo(0, 900)", true); } catch { /* 頁面還沒好 */ }
   const started = Date.now();
   let last = [];
   while (Date.now() - started < 16000) {
@@ -140,9 +173,15 @@ function fetchBuffer(url, referer) {
   });
 }
 
+function photoUrl(url) {
+  if (!url || /logo|icon|favicon|sprite|brand|avatar|header|banner/i.test(url)) return "";
+  return url;
+}
+
 async function coverData(url, referer) {
-  if (!url || url.startsWith("data:")) return url || "";
-  const buf = await fetchBuffer(url, referer);
+  const clean = photoUrl(url);
+  if (!clean || clean.startsWith("data:")) return clean || "";
+  const buf = await fetchBuffer(clean, referer);
   if (!buf || buf.length < 64) return "";
   try {
     const image = nativeImage.createFromBuffer(buf);
@@ -174,21 +213,34 @@ async function scan(sender) {
     for (const card of files) {
       const detail = await readDetail(win, card.href);
       if (detail.stream) card.stream = detail.stream;
-      const cover = detail.poster || card.cover;
+      const cover = photoUrl(detail.poster) || photoUrl(card.cover);
       const data = await coverData(cover, card.href);
       if (data) card.cover = data;
-      else if (detail.poster) card.cover = detail.poster;
+      else if (photoUrl(card.cover)) card.cover = card.cover;
       push();
     }
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }
-  if (files.length) cache = { at: Date.now(), files };
+  if (files.some((file) => file.stream)) cache = { at: Date.now(), files };
   return files;
 }
 
+async function resolveOne(href) {
+  const win = windowOf();
+  try {
+    const detail = await readDetail(win, href);
+    const cover = await coverData(photoUrl(detail.poster), href);
+    return { ok: Boolean(detail.stream), stream: detail.stream || "", cover };
+  } catch {
+    return { ok: false, stream: "", cover: "" };
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
 function readOnline(sender) {
-  if (cache.files.length && Date.now() - cache.at < 10 * 60 * 1000) {
+  if (cache.files.some((file) => file.stream) && Date.now() - cache.at < 10 * 60 * 1000) {
     if (sender && !sender.isDestroyed()) sender.send("pianxia:online-update", cache.files);
     return Promise.resolve(cache.files);
   }
@@ -202,4 +254,4 @@ function readOnline(sender) {
   });
 }
 
-module.exports = { readOnline };
+module.exports = { readOnline, resolveOne };

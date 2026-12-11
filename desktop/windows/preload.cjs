@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),
   listDir: (body) => ipcRenderer.invoke("pianxia:list-dir", body),
   onlineCatalog: () => ipcRenderer.invoke("pianxia:online"),
+  onlineResolve: (href) => ipcRenderer.invoke("pianxia:online-resolve", href),
   onOnline: (callback) => {
     const listener = (_event, files) => callback(files);
     ipcRenderer.on("pianxia:online-update", listener);
