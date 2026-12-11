@@ -467,7 +467,7 @@ function WorkSheet({
   const tags = work ? tagNames(work.tags) : [];
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
-      <div className="rise-in max-h-full w-full max-w-[min(64rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="rise-in max-h-full w-full min-w-0 max-w-[min(64rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
           <p className="text-sm text-brass">{code}</p>
           {status ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{status}</span> : null}
@@ -480,7 +480,7 @@ function WorkSheet({
           {!work ? (
             <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
           ) : (
-            <div className="grid gap-4">
+            <div className="grid min-w-0 max-w-full gap-4">
               <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
                 <div className="overflow-hidden rounded-xl bg-ink">
                   {work.cover ? <img src={thumb(work.cover)} alt="" className="block h-auto w-full" /> : <div className="grid aspect-[2/3] place-items-center text-xs text-mist">沒有封面</div>}
@@ -522,7 +522,7 @@ function WorkSheet({
                 </div>
               </div>
               <KiteList items={magnets} note={magnetNote} onCopy={onCopy} onSave={onSave} />
-              {work.summary ? <p className="text-sm leading-6 text-ivory">{work.summary}</p> : null}
+              {work.summary ? <p className="min-w-0 break-words text-sm leading-6 text-ivory">{work.summary}</p> : null}
               {work.samples.length ? (
                 <div className="flex flex-wrap gap-2">
                   {work.samples.slice(0, 10).map((src) => <img key={src} src={thumb(src)} alt="" className="h-16 w-24 rounded-lg object-cover" />)}
@@ -571,18 +571,18 @@ function KiteList({
     rows: (items ?? []).filter((item) => item.quality === quality),
   }));
   return (
-    <div>
+    <div className="min-w-0 max-w-full">
       {items === null ? <p className="text-sm text-mist">搜尋中</p> : null}
       {items ? groups.map((group) => (
-        <div key={group.quality} className="mt-3 first:mt-0">
+        <div key={group.quality} className="mt-3 min-w-0 first:mt-0">
           <p className="text-xs text-ivory">{group.quality}</p>
           {group.rows.length ? group.rows.map((row) => (
             <div key={row.magnet} className="mt-1 min-w-0">
               <p className="truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</p>
-              <div className="mt-1 flex min-w-0 items-start gap-2">
-                <p className="min-w-0 flex-1 select-text break-all font-mono text-[11px] leading-5 text-ivory">{row.magnet}</p>
-                <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
-                <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+              <div className="mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] items-start gap-2">
+                <p className="min-w-0 select-text break-all font-mono text-[11px] leading-5 text-ivory">{row.magnet}</p>
+                <button type="button" className="h-8 w-full rounded-lg border border-line text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
+                <button type="button" className="h-8 w-full rounded-lg border border-line text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
               </div>
             </div>
           )) : <p className="mt-1 text-xs text-mist">沒有</p>}
