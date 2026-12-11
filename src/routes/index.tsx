@@ -1,6 +1,5 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { LinkMode } from "@/components/link-mode";
 import { MagnetDock } from "@/components/magnet-dock";
 import { SettingsHub } from "@/components/settings-hub";
 import { useMist } from "@/lib/mist/store";
@@ -123,7 +122,6 @@ function MythicalApp() {
         </>
       )}
       <SettingsHub shell={settingsShell} initial={mode} />
-      <LinkMode />
     </div>
   );
 }

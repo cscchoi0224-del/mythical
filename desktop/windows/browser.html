@@ -52,7 +52,14 @@
       .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
       .corner { display: flex; gap: 4px; flex: 0 0 auto; margin-left: auto; align-items: center; justify-content: flex-end; }
       .corner .app, .corner .plus, .corner .ext { flex: 0 0 auto; }
-      .ext { height: 26px; padding: 0 8px; border-radius: 8px; border: 1px solid #d4a15a; background: #3a2e22; color: #d4a15a; font-weight: 700; flex: 0 0 auto; }
+      .ext, .save {
+        height: 26px; padding: 0 8px; border-radius: 8px; flex: 0 0 auto; font-weight: 700; color: #f6f1e8;
+        border: 1px solid transparent;
+        background: linear-gradient(180deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0.1) 46%, rgb(255 255 255 / 0.16));
+        -webkit-backdrop-filter: blur(18px) saturate(1.6);
+        backdrop-filter: blur(18px) saturate(1.6);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.72), inset 0 -1px 0 rgb(255 255 255 / 0.14), inset 0 0 0 1px rgb(255 255 255 / 0.28);
+      }
       .exticons { display: flex; gap: 4px; flex: 0 0 auto; }
       .exticons button { width: 26px; height: 26px; border-radius: 8px; background: #26201b; border: 1px solid #3c342c; padding: 0; }
       .exticons img { width: 16px; height: 16px; }
@@ -82,7 +89,6 @@
       .link { height: 26px; border-radius: 999px; padding: 0 10px; border: 1px solid #3c342c; color: #b7ab9d; flex: 0 0 auto; }
       .link.local { border-color: #d4a15a; color: #d4a15a; }
       .link.bad { border-color: #e07a5f; color: #e07a5f; }
-      .save { height: 26px; border-radius: 8px; padding: 0 8px; border: 1px solid #d4a15a; background: #3a2e22; color: #d4a15a; font-weight: 700; }
       .save:disabled { opacity: 0.55; }
       .empty { color: #8c7f72; padding: 6px; }
       .note { color: #e07a5f; }
@@ -129,7 +135,6 @@
         <button class="icon" id="back" type="button" aria-label="上一頁">←</button>
         <button class="icon" id="forward" type="button" aria-label="下一頁">→</button>
         <button class="icon" id="reload" type="button" aria-label="重新整理">↻</button>
-        <button class="link" id="link" type="button" title="連線">未連線</button>
         <input class="address" id="address" placeholder="搜尋，或輸入網址" spellcheck="false" />
         <button class="save" id="save" type="button">保存</button>
         <button class="icon" id="settings" type="button" aria-label="設定">⚙</button>
@@ -668,12 +673,6 @@
           if (result && result.ok === false) address.placeholder = result.message || "還沒有 Mythical 網址";
         });
       }
-      document.getElementById("link").addEventListener("click", async () => {
-        address.placeholder = "正在啟動本機服務…";
-        const result = await bridge.useLocal?.();
-        address.placeholder = result?.ok ? "已改回本機" : result?.message || "本機服務沒有起來。可在位址列貼遠端網址。";
-        if (result?.ok) void bridge.browserState().then((next) => { state = next; draw(); });
-      });
       document.getElementById("back").addEventListener("click", () => void bridge.browserBack());
       document.getElementById("forward").addEventListener("click", () => void bridge.browserForward());
       document.getElementById("reload").addEventListener("click", () => void bridge.browserReload());

@@ -279,7 +279,7 @@ export function DiscoverPage({
         >
           <SlidersHorizontal className="size-4" />
         </button>
-        <button type="submit" className="h-11 shrink-0 rounded-full border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass">
+        <button type="submit" className="glass-select h-11 shrink-0 rounded-full px-4 text-sm font-semibold">
           查找
         </button>
         {query || actress || maker || genre || release !== "all" ? (
