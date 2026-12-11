@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { RealmSwitch } from "@/components/realm-switch";
-import { desktopShellUpdate } from "@/lib/desktop";
+import { desktopUpdate } from "@/lib/desktop";
 import { pikpakLogin } from "@/lib/pikpak/fns";
 import { clearLogin, readLogin, useShelf, writeLogin } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.53/Mythical-Windows-6.53.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.54/Mythical-Windows-6.54.zip";
 
 function makeDeviceId() {
   const bytes = new Uint8Array(16);
@@ -134,7 +134,7 @@ export function Gate() {
               className="text-sm text-ivory underline underline-offset-4"
               onClick={() => {
                 setUpdateNote("正在下載更新…");
-                void desktopShellUpdate().then((result) => setUpdateNote(result.message));
+                void desktopUpdate().then((result) => setUpdateNote(result.message));
               }}
             >
               自動更新

@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { desktopBridge, desktopShellUpdate, desktopWebUpdate } from "@/lib/desktop";
+import { desktopBridge, desktopUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.53/Mythical-Windows-6.53.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.54/Mythical-Windows-6.54.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -248,21 +248,11 @@ function AppSetting() {
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"
           onClick={() => {
-            setNote("正在下載外殼…");
-            void desktopShellUpdate().then((result) => setNote(result.message));
+            setNote("正在更新…");
+            void desktopUpdate().then((result) => setNote(result.message));
           }}
         >
-          更新外殼
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-lg border border-[#3c342c] px-4"
-          onClick={() => {
-            setNote("正在下載網頁更新…");
-            void desktopWebUpdate().then((result) => setNote(result.message));
-          }}
-        >
-          更新網頁
+          更新
         </button>
         <button
           type="button"

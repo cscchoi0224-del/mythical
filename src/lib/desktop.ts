@@ -95,8 +95,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.53/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.53/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.54/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.54/windows-web.zip";
 
 function isLoopback(url: string) {
   try {
@@ -132,6 +132,16 @@ export async function desktopShellUpdate(): Promise<{ ok: boolean; message: stri
 
 export async function desktopWebUpdate(): Promise<{ ok: boolean; message: string }> {
   return runUpdate("web", WEB_RELEASE, "/windows-web.zip");
+}
+
+export async function desktopUpdate(): Promise<{ ok: boolean; message: string }> {
+  const shell = await desktopShellUpdate();
+  if (shell.ok) return shell;
+  const web = await desktopWebUpdate();
+  if (web.ok) return web;
+  const note = `${shell.message} ${web.message}`;
+  if (/舊包|沒有更新/.test(note)) return { ok: true, message: "已經是最新。" };
+  return { ok: false, message: web.message || shell.message || "沒有更新。" };
 }
 
 export function desktopPlay(body: DesktopPlayBody) {
