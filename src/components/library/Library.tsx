@@ -1,7 +1,26 @@
 // @ts-nocheck
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { CheckCheck, ClipboardPaste, Cloud, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, HardDrive, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+const SORT_CHOICES = [
+	["new", "最近更新", Clock],
+	["name", "名稱", CaseSensitive],
+	["size", "檔案大小", ArrowDownWideNarrow]
+];
+const KIND_CHOICES = [
+	["all", "全部", LayoutGrid],
+	["video", "影片", Film],
+	["image", "圖片", Image]
+];
+const SIZE_CHOICES = [
+	["sm", "小 · 10", Grid3x3],
+	["md", "中 · 8", Grid2x2],
+	["lg", "大 · 6", Square]
+];
+function nextChoice(list, value) {
+	const at = list.findIndex((item) => item[0] === value);
+	return list[(at + 1) % list.length];
+}
 const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
 const MagnetsPage = lazy(() => import("@/components/magnets").then((mod) => ({ default: mod.MagnetsPage })));
 const FilmSheet = lazy(() => import("@/components/film-sheet").then((mod) => ({ default: mod.FilmSheet })));
@@ -2834,122 +2853,108 @@ export function Library() {
 										void openShare(query);
 									}
 								}),
-								/* @__PURE__ */ jsxs("button", {
+								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-line px-3 text-sm",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "清單播放",
+									"data-tip": "清單播放",
 									onClick: () => void playList("order"),
-									children: [/* @__PURE__ */ jsx(ListVideo, { className: "size-4" }), /* @__PURE__ */ jsx("span", {
-										className: "max-lg:sr-only",
-										children: "清單播放"
-									})]
+									children: /* @__PURE__ */ jsx(ListVideo, { className: "size-4" })
 								}),
-								/* @__PURE__ */ jsxs("button", {
+								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-line px-3 text-sm",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "隨機播放",
+									"data-tip": "隨機播放",
 									onClick: () => void playList("shuffle"),
-									children: [/* @__PURE__ */ jsx(Shuffle, { className: "size-4" }), /* @__PURE__ */ jsx("span", {
-										className: "max-lg:sr-only",
-										children: "隨機播放"
-									})]
+									children: /* @__PURE__ */ jsx(Shuffle, { className: "size-4" })
 								}),
-								/* @__PURE__ */ jsxs("select", {
-									value: sort,
-									onChange: (event) => {
-										setFolderSort(sortKey, event.target.value);
-										setHandOrder((current) => {
-											if (!current[sortKey]) return current;
-											const next = { ...current };
-											delete next[sortKey];
-											return writeHand(next);
-										});
-									},
-									"aria-label": "排序",
-									className: "h-10 min-w-0 rounded-lg border border-line bg-panel px-2 text-sm max-lg:flex-1",
-									children: [
-										/* @__PURE__ */ jsx("option", {
-											value: "new",
-											children: "最近更新"
-										}),
-										/* @__PURE__ */ jsx("option", {
-											value: "name",
-											children: "名稱"
-										}),
-										/* @__PURE__ */ jsx("option", {
-											value: "size",
-											children: "檔案大小"
-										})
-									]
-								}),
-								/* @__PURE__ */ jsxs("select", {
-									value: fileKind,
-									onChange: (event) => setFileKind(event.target.value),
-									"aria-label": "檔案類型",
-									className: "h-10 min-w-0 rounded-lg border border-line bg-panel px-2 text-sm max-lg:flex-1",
-									children: [
-										/* @__PURE__ */ jsx("option", { value: "all", children: "全部" }),
-										/* @__PURE__ */ jsx("option", { value: "video", children: "影片" }),
-										/* @__PURE__ */ jsx("option", { value: "image", children: "圖片" })
-									]
-								}),
-								/* @__PURE__ */ jsxs("select", {
-									value: cardSize,
-									onChange: (event) => setCardSize(event.target.value),
-									"aria-label": "卡片大小",
-									className: "h-10 min-w-0 rounded-lg border border-line bg-panel px-2 text-sm max-lg:flex-1",
-									children: [
-										/* @__PURE__ */ jsx("option", {
-											value: "sm",
-											children: "小 · 10"
-										}),
-										/* @__PURE__ */ jsx("option", {
-											value: "md",
-											children: "中 · 8"
-										}),
-										/* @__PURE__ */ jsx("option", {
-											value: "lg",
-											children: "大 · 6"
-										})
-									]
-								}),
+								(() => {
+									const choice = SORT_CHOICES.find((item) => item[0] === sort) ?? SORT_CHOICES[0];
+									const Icon = choice[2];
+									return /* @__PURE__ */ jsx("button", {
+										type: "button",
+										className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+										"aria-label": choice[1],
+										"data-tip": choice[1],
+										onClick: () => {
+											const next = nextChoice(SORT_CHOICES, sort);
+											setFolderSort(sortKey, next[0]);
+											setHandOrder((current) => {
+												if (!current[sortKey]) return current;
+												const following = { ...current };
+												delete following[sortKey];
+												return writeHand(following);
+											});
+										},
+										children: /* @__PURE__ */ jsx(Icon, { className: "size-4" })
+									});
+								})(),
+								(() => {
+									const choice = KIND_CHOICES.find((item) => item[0] === fileKind) ?? KIND_CHOICES[0];
+									const Icon = choice[2];
+									return /* @__PURE__ */ jsx("button", {
+										type: "button",
+										className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+										"aria-label": choice[1],
+										"data-tip": choice[1],
+										onClick: () => setFileKind(nextChoice(KIND_CHOICES, fileKind)[0]),
+										children: /* @__PURE__ */ jsx(Icon, { className: "size-4" })
+									});
+								})(),
+								(() => {
+									const choice = SIZE_CHOICES.find((item) => item[0] === cardSize) ?? SIZE_CHOICES[2];
+									const Icon = choice[2];
+									return /* @__PURE__ */ jsx("button", {
+										type: "button",
+										className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+										"aria-label": choice[1],
+										"data-tip": choice[1],
+										onClick: () => setCardSize(nextChoice(SIZE_CHOICES, cardSize)[0]),
+										children: /* @__PURE__ */ jsx(Icon, { className: "size-4" })
+									});
+								})(),
 								canMakeFolder ? /* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "建立資料夾",
-									title: "建立資料夾",
+									"data-tip": "建立資料夾",
 									disabled: busy,
 									onClick: beginFolder,
 									children: /* @__PURE__ */ jsx(FolderPlus, { className: "size-4" })
 								}) : null,
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "上傳",
+									"data-tip": "上傳",
 									disabled: busy,
 									onClick: () => uploadRef.current?.click(),
 									children: /* @__PURE__ */ jsx(Upload, { className: "size-4" })
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "下載",
+									"data-tip": "下載",
 									"aria-pressed": downloadsOpen,
 									onClick: () => showPanel(downloadsOpen ? "" : "downloads"),
 									children: /* @__PURE__ */ jsx(Download, { className: `size-4 ${downloadsOpen ? "text-brass" : ""}` })
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "磁力",
+									"data-tip": "磁力",
 									"aria-pressed": magnetsOpen,
 									onClick: () => showPanel(magnetsOpen ? "" : "magnets"),
 									children: /* @__PURE__ */ jsx(Magnet, { className: `size-4 ${magnetsOpen ? "text-brass" : ""}` })
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: `grid size-10 shrink-0 place-items-center rounded-lg border ${view === "trash" ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
+									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${view === "trash" ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
 									"aria-label": "垃圾桶",
+									"data-tip": "垃圾桶",
 									"aria-pressed": view === "trash",
 									onClick: () => {
 										showPanel("");
@@ -2960,8 +2965,9 @@ export function Library() {
 								}),
 								view === "trash" ? /* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-danger text-danger disabled:opacity-40",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-danger text-danger disabled:opacity-40",
 									"aria-label": "清空垃圾桶",
+									"data-tip": "清空垃圾桶",
 									disabled: busy || !files.length,
 									onClick: () => setDeleteAsk("empty"),
 									children: /* @__PURE__ */ jsx(X, { className: "size-4" })
@@ -2979,8 +2985,9 @@ export function Library() {
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "grid size-10 shrink-0 place-items-center rounded-lg border border-line",
+									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "重新整理",
+									"data-tip": "重新整理",
 									onClick: () => void load(),
 									children: /* @__PURE__ */ jsx(RefreshCw, { className: "size-4" })
 								})
