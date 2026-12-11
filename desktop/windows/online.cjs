@@ -1,4 +1,4 @@
-const { BrowserWindow, nativeImage, net } = require("electron");
+const { BrowserWindow, nativeImage, net, session } = require("electron");
 
 const PAGES = [
   { source: "missav", urls: ["https://missav.ws/cn/new", "https://missav.ai/cn/new"] },
@@ -93,13 +93,24 @@ const DETAIL = `(() => {
 
 let cache = { at: 0, files: [] };
 let flight = null;
+let guarded = false;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function guardAds() {
+  if (guarded) return;
+  guarded = true;
+  const junk = /exoclick|juicyads|popcash|trafficjunky|tsyndicate|doubleclick|googlesyndication|popads|clickadu|hilltopads|adsterra|propellerads|exosrv|magsrv|realsrv|adskeeper|mgid|trafficstars|onclickads|adsco\.re|hot-movie|popunder|ad-maven|adnxs|adservice/i;
+  session.fromPartition("persist:online").webRequest.onBeforeRequest((details, callback) => {
+    callback(junk.test(details.url) ? { cancel: true } : {});
+  });
+}
+
 function windowOf() {
-  return new BrowserWindow({
+  guardAds();
+  const win = new BrowserWindow({
     show: false,
     skipTaskbar: true,
     width: 1280,
@@ -111,6 +122,8 @@ function windowOf() {
       backgroundThrottling: false,
     },
   });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  return win;
 }
 
 async function readScript(win, script, url) {
@@ -126,20 +139,79 @@ async function readScript(win, script, url) {
   return Array.isArray(last) ? last : [];
 }
 
+function streamFromHtml(html) {
+  const text = String(html || "");
+  const hls = text.match(/hlsUrl\s*=\s*['"]([^'"]+)['"]/);
+  if (hls && /m3u8/i.test(hls[1])) return hls[1];
+  const direct = text.match(/https?:\/\/(?:c\.)?surrit\.com\/[a-f0-9-]+\/playlist\.m3u8/i);
+  if (direct) return direct[0];
+  const at = text.indexOf("seek");
+  if (at > 40) {
+    const token = text.slice(at - 38, at - 2);
+    if (/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(token)) return `https://c.surrit.com/${token}/playlist.m3u8`;
+    const loose = text.slice(Math.max(0, at - 90), at).match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i);
+    if (loose) return `https://c.surrit.com/${loose[0]}/playlist.m3u8`;
+  }
+  const packed = text.match(/m3u8\|([a-f0-9|]+)\|com\|surrit\|https\|video/i);
+  if (packed) {
+    const uuid = packed[1].split("|").reverse().join("-");
+    if (/^[a-f0-9-]{16,}$/i.test(uuid)) return `https://surrit.com/${uuid}/playlist.m3u8`;
+  }
+  return "";
+}
+
+function coverGuesses(href) {
+  const code = String(href || "").match(/([a-z]{2,12}-\d{2,6})/i);
+  if (!code) return [];
+  const id = code[1].toLowerCase();
+  return [`https://fourhoi.com/${id}/cover-t.jpg`, `https://fourhoi.com/${id}/cover-n.jpg`];
+}
+
+function armSniffer(win) {
+  const urls = [];
+  const dbg = win.webContents.debugger;
+  const onMessage = (_event, method, params) => {
+    if (method !== "Network.requestWillBeSent" && method !== "Network.responseReceived") return;
+    const url = String(params?.request?.url || params?.response?.url || "");
+    if (!/playlist\.m3u8|surrit\.com\/.+\.m3u8/i.test(url) || /ad|pop|exo|juicy|doubleclick/i.test(url) || urls.includes(url)) return;
+    urls.push(url);
+  };
+  try {
+    if (!dbg.isAttached()) dbg.attach("1.3");
+    dbg.on("message", onMessage);
+    void dbg.sendCommand("Network.enable");
+  } catch { /* 頁面原文還能解析 */ }
+  return {
+    urls,
+    stop() {
+      try { dbg.removeListener("message", onMessage); } catch { /* 已經卸下 */ }
+      try { if (dbg.isAttached()) dbg.detach(); } catch { /* 已經卸下 */ }
+    },
+  };
+}
+
 async function readDetail(win, href) {
+  const sniff = armSniffer(win);
   try {
     await win.loadURL(href);
+    const started = Date.now();
+    let stream = "";
+    while (Date.now() - started < 12000) {
+      stream = sniff.urls.find((url) => /playlist\.m3u8/i.test(url)) || "";
+      if (!stream) {
+        let html = "";
+        try { html = await win.webContents.executeJavaScript("document.documentElement.outerHTML", true); } catch { html = ""; }
+        stream = streamFromHtml(html);
+      }
+      if (stream) return { stream };
+      await wait(500);
+    }
+    return { stream: "" };
   } catch {
-    return { poster: "", stream: "" };
+    return { stream: "" };
+  } finally {
+    sniff.stop();
   }
-  const started = Date.now();
-  let last = { poster: "", stream: "" };
-  while (Date.now() - started < 7000) {
-    try { last = await win.webContents.executeJavaScript(DETAIL, true); } catch { last = { poster: "", stream: "" }; }
-    if (last?.stream) return last;
-    await wait(500);
-  }
-  return last || { poster: "", stream: "" };
 }
 
 function fetchBuffer(url, referer) {
@@ -211,12 +283,19 @@ async function scan(sender) {
     }
     push();
     for (const card of files) {
+      if (card.cover && !/fourhoi|data:image/i.test(card.cover)) card.cover = "";
+      if (!card.cover) {
+        for (const guess of coverGuesses(card.href)) {
+          const data = await coverData(guess, card.href);
+          if (data) {
+            card.cover = data;
+            break;
+          }
+        }
+        push();
+      }
       const detail = await readDetail(win, card.href);
       if (detail.stream) card.stream = detail.stream;
-      const cover = photoUrl(detail.poster) || photoUrl(card.cover);
-      const data = await coverData(cover, card.href);
-      if (data) card.cover = data;
-      else if (photoUrl(card.cover)) card.cover = card.cover;
       push();
     }
   } finally {

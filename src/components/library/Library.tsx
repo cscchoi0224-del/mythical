@@ -77,15 +77,22 @@ function mergeThumbs(current, items) {
 	return changed ? next : current;
 }
 
+function coverGuess(href) {
+	const code = String(href || "").match(/([a-z]{2,12}-\d{2,6})/i);
+	return code ? `https://fourhoi.com/${code[1].toLowerCase()}/cover-t.jpg` : "";
+}
+
 function onlineFile(card) {
 	const slug = String(card.href || "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 80);
+	const rawCover = String(card.cover || "");
+	const cover = rawCover.startsWith("data:") || /fourhoi/i.test(rawCover) ? rawCover : coverGuess(card.href);
 	return {
 		id: `online:${card.source}:${slug || card.title}`,
 		name: String(card.title || "影片").slice(0, 180),
 		kind: "drive#file",
 		size: 0,
 		modifiedTime: "",
-		thumbnailLink: String(card.cover || ""),
+		thumbnailLink: cover,
 		category: "VIDEO",
 		mimeType: "video/mp4",
 		extension: "mp4",
@@ -2014,22 +2021,8 @@ export function Library() {
 			setQuery("");
 			return;
 		}
-		if (file.online && file.stream && desktopBridge()?.play) {
-			setNote("正在打開…");
-			const local = await desktopPlay({
-				urls: [file.stream],
-				titles: [file.name],
-				referrer: file.pageUrl,
-				theme,
-				...picturePayload()
-			});
-			setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
-			return;
-		}
-		if (file.online && file.pageUrl) {
-			const opened = desktopBridge();
-			if (opened?.browserOpen) void opened.browserOpen(file.pageUrl);
-			else window.open(file.pageUrl, "_blank", "noopener");
+		if (file.online) {
+			await playOnline(file);
 			return;
 		}
 		if (isImage(file)) setPhoto(file);
