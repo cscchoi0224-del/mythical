@@ -234,6 +234,7 @@ export function Library() {
 	const [desktop, setDesktop] = useState(false);
 	const [shownView, setShownView] = useState("folder");
 	const [shownPlace, setShownPlace] = useState("");
+	const [shownLane, setShownLane] = useState("all");
 	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
 	const [band, setBand] = useState(null);
@@ -1130,24 +1131,17 @@ export function Library() {
 			return;
 		}
 		if (shownPlace === placeKey) return;
-		const started = Date.now();
-		let timer = 0;
-		const wait = () => {
-			if (cancel) return;
-			const elapsed = Date.now() - started;
-			const ready = readyRef.current === navKeyRef.current && readyRef.current !== "";
-			if (elapsed >= 200 && ready || elapsed >= 1500) {
-				commit();
-				return;
-			}
-			timer = window.setTimeout(wait, elapsed >= 200 ? 30 : 200 - elapsed);
-		};
-		timer = window.setTimeout(wait, 200);
+		const timer = window.setTimeout(commit, 220);
 		return () => {
 			cancel = true;
 			window.clearTimeout(timer);
 		};
 	}, [placeKey]);
+	useEffect(() => {
+		if (shownLane === homeLane) return;
+		const timer = window.setTimeout(() => setShownLane(homeLane), 220);
+		return () => window.clearTimeout(timer);
+	}, [homeLane, shownLane]);
 	useEffect(() => {
 		if (!picked.size) return;
 		function onDown(event) {
@@ -1336,12 +1330,14 @@ export function Library() {
 		});
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
-	const orderKey = cloudSearch || view === "all" || (view === "home" && homeLane !== "local" && homeLane !== "online") ? "keep" : sort;
-	const shelfFiles = view !== "home" ? files : homeLane === "local" ? homeLocal : homeLane === "cloud" || homeLane === "discover" ? files : homeLane === "online" ? homeOnline : files.concat(homeLocal);
+	const contentLane = shownLane;
+	const orderKey = cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
+	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
 	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
+	const laneLeaving = shownLane !== homeLane;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
 	const frameView = pageLeaving ? shownView : view;
 	const gridFiles = pageLeaving ? shownGrid.current : visible;
@@ -3350,7 +3346,7 @@ export function Library() {
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) }) }) : /* @__PURE__ */ jsxs("div", {
-					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
+					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving || laneLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
 						style: { "--lane": String(["all", "cloud", "local", "discover"].indexOf(homeLane)) },
@@ -3372,7 +3368,7 @@ export function Library() {
 							children: label
 						}, id))
 					]
-					}) : null, frameView === "home" && homeLane === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
+					}) : null, frameView === "home" && contentLane === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
 						ownedNames: files.concat(homeLocal).map((file) => file?.name || ""),
 						onOpenLibrary: (code) => {
 							setQuery(code);
@@ -3394,14 +3390,14 @@ export function Library() {
 							onOpenType: (type) => openTagDetail("type", type),
 							onOpenTag: (tag) => openTagDetail("tag", tag),
 							onAddTag: (typeId, name) => addTagNamed(typeId, name)
-						}) : null, !pageLeaving && !(frameView === "home" && homeLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
+						}) : null, !pageLeaving && !laneLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
-					}) : null, !pageLeaving && !(frameView === "home" && homeLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
+					}) : null, !pageLeaving && !laneLeaving && !(frameView === "home" && contentLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? homeLane === "local" ? "本地還沒有檔案。" : homeLane === "cloud" ? "雲端還沒有檔案。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
-					}) : null, frameView === "home" && homeLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
+						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? contentLane === "local" ? "本地還沒有檔案。" : contentLane === "cloud" ? "雲端還沒有檔案。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+					}) : null, frameView === "home" && contentLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
 						onClick: () => {
@@ -3431,7 +3427,7 @@ export function Library() {
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
 						onClick: () => void enterLocal(),
 						children: "選擇本地資料夾"
-					}) : null, frameView === "home" && homeLane === "discover" ? null : /* @__PURE__ */ jsx(FileGrid, {
+					}) : null, frameView === "home" && contentLane === "discover" ? null : /* @__PURE__ */ jsx(FileGrid, {
 						files: gridFiles,
 						cardSize,
 						picked,

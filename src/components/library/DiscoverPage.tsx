@@ -210,6 +210,7 @@ export function DiscoverPage({
     setMaker(null);
     setGenre(null);
     setText(next);
+    setSeekOpen(true);
     setQuery(next);
     setPage(1);
   }
@@ -253,9 +254,9 @@ export function DiscoverPage({
   }, [sheet]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-4 sm:px-4">
+    <div className="discover-page">
       <form
-        className="flex gap-2"
+        className="discover-tools flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           const next = text.trim();
@@ -301,6 +302,7 @@ export function DiscoverPage({
           <button type="button" className="h-11 shrink-0 rounded-full border border-line px-4 text-sm text-ivory" onClick={resetExplore}>返回</button>
         ) : null}
       </form>
+      <div className="discover-body flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 text-sm text-mist">
         <span>本頁 {catalog?.items.length ?? 0} 部 · DMM 共 {totalLabel} 部</span>
         {busy ? <span>讀取中</span> : null}
@@ -338,6 +340,7 @@ export function DiscoverPage({
       <div className="flex gap-2">
         <button type="button" disabled={page <= 1 || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => Math.max(1, current - 1))}>上一頁</button>
         <button type="button" disabled={!catalog?.hasNext || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => current + 1)}>下一頁</button>
+      </div>
       </div>
       {filtersOpen && typeof document !== "undefined" ? createPortal(
         <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="篩選" onMouseDown={() => setFiltersOpen(false)}>
@@ -531,7 +534,9 @@ function WorkSheet({
                   </div>
                   {tags.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {tags.map((name) => <span key={name} className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory">{name}</span>)}
+                      {tags.map((name) => (
+                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
+                      ))}
                     </div>
                   ) : null}
                 </div>

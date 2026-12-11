@@ -200,9 +200,11 @@ html[data-theme="light"] {
   .shelf-pane.is-out {
     pointer-events: none;
     opacity: 0;
+    transition: opacity 220ms ease;
   }
   .shelf-pane.is-in {
     opacity: 1;
+    transition: opacity 360ms ease;
   }
   .fold-chevron,
   .nav-chevron {
@@ -371,6 +373,33 @@ html[data-theme="light"] {
   background: radial-gradient(ellipse at center, rgb(255 252 246 / 0.2) 0%, rgb(232 224 210 / 0.08) 38%, transparent 70%);
   animation: rail-wash 16s ease-in-out infinite;
   will-change: transform;
+}
+.shelf-pane.is-discover {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.75rem;
+}
+.shelf-pane.is-discover > .home-lanes {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+}
+.discover-page {
+  display: contents;
+}
+.discover-tools {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  justify-self: start;
+}
+.discover-body {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 0;
+  overflow: auto;
 }
 .home-lanes {
   position: relative;
