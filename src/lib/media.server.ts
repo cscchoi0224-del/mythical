@@ -1,4 +1,4 @@
-const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me", ".fourhoi.com", ".jable.tv"];
+const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me", ".fourhoi.com", ".jable.tv", ".dmm.co.jp", ".javdatabase.com", ".fc2.com"];
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0";
 
@@ -99,6 +99,15 @@ function imageHeaders(hostname: string) {
   }
   if (host === "jable.tv" || host.endsWith(".jable.tv")) {
     return { Referer: "https://jable.tv/", Origin: "https://jable.tv", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  if (host.endsWith(".dmm.co.jp")) {
+    return { Referer: "https://www.dmm.co.jp/", Origin: "https://www.dmm.co.jp", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  if (host.endsWith(".javdatabase.com")) {
+    return { Referer: "https://www.javdatabase.com/", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  if (host.endsWith(".fc2.com")) {
+    return { Referer: "https://adult.contents.fc2.com/", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
   }
   return { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" };
 }

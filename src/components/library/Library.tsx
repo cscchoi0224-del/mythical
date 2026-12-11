@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Compass, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -41,6 +41,7 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
+import { DiscoverPage } from "@/components/library/DiscoverPage";
 import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
@@ -2704,7 +2705,7 @@ export function Library() {
 		...pickedTagRows.map((tag) => ({ id: tag.id, name: tag.name }))
 	] : view === "local" ? localCrumbs : view === "pins" ? pinCrumbs : view === "folder" ? crumbs : [{
 		id: view,
-		name: view === "home" ? "主頁" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
+		name: view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	layerRef.current = {
@@ -3018,6 +3019,7 @@ export function Library() {
 									["home", "主頁", House],
 									["local", "本地", HardDrive],
 									["tags", "標籤", Tags],
+									["discover", "探索", Compass],
 									["folder", "雲端", Cloud],
 									["star", "收藏", Star],
 									["pins", "常用", Pin]
@@ -3360,7 +3362,14 @@ export function Library() {
 				},
 				children: /* @__PURE__ */ jsx("div", {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
-					children: downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
+					children: view === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
+						ownedNames: files.concat(homeLocal).map((file) => file?.name || ""),
+						onOpenLibrary: (code) => {
+							setQuery(code);
+							setView("home");
+							setHomeLane("all");
+						}
+					}) : downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
