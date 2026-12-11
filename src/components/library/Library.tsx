@@ -3205,7 +3205,7 @@ export function Library() {
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${menu === "share" ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
+									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${menu === "share" ? "glass-select" : "border-line"}`,
 									"aria-label": "分享",
 									"data-tip": "分享",
 									"aria-pressed": menu === "share",
