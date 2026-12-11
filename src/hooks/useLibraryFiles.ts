@@ -38,7 +38,8 @@ export function usePresentedFiles<T extends ListedFile>(
   }
   headRef.current = stableHead;
   const [full, setFull] = useState<{ id: string; list: typeof stableHead } | null>(null);
-  const identity = `${view}|${sort}|${query}|${fileKind}|${pickedTags.join(",")}`;
+  const tagMark = `${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}|${tagBook.films.map((film) => `${film.key}:${film.tagIds.join(".")}`).join(",")}`;
+  const identity = `${view}|${sort}|${query}|${fileKind}|${pickedTags.join(",")}|${tagMark}`;
   useEffect(() => {
     if (!screen.partial) return;
     const list = applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort), hand).filter((file) => keepKind(file, fileKind));

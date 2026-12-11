@@ -196,10 +196,15 @@ export function presentFiles<T extends ListedFile>(
   return arrange(matched, "", sort);
 }
 
-export function reusePrefix<T extends { id: string; name?: string }>(head: T[], full: T[]) {
+export function reusePrefix<T extends { id: string; name?: string; tagLabel?: string }>(head: T[], full: T[]) {
   let same = 0;
   const limit = Math.min(head.length, full.length);
-  while (same < limit && head[same].id === full[same].id && head[same].name === full[same].name) same += 1;
+  while (
+    same < limit
+    && head[same].id === full[same].id
+    && head[same].name === full[same].name
+    && (head[same].tagLabel || "") === (full[same].tagLabel || "")
+  ) same += 1;
   if (!same) return full;
   const next = full.slice();
   for (let index = 0; index < same; index += 1) next[index] = head[index];

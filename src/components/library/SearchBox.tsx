@@ -65,18 +65,34 @@ export function SearchBox({
   onShare,
 }: SearchBoxProps) {
   const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
+    field.current?.focus();
     const close = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) onClose();
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [onClose, open]);
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line"
+        aria-label="搜索"
+        data-tip="搜索"
+        onClick={onOpen}
+      >
+        <Search className={`size-4 ${query ? "text-brass" : ""}`} />
+      </button>
+    );
+  }
   return (
     <div ref={root} className="shelf-search relative min-w-0 flex-1 sm:max-w-md">
       <Search className="pointer-events-none absolute top-3 left-3 size-4 text-mist" />
       <input
+        ref={field}
         value={query}
         onChange={(event) => onQuery(event.target.value)}
         onFocus={() => cloud && onOpen()}
