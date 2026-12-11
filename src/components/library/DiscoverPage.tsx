@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { discoverCatalog, discoverLookup } from "@/lib/discover/fns";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
+import type { KiteLink } from "@/lib/discover/kite";
 import type { CatalogChip, CatalogPage, CatalogRelease } from "@/lib/discover/catalog";
 import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
@@ -7,6 +8,7 @@ import { browserUrl, parseBrowser } from "@/lib/discover/sources";
 import { classifyCode } from "@/lib/discover/kind";
 import { desktopBridge } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
+import { useMagnetQueue } from "@/lib/magnet-queue";
 
 const WANT_KEY = "mythical-discover-want";
 const EDIT_KEY = "mythical-discover-edits";
@@ -92,6 +94,11 @@ export function DiscoverPage({
   const [catalog, setCatalog] = useState<CatalogPage | null>(null);
   const [busy, setBusy] = useState(true);
   const [lookupBusy, setLookupBusy] = useState(false);
+  const [magnets, setMagnets] = useState<KiteLink[] | null>(null);
+  const [magnetCode, setMagnetCode] = useState("");
+  const [magnetNote, setMagnetNote] = useState("");
+  const magnetGen = useRef(0);
+  const pushMagnet = useMagnetQueue((state) => state.push);
   const [note, setNote] = useState("");
   const [result, setResult] = useState<LookupResult | null>(null);
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
@@ -137,6 +144,8 @@ export function DiscoverPage({
   async function run(queryText: string, refresh = false) {
     const textValue = queryText.trim();
     if (!textValue) return;
+    const classified = classifyCode(textValue);
+    if (classified.kind !== "search" && classified.query) loadMagnets(classified.code);
     setLookupBusy(true);
     setNote(refresh ? "重新走來源鏈。" : "");
     try {
@@ -149,6 +158,23 @@ export function DiscoverPage({
     } finally {
       setLookupBusy(false);
     }
+  }
+
+  function loadMagnets(code: string) {
+    const gen = magnetGen.current + 1;
+    magnetGen.current = gen;
+    setMagnets(null);
+    setMagnetCode(code);
+    setMagnetNote("");
+    void discoverMagnets({ data: { code } }).then((page) => {
+      if (magnetGen.current !== gen) return;
+      setMagnets(page.items);
+      setMagnetNote(page.items.length ? "" : page.message);
+    }).catch((error: unknown) => {
+      if (magnetGen.current !== gen) return;
+      setMagnets([]);
+      setMagnetNote(error instanceof Error ? error.message : "紙鶴沒連上。");
+    });
   }
 
   function toggleWant(code: string) {
@@ -366,6 +392,14 @@ export function DiscoverPage({
                 className="mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
               />
             </label>
+            {magnetCode === work.code ? (
+              <KiteList
+                items={magnets}
+                note={magnetNote}
+                onCopy={(magnet) => void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"))}
+                onSave={pushMagnet}
+              />
+            ) : null}
             {work.summary ? <p className="mt-3 text-sm leading-6 text-ivory">{work.summary}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className="h-10 rounded-lg border border-line px-3 text-sm text-ivory" onClick={() => toggleWant(work.code)}>{want.includes(work.code) ? "移出想要" : "加入想要"}</button>
@@ -398,3 +432,40 @@ export function DiscoverPage({
     </div>
   );
 }
+
+function KiteList({
+  items,
+  note,
+  onCopy,
+  onSave,
+}: {
+  items: KiteLink[] | null;
+  note: string;
+  onCopy: (magnet: string) => void;
+  onSave: (magnet: string) => void;
+}) {
+  const groups = (["4K", "1080P"] as const).map((quality) => ({
+    quality,
+    rows: (items ?? []).filter((item) => item.quality === quality),
+  }));
+  return (
+    <div className="mt-3">
+      <p className="text-xs tracking-widest text-brass">紙鶴</p>
+      {items === null ? <p className="mt-2 text-sm text-mist">正在搜 4K 和 1080P。</p> : null}
+      {items ? groups.map((group) => (
+        <div key={group.quality} className="mt-2">
+          <p className="text-xs text-ivory">{group.quality}</p>
+          {group.rows.length ? group.rows.map((row) => (
+            <div key={row.magnet} className="mt-1 flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</span>
+              <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-2 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
+              <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-2 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+            </div>
+          )) : <p className="mt-1 text-xs text-mist">沒有</p>}
+        </div>
+      )) : null}
+      {note ? <p className="mt-2 text-xs text-mist">{note}</p> : null}
+    </div>
+  );
+}
+

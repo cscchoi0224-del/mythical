@@ -34,3 +34,14 @@ export const discoverCatalog = createServerFn({ method: "POST" })
     const { catalog } = await import("./catalog");
     return catalog(data);
   });
+
+export const discoverMagnets = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const code = String((input as { code?: unknown })?.code ?? "").trim().slice(0, 40);
+    if (!code) throw new Error("沒有番號。");
+    return { code };
+  })
+  .handler(async ({ data }) => {
+    const { kiteMagnets } = await import("./kite");
+    return kiteMagnets(data.code);
+  });
