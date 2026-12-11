@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
 import type { KiteLink } from "@/lib/discover/kite";
 import type { CatalogChip, CatalogPage, CatalogRelease } from "@/lib/discover/catalog";
@@ -121,6 +122,8 @@ export function DiscoverPage({
   const magnetGen = useRef(0);
   const pushMagnet = useMagnetQueue((state) => state.push);
   const [note, setNote] = useState("");
+  const [sheet, setSheet] = useState(false);
+  const [sheetCode, setSheetCode] = useState("");
   const [result, setResult] = useState<LookupResult | null>(null);
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
   const [edits, setEdits] = useState<Record<string, Partial<WorkCard>>>(() => (typeof localStorage === "undefined" ? {} : readJson(EDIT_KEY, {})));
@@ -167,8 +170,11 @@ export function DiscoverPage({
     if (!textValue) return;
     const classified = classifyCode(textValue);
     if (classified.kind !== "search" && classified.query) loadMagnets(classified.code);
+    setSheet(true);
+    setSheetCode(classified.code || textValue);
+    if (!refresh) setResult(null);
     setLookupBusy(true);
-    setNote(refresh ? "重新走來源鏈。" : "");
+    setNote("");
     try {
       const loaded = await discoverLookup({ data: { query: textValue, refresh } });
       const next = loaded.mode === "code" ? await withBrowser(loaded) : loaded;
@@ -198,14 +204,6 @@ export function DiscoverPage({
     });
   }
 
-  function toggleWant(code: string) {
-    setWant((current) => {
-      const next = current.includes(code) ? current.filter((item) => item !== code) : [...current, code];
-      localStorage.setItem(WANT_KEY, JSON.stringify(next));
-      return next;
-    });
-  }
-
   function lockField(code: string, field: keyof WorkCard, value: WorkCard[keyof WorkCard], original: WorkCard[keyof WorkCard]) {
     const same = JSON.stringify(value) === JSON.stringify(original);
     const next = { ...edits };
@@ -230,6 +228,15 @@ export function DiscoverPage({
   const makers = withSelected(catalog?.makers ?? [], maker);
   const genres = withSelected(catalog?.genres ?? [], genre);
   const totalLabel = (catalog?.total ?? 0).toLocaleString("zh-Hant");
+
+  useEffect(() => {
+    if (!sheet) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setSheet(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sheet]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-4 sm:px-4">
@@ -347,107 +354,155 @@ export function DiscoverPage({
         <button type="button" disabled={page <= 1 || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => Math.max(1, current - 1))}>上一頁</button>
         <button type="button" disabled={!catalog?.hasNext || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => current + 1)}>下一頁</button>
       </div>
-      {result?.hits.length ? (
-        <div className="flex flex-wrap gap-2">
-          {result.hits.map((hit) => {
-            const href = sourceHref(hit.id, result.classified.code, hit.links?.[0]?.href || "");
-            return (
-              <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} onClick={() => openSource(href)}>
-                {hit.label}
-              </button>
-            );
-          })}
+      {sheet && typeof document !== "undefined" ? createPortal(
+        <WorkSheet
+          code={work?.code || sheetCode}
+          work={work}
+          raw={raw}
+          hits={result?.hits ?? []}
+          kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
+          busy={lookupBusy}
+          note={note}
+          status={work ? (statusOf(work.code) || "未追蹤") : ""}
+          magnets={magnetCode === (work?.code || sheetCode) ? magnets : null}
+          magnetNote={magnetNote}
+          owned={work ? ownedOf(work.code) : false}
+          onClose={() => setSheet(false)}
+          onCopy={(magnet) => void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"))}
+          onSave={pushMagnet}
+          onOpenLibrary={work ? () => { setSheet(false); onOpenLibrary(work.code); } : undefined}
+          onLock={lockField}
+        />,
+        document.body,
+      ) : null}
+    </div>
+  );
+}
+
+function fieldClass() {
+  return "mt-1 h-9 w-full min-w-0 rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none";
+}
+
+function WorkSheet({
+  code,
+  work,
+  raw,
+  hits,
+  kind,
+  busy,
+  note,
+  status,
+  magnets,
+  magnetNote,
+  owned,
+  onClose,
+  onCopy,
+  onSave,
+  onOpenLibrary,
+  onLock,
+}: {
+  code: string;
+  work: WorkCard | null;
+  raw: WorkCard | null;
+  hits: SourceHit[];
+  kind: string;
+  busy: boolean;
+  note: string;
+  status: string;
+  magnets: KiteLink[] | null;
+  magnetNote: string;
+  owned: boolean;
+  onClose: () => void;
+  onCopy: (magnet: string) => void;
+  onSave: (magnet: string) => void;
+  onOpenLibrary?: () => void;
+  onLock: (code: string, field: keyof WorkCard, value: WorkCard[keyof WorkCard], original: WorkCard[keyof WorkCard]) => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[80] grid place-items-center bg-ink/80 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
+      <div className="rise-in flex max-h-[min(44rem,92vh)] w-full max-w-3xl flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+          <p className="text-sm text-brass">{code}</p>
+          {status ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{status}</span> : null}
+          {kind ? <span className="text-xs text-mist">{kind}</span> : null}
+          {work?.verified ? <span className="text-xs text-mist">已印證</span> : null}
+          {busy ? <span className="text-xs text-mist">查詢中</span> : null}
+          <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
         </div>
-      ) : null}
-      {work && raw && result ? (
-        <article className="grid gap-4 rounded-card border border-line bg-panel p-4 md:grid-cols-[220px_1fr]">
-          <div className="overflow-hidden rounded-xl bg-ink">
-            {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-video w-full object-cover" /> : <div className="grid aspect-video place-items-center text-sm text-mist">沒有封面</div>}
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm text-brass">{work.code}</p>
-              <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{statusOf(work.code) || "未追蹤"}</span>
-              <span className="text-xs text-mist">{KIND_LABEL[result.classified.kind] ?? result.classified.kind}</span>
-              {work.verified ? <span className="text-xs text-mist">已印證</span> : <span className="text-xs text-mist">尚未交叉印證</span>}
-              {lookupBusy ? <span className="text-xs text-mist">查詢中</span> : null}
-            </div>
-            <label className="mt-3 block text-xs text-mist">
-              標題
-              <input
-                value={work.title}
-                onChange={(event) => lockField(work.code, "title", event.target.value, raw.title)}
-                className="mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
-              />
-            </label>
-            <label className="mt-2 block text-xs text-mist">
-              女優
-              <input
-                defaultValue={work.actresses.join("、")}
-                key={`${work.code}:actresses:${raw.actresses.join("、")}:${work.actresses.join("、")}`}
-                onBlur={(event) => lockField(work.code, "actresses", splitList(event.target.value), raw.actresses)}
-                className="mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
-              />
-            </label>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <label className="block text-xs text-mist">
-                片商
-                <input
-                  value={work.studio}
-                  onChange={(event) => lockField(work.code, "studio", event.target.value, raw.studio)}
-                  className="mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
-                />
-              </label>
-              <label className="block text-xs text-mist">
-                發行日
-                <input
-                  value={work.date}
-                  onChange={(event) => lockField(work.code, "date", event.target.value, raw.date)}
-                  className="mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
-                />
-              </label>
-            </div>
-            <label className="mt-2 block text-xs text-mist">
-              標籤
-              <input
-                defaultValue={work.tags.join(" / ")}
-                key={`${work.code}:tags:${raw.tags.join("/")}:${work.tags.join("/")}`}
-                onBlur={(event) => lockField(work.code, "tags", splitList(event.target.value), raw.tags)}
-                className="mt-1 h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
-              />
-            </label>
-            {magnetCode === work.code ? (
-              <KiteList
-                items={magnets}
-                note={magnetNote}
-                onCopy={(magnet) => void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"))}
-                onSave={pushMagnet}
-              />
-            ) : null}
-            {work.summary ? <p className="mt-3 text-sm leading-6 text-ivory">{work.summary}</p> : null}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="h-10 rounded-lg border border-line px-3 text-sm text-ivory" onClick={() => toggleWant(work.code)}>{want.includes(work.code) ? "移出想要" : "加入想要"}</button>
-              {ownedOf(work.code) ? <button type="button" className="h-10 rounded-lg border border-line px-3 text-sm text-ivory" onClick={() => onOpenLibrary(work.code)}>查看本地版本</button> : null}
-              <button type="button" className="h-10 rounded-lg border border-line px-3 text-sm text-ivory" onClick={() => void run(work.code, true)}>刮削補全</button>
-            </div>
-          </div>
-          {work.samples.length ? (
-            <div className="md:col-span-2">
-              <p className="mb-2 text-xs tracking-widest text-brass">樣張</p>
-              <div className="flex gap-2 overflow-x-auto">
-                {work.samples.slice(0, 8).map((src) => <img key={src} src={thumb(src)} alt="" className="h-24 rounded-lg object-cover" />)}
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {!work || !raw ? (
+            <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
+          ) : (
+            <div className="grid gap-4">
+              <div className="grid items-start gap-4 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+                <div className="overflow-hidden rounded-xl bg-ink">
+                  {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-[3/4] w-full object-cover" /> : <div className="grid aspect-[3/4] place-items-center text-xs text-mist">沒有封面</div>}
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs text-mist">
+                    標題
+                    <input value={work.title} onChange={(event) => onLock(work.code, "title", event.target.value, raw.title)} className={fieldClass()} />
+                  </label>
+                  <label className="mt-2 block text-xs text-mist">
+                    女優
+                    <input
+                      defaultValue={work.actresses.join("、")}
+                      key={`${work.code}:actresses:${raw.actresses.join("、")}:${work.actresses.join("、")}`}
+                      onBlur={(event) => onLock(work.code, "actresses", splitList(event.target.value), raw.actresses)}
+                      className={fieldClass()}
+                    />
+                  </label>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <label className="block min-w-0 text-xs text-mist">
+                      片商
+                      <input value={work.studio} onChange={(event) => onLock(work.code, "studio", event.target.value, raw.studio)} className={fieldClass()} />
+                    </label>
+                    <label className="block min-w-0 text-xs text-mist">
+                      發行日
+                      <input value={work.date} onChange={(event) => onLock(work.code, "date", event.target.value, raw.date)} className={fieldClass()} />
+                    </label>
+                  </div>
+                  <label className="mt-2 block text-xs text-mist">
+                    標籤
+                    <input
+                      defaultValue={work.tags.join(" / ")}
+                      key={`${work.code}:tags:${raw.tags.join("/")}:${work.tags.join("/")}`}
+                      onBlur={(event) => onLock(work.code, "tags", splitList(event.target.value), raw.tags)}
+                      className={fieldClass()}
+                    />
+                  </label>
+                  {hits.length ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {hits.map((hit) => {
+                        const href = sourceHref(hit.id, code, hit.links?.[0]?.href || "");
+                        return (
+                          <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} onClick={() => openSource(href)}>
+                            {hit.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
               </div>
+              <KiteList items={magnets} note={magnetNote} onCopy={onCopy} onSave={onSave} />
+              {work.summary ? <p className="text-sm leading-6 text-ivory">{work.summary}</p> : null}
+              {work.samples.length ? (
+                <div className="flex gap-2 overflow-x-auto">
+                  {work.samples.slice(0, 12).map((src) => <img key={src} src={thumb(src)} alt="" className="h-24 rounded-lg object-cover" />)}
+                </div>
+              ) : null}
+              {work.preview ? <p className="break-all text-xs text-mist">{work.preview}</p> : null}
+              {work.comments.length ? (
+                <div className="space-y-2">
+                  {work.comments.map((comment) => <p key={comment.author + comment.text} className="text-sm text-ivory">{comment.author}：{comment.text}</p>)}
+                </div>
+              ) : null}
+              {owned && onOpenLibrary ? <button type="button" className="h-10 rounded-lg border border-line px-3 text-sm text-ivory" onClick={onOpenLibrary}>查看本地版本</button> : null}
             </div>
-          ) : null}
-          {work.preview ? <p className="break-all text-sm text-mist md:col-span-2">預覽：{work.preview}</p> : null}
-          {work.comments.length ? (
-            <div className="md:col-span-2 space-y-2">
-              <p className="text-xs tracking-widest text-brass">評論</p>
-              {work.comments.map((comment) => <p key={comment.author + comment.text} className="text-sm text-ivory">{comment.author}：{comment.text}</p>)}
-            </div>
-          ) : null}
-        </article>
-      ) : null}
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -468,19 +523,18 @@ function KiteList({
     rows: (items ?? []).filter((item) => item.quality === quality),
   }));
   return (
-    <div className="mt-3">
-      <p className="text-xs tracking-widest text-brass">紙鶴</p>
-      {items === null ? <p className="mt-2 text-sm text-mist">正在搜 4K 和 1080P。</p> : null}
+    <div>
+      {items === null ? <p className="text-sm text-mist">搜尋中</p> : null}
       {items ? groups.map((group) => (
-        <div key={group.quality} className="mt-2">
+        <div key={group.quality} className="mt-3 first:mt-0">
           <p className="text-xs text-ivory">{group.quality}</p>
           {group.rows.length ? group.rows.map((row) => (
             <div key={row.magnet} className="mt-1">
               <p className="truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</p>
-              <div className="mt-1 flex gap-2">
-                <input readOnly value={row.magnet} onFocus={(event) => event.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink px-2 font-mono text-xs text-ivory outline-none" />
-                <button type="button" className="h-9 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
-                <button type="button" className="h-9 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+              <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+                <input readOnly value={row.magnet} onFocus={(event) => event.currentTarget.select()} className="h-8 min-w-0 rounded-lg border border-line bg-ink px-2 font-mono text-[11px] text-ivory outline-none" />
+                <button type="button" className="h-8 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
+                <button type="button" className="h-8 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
               </div>
             </div>
           )) : <p className="mt-1 text-xs text-mist">沒有</p>}
