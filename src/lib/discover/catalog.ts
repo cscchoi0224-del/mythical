@@ -1,0 +1,282 @@
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const PAGE_SIZE = 18;
+const TTL = 5 * 60 * 1000;
+
+const SKIP_GENRE = /^(?:ハイビジョン|4K|8K|HD|サンプル動画|特典付き|セット商品|デジモ|独占配信)$/;
+
+const GENRE_ZH: Record<string, string> = {
+  "中出し": "中出",
+  "巨乳": "巨乳",
+  "人妻": "人妻",
+  "熟女": "熟女",
+  "美少女": "美少女",
+  "痴女": "痴女",
+  "素人": "素人",
+  "企画": "企劃",
+  "キス・接吻": "接吻",
+  "スレンダー": "苗條",
+  "主観": "主觀視角",
+  "美乳": "美乳",
+  "不倫": "出軌",
+  "寝取り・寝取られ・NTR": "NTR",
+  "潮吹き": "潮吹",
+  "フェラ": "口交",
+  "女子校生": "女學生",
+  "制服": "制服",
+  "単体作品": "單體",
+  "ベスト・総集編": "合集",
+  "デビュー作品": "出道",
+  "顔射": "顏射",
+  "パイズリ": "乳交",
+  "騎乗位": "騎乘",
+  "淫乱・ハード系": "淫亂",
+  "ギャル": "辣妹",
+  "お姉さん": "大姊",
+  "美尻": "美尻",
+  "貧乳・微乳": "貧乳",
+  "爆乳": "爆乳",
+  "近親相姦": "近親",
+  "オナニー": "自慰",
+  "盗撮・のぞき": "偷拍",
+  "マッサージ": "按摩",
+  "辱め": "凌辱",
+  "お姉さん系": "大姊",
+  "OL": "OL",
+  "痴漢": "痴漢",
+  "野外・露出": "露出",
+  "監禁": "監禁",
+  "縛り・緊縛": "緊縛",
+  "SM": "SM",
+  "アナル": "後庭",
+  "乱交": "亂交",
+  "3P・4P": "多人",
+  "ローション・オイル": "油",
+  "汗だく": "出汗",
+  "即ハメ": "即插",
+  "ポルチオ": "子宮口",
+};
+
+export type CatalogRelease = "all" | "latest" | "preorder";
+
+export type CatalogQuery = {
+  query: string;
+  page: number;
+  actressId: string;
+  makerId: string;
+  genreId: string;
+  release: CatalogRelease;
+};
+
+export type CatalogChip = { id: string; name: string; count: number; image: string };
+
+export type CatalogItem = {
+  id: string;
+  code: string;
+  title: string;
+  cover: string;
+  date: string;
+  releaseStatus: string;
+  actresses: string[];
+  maker: string;
+};
+
+export type CatalogPage = {
+  ok: boolean;
+  message: string;
+  total: number;
+  page: number;
+  pageSize: number;
+  hasNext: boolean;
+  items: CatalogItem[];
+  actresses: CatalogChip[];
+  makers: CatalogChip[];
+  genres: CatalogChip[];
+};
+
+type FacetItem = { id?: string; name?: string; count?: number };
+type ListRow = {
+  id?: string;
+  title?: string;
+  deliveryStartAt?: string;
+  releaseStatus?: string;
+  packageImage?: { mediumUrl?: string; largeUrl?: string };
+  actresses?: { id?: string; name?: string }[];
+  maker?: { id?: string; name?: string };
+};
+
+const memory = new Map<string, { at: number; payload: CatalogPage }>();
+
+function empty(message: string, page: number): CatalogPage {
+  return { ok: false, message, total: 0, page, pageSize: PAGE_SIZE, hasNext: false, items: [], actresses: [], makers: [], genres: [] };
+}
+
+function jstDate(iso: string) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+function chips(items: FacetItem[] | undefined, limit: number, images: Map<string, string>) {
+  return (items ?? [])
+    .filter((item) => item.id && item.name)
+    .slice(0, limit)
+    .map((item) => ({
+      id: String(item.id),
+      name: String(item.name),
+      count: Number(item.count) || 0,
+      image: images.get(String(item.id)) || "",
+    }));
+}
+
+async function dmm(query: string, variables: Record<string, unknown>) {
+  const response = await fetch("https://api.video.dmm.co.jp/graphql", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      origin: "https://video.dmm.co.jp",
+      referer: "https://video.dmm.co.jp/",
+      "user-agent": UA,
+    },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error(`DMM 回應 ${response.status}。`);
+  return response.json() as Promise<{ errors?: { message?: string }[]; data?: Record<string, unknown> }>;
+}
+
+const LIST = `query Catalog($limit: Int!, $offset: Int!, $queryWord: String, $filter: ContentSearchPPVFilterInput) {
+  legacySearchPPV(limit: $limit, offset: $offset, sort: DELIVERY_START_DATE, floor: AV, queryWord: $queryWord, filter: $filter) {
+    result {
+      pageInfo { totalCount hasNext }
+      contents {
+        id title deliveryStartAt releaseStatus
+        packageImage { mediumUrl largeUrl }
+        actresses { id name }
+        maker { id name }
+      }
+      facet { ... on PPVContentSearchFacet {
+        genre { items { id name count } }
+        actress { items { id name count } }
+        maker { items { id name count } }
+      } }
+    }
+  }
+}`;
+
+function filterOf(input: CatalogQuery) {
+  const filter: Record<string, unknown> = {};
+  if (input.actressId) filter.actressIds = { ids: [{ id: input.actressId }], op: "AND" };
+  if (input.makerId) filter.makerIds = { ids: [{ id: input.makerId }], op: "AND" };
+  if (input.genreId) filter.genreIds = { ids: [{ id: input.genreId }], op: "AND" };
+  if (input.release === "latest") filter.legacyReleaseStatus = "LATEST_RELEASE";
+  if (input.release === "preorder") filter.legacyReleaseStatus = "PRE_ORDER";
+  return Object.keys(filter).length ? filter : null;
+}
+
+async function decorate(rows: ListRow[], actresses: FacetItem[], makers: FacetItem[]) {
+  const codes = rows.map((row) => String(row.id || "")).filter(Boolean).slice(0, PAGE_SIZE);
+  const actressIds = actresses.map((item) => String(item.id || "")).filter(Boolean).slice(0, 14);
+  const makerIds = makers.map((item) => String(item.id || "")).filter(Boolean).slice(0, 10);
+  const fields: string[] = [];
+  const variables: Record<string, string> = {};
+  codes.forEach((id, index) => {
+    variables[`c${index}`] = id;
+    fields.push(`c${index}: ppvContent(id: $c${index}) { makerContentId }`);
+  });
+  actressIds.forEach((id, index) => {
+    variables[`a${index}`] = id;
+    fields.push(`a${index}: actress(id: $a${index}) { imageUrl }`);
+  });
+  makerIds.forEach((id, index) => {
+    variables[`m${index}`] = id;
+    fields.push(`m${index}: maker(id: $m${index}) { imageUrl }`);
+  });
+  const codeOf = new Map<string, string>();
+  const images = new Map<string, string>();
+  if (!fields.length) return { codeOf, images };
+  const decls = Object.keys(variables).map((key) => `$${key}: ID!`).join(", ");
+  const data = await dmm(`query Extra(${decls}) { ${fields.join("\n")} }`, variables);
+  const payload = data.data ?? {};
+  codes.forEach((id, index) => {
+    const code = String((payload[`c${index}`] as { makerContentId?: string } | null)?.makerContentId || "").trim();
+    if (code) codeOf.set(id, code.toUpperCase());
+  });
+  actressIds.forEach((id, index) => {
+    const image = String((payload[`a${index}`] as { imageUrl?: string } | null)?.imageUrl || "");
+    if (image.startsWith("http")) images.set(id, image);
+  });
+  makerIds.forEach((id, index) => {
+    const image = String((payload[`m${index}`] as { imageUrl?: string } | null)?.imageUrl || "");
+    if (image.startsWith("http")) images.set(id, image);
+  });
+  return { codeOf, images };
+}
+
+export function genreLabel(name: string) {
+  return GENRE_ZH[name] || name;
+}
+
+export async function catalog(input: CatalogQuery): Promise<CatalogPage> {
+  const page = Math.max(1, Math.min(200, input.page || 1));
+  const key = JSON.stringify({ ...input, page });
+  const cached = memory.get(key);
+  if (cached && Date.now() - cached.at < TTL) return cached.payload;
+  try {
+    const found = await dmm(LIST, {
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+      queryWord: input.query || null,
+      filter: filterOf({ ...input, page }),
+    });
+    if (found.errors?.length && !found.data?.legacySearchPPV) {
+      return empty(found.errors[0]?.message || "DMM 沒有回目錄。", page);
+    }
+    const result = (found.data?.legacySearchPPV as { result?: { pageInfo?: { totalCount?: number; hasNext?: boolean }; contents?: ListRow[]; facet?: { genre?: { items?: FacetItem[] }; actress?: { items?: FacetItem[] }; maker?: { items?: FacetItem[] } } } })?.result;
+    const rows = result?.contents ?? [];
+    const genreItems = (result?.facet?.genre?.items ?? [])
+      .filter((item) => item.name && !SKIP_GENRE.test(item.name))
+      .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0));
+    const actressItems = result?.facet?.actress?.items ?? [];
+    const makerItems = result?.facet?.maker?.items ?? [];
+    let codeOf = new Map<string, string>();
+    let images = new Map<string, string>();
+    try {
+      const extra = await decorate(rows, actressItems, makerItems);
+      codeOf = extra.codeOf;
+      images = extra.images;
+    } catch {
+      /* 封面目錄還在，番號和頭像可以下一輪再補。 */
+    }
+    const payload: CatalogPage = {
+      ok: true,
+      message: "",
+      total: Number(result?.pageInfo?.totalCount) || 0,
+      page,
+      pageSize: PAGE_SIZE,
+      hasNext: Boolean(result?.pageInfo?.hasNext),
+      items: rows.map((row) => ({
+        id: String(row.id || ""),
+        code: codeOf.get(String(row.id || "")) || "",
+        title: String(row.title || "").trim(),
+        cover: row.packageImage?.largeUrl || row.packageImage?.mediumUrl || "",
+        date: jstDate(String(row.deliveryStartAt || "")),
+        releaseStatus: String(row.releaseStatus || ""),
+        actresses: (row.actresses ?? []).map((item) => item.name || "").filter(Boolean),
+        maker: row.maker?.name || "",
+      })),
+      actresses: chips(actressItems, 16, images),
+      makers: chips(makerItems, 12, images),
+      genres: chips(genreItems, 18, images).map((item) => ({ ...item, name: genreLabel(item.name) })),
+    };
+    memory.set(key, { at: Date.now(), payload });
+    if (memory.size > 48) {
+      const oldest = [...memory.entries()].sort((a, b) => a[1].at - b[1].at)[0]?.[0];
+      if (oldest) memory.delete(oldest);
+    }
+    return payload;
+  } catch (error) {
+    return empty(error instanceof Error ? error.message : "沒連上 DMM。", page);
+  }
+}

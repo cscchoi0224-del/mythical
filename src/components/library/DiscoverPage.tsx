@@ -1,16 +1,21 @@
-import { useMemo, useState } from "react";
-import { discoverLookup } from "@/lib/discover/fns";
+import { useEffect, useMemo, useState } from "react";
+import { discoverCatalog, discoverLookup } from "@/lib/discover/fns";
+import type { CatalogChip, CatalogPage, CatalogRelease } from "@/lib/discover/catalog";
 import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
+import { classifyCode } from "@/lib/discover/kind";
 import { desktopBridge } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 
 const WANT_KEY = "mythical-discover-want";
 const EDIT_KEY = "mythical-discover-edits";
-const SHELF_KEY = "mythical-discover-shelf";
 
-type ShelfCard = WorkCard & { kind: string };
+const RELEASES: { id: CatalogRelease; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "latest", label: "已發行" },
+  { id: "preorder", label: "預購" },
+];
 
 function readJson<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || "") as T; } catch { return fallback; }
@@ -64,6 +69,12 @@ async function withBrowser(next: LookupResult): Promise<LookupResult> {
   return { ...next, hits, work: ok ? work : null, ok, message: ok ? work.note || next.classified.reason : "這條來源鏈沒有拿到可用資料。" };
 }
 
+function withSelected(list: CatalogChip[], selected: CatalogChip | null) {
+  if (!selected) return list;
+  if (list.some((item) => item.id === selected.id)) return list;
+  return [selected, ...list];
+}
+
 export function DiscoverPage({
   ownedNames,
   onOpenLibrary,
@@ -71,59 +82,72 @@ export function DiscoverPage({
   ownedNames: string[];
   onOpenLibrary: (code: string) => void;
 }) {
+  const [text, setText] = useState("");
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [release, setRelease] = useState<CatalogRelease>("all");
+  const [actress, setActress] = useState<CatalogChip | null>(null);
+  const [maker, setMaker] = useState<CatalogChip | null>(null);
+  const [genre, setGenre] = useState<CatalogChip | null>(null);
+  const [catalog, setCatalog] = useState<CatalogPage | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [lookupBusy, setLookupBusy] = useState(false);
   const [note, setNote] = useState("");
   const [result, setResult] = useState<LookupResult | null>(null);
-  const [pickedCode, setPickedCode] = useState("");
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
   const [edits, setEdits] = useState<Record<string, Partial<WorkCard>>>(() => (typeof localStorage === "undefined" ? {} : readJson(EDIT_KEY, {})));
-  const [shelf, setShelf] = useState<ShelfCard[]>(() => (typeof localStorage === "undefined" ? [] : readJson(SHELF_KEY, [])));
-  const [kind, setKind] = useState("all");
-  const [year, setYear] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [actress, setActress] = useState("");
-  const [studio, setStudio] = useState("");
-  const [tag, setTag] = useState("");
   const owned = useMemo(() => ownedNames.map((name) => name.toUpperCase()), [ownedNames]);
 
   function ownedOf(code: string) {
     const key = code.toUpperCase();
+    if (!key) return false;
     return owned.some((name) => name.includes(key));
   }
 
   function statusOf(code: string) {
     if (ownedOf(code)) return "已入庫";
     if (want.includes(code)) return "想要";
-    return "未追蹤";
+    return "";
   }
 
-  function remember(card: ShelfCard) {
-    setShelf((current) => {
-      const next = [card, ...current.filter((item) => item.code !== card.code)].slice(0, 60);
-      localStorage.setItem(SHELF_KEY, JSON.stringify(next));
-      return next;
-    });
-  }
-
-  async function run(text: string, refresh = false) {
-    const queryText = text.trim();
-    if (!queryText) return;
+  useEffect(() => {
+    let cancel = false;
     setBusy(true);
+    discoverCatalog({
+      data: {
+        query,
+        page,
+        actressId: actress?.id || "",
+        makerId: maker?.id || "",
+        genreId: genre?.id || "",
+        release,
+      },
+    }).then((next) => {
+      if (cancel) return;
+      setCatalog(next);
+      setNote(next.ok ? "" : next.message);
+    }).catch((error: unknown) => {
+      if (!cancel) setNote(error instanceof Error ? error.message : "目錄沒讀到。");
+    }).finally(() => {
+      if (!cancel) setBusy(false);
+    });
+    return () => { cancel = true; };
+  }, [query, page, actress, maker, genre, release]);
+
+  async function run(queryText: string, refresh = false) {
+    const textValue = queryText.trim();
+    if (!textValue) return;
+    setLookupBusy(true);
     setNote(refresh ? "重新走來源鏈。" : "");
     try {
-      const loaded = await discoverLookup({ data: { query: queryText, refresh } });
+      const loaded = await discoverLookup({ data: { query: textValue, refresh } });
       const next = loaded.mode === "code" ? await withBrowser(loaded) : loaded;
       setResult(next);
       setNote(next.message);
-      if (next.work) {
-        remember({ ...next.work, kind: next.classified.kind });
-        setPickedCode(next.work.code);
-      }
     } catch (error) {
       setNote(error instanceof Error ? error.message : "查詢失敗。");
     } finally {
-      setBusy(false);
+      setLookupBusy(false);
     }
   }
 
@@ -147,51 +171,141 @@ export function DiscoverPage({
     setEdits(next);
   }
 
-  const years = [...new Set(shelf.map((item) => item.date.slice(0, 4)).filter((item) => /20\d{2}/.test(item)))].sort().reverse();
-  const visible = shelf.filter((item) => {
-    if (kind !== "all" && item.kind !== kind) return false;
-    if (year !== "all" && !item.date.startsWith(year)) return false;
-    if (statusFilter !== "all" && statusOf(item.code) !== statusFilter) return false;
-    if (actress && !item.actresses.some((name) => name.toLowerCase().includes(actress.trim().toLowerCase()))) return false;
-    if (studio && !item.studio.toLowerCase().includes(studio.trim().toLowerCase())) return false;
-    if (tag && !item.tags.some((name) => name.toLowerCase().includes(tag.trim().toLowerCase()))) return false;
-    return true;
-  });
-  const raw = shelf.find((item) => item.code === pickedCode) ?? null;
+  function pick<T extends CatalogChip>(current: T | null, item: T, set: (value: T | null) => void) {
+    set(current?.id === item.id ? null : item);
+    setPage(1);
+  }
+
+  const raw = result?.work ?? null;
   const work = raw ? applyEdits(raw, edits) : null;
+  const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
+  const actresses = withSelected(catalog?.actresses ?? [], actress);
+  const makers = withSelected(catalog?.makers ?? [], maker);
+  const genres = withSelected(catalog?.genres ?? [], genre);
+  const totalLabel = (catalog?.total ?? 0).toLocaleString("zh-Hant");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-4 sm:px-4">
       <div>
         <p className="text-xs tracking-widest text-brass">探索</p>
-        <h2 className="font-display text-2xl text-ivory">庫外作品</h2>
-        <p className="mt-1 text-sm text-mist">先判斷番號類型，再沿來源鏈查詢。一家失敗不會清掉其他家。手動改過的欄位會鎖住。</p>
+        <h2 className="font-display text-2xl text-ivory">在線目錄</h2>
+        <p className="mt-1 text-sm text-mist">DMM 片單。點封面才查番號，不會把你送去廣告頁。輸入番號仍走來源鏈。</p>
       </div>
       <form
-        className="flex flex-wrap gap-2"
+        className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void run(query);
+          const next = text.trim();
+          setQuery(next);
+          setPage(1);
+          const classified = classifyCode(next);
+          if (classified.kind !== "search" && classified.query) void run(classified.code);
         }}
       >
         <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="番號、女優、片商或標籤"
-          className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="女優、片商、標籤或番號"
+          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
         />
-        <button type="submit" disabled={busy} className="h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass disabled:opacity-50">
-          {busy ? "查詢中" : "查詢"}
+        <button type="submit" className="h-11 rounded-full border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass">
+          查找
         </button>
       </form>
-      {result ? (
-        <p className="text-sm text-mist">
-          {KIND_LABEL[result.classified.kind] ?? result.classified.kind}
-          {result.classified.code ? ` · ${result.classified.code}` : ""}
-          {` · ${result.classified.reason}`}
-        </p>
+      <div className="home-lanes" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}>
+        <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)", ["--lane" as string]: releaseIndex }} />
+        {RELEASES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`home-lane ${release === item.id ? "is-on" : ""}`}
+            aria-pressed={release === item.id}
+            title={item.id === "latest" ? "最新作" : item.id === "preorder" ? "尚未配信" : "不限發行狀態"}
+            onClick={() => { setRelease(item.id); setPage(1); }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {actresses.length ? (
+        <div className="flex gap-3 overflow-x-auto pb-1">
+          {actresses.map((item) => {
+            const on = actress?.id === item.id;
+            return (
+              <button key={item.id} type="button" className="flex w-16 shrink-0 flex-col items-center gap-1" aria-pressed={on} onClick={() => pick(actress, item, setActress)}>
+                <span className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full border bg-ink text-sm text-ivory ${on ? "border-brass" : "border-line"}`}>
+                  {item.image ? <img src={thumb(item.image)} alt="" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
+                </span>
+                <span className={`w-full truncate text-center text-[11px] ${on ? "text-brass" : "text-mist"}`}>{item.name}</span>
+              </button>
+            );
+          })}
+        </div>
       ) : null}
-      {note ? <p className="text-sm text-ivory">{note}</p> : null}
+      {makers.length ? (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {makers.map((item) => {
+            const on = maker?.id === item.id;
+            return (
+              <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(maker, item, setMaker)}>
+                {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
+                <span className="max-w-40 truncate">{item.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {genres.length ? (
+        <div className="flex flex-wrap gap-2">
+          {genres.map((item) => {
+            const on = genre?.id === item.id;
+            return (
+              <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(genre, item, setGenre)}>
+                {item.name}{item.count ? ` ${item.count}` : ""}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3 text-sm text-mist">
+        <span>本頁 {catalog?.items.length ?? 0} 部 · DMM 共 {totalLabel} 部</span>
+        {busy ? <span>讀取中</span> : null}
+        {note ? <span className="text-ivory">{note}</span> : null}
+      </div>
+      <p className="text-xs text-mist">部分作品的封面暫時無法核到。</p>
+      {catalog?.items.length ? (
+        <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
+          {catalog.items.map((item) => {
+            const mark = item.releaseStatus === "PRE_ORDER" ? "預購" : statusOf(item.code);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="min-w-0 text-left"
+                onClick={() => { if (item.code) void run(item.code); else setNote("這部沒有番號，沒辦法走來源鏈。"); }}
+              >
+                <span className="relative block overflow-hidden rounded-xl border border-line bg-ink">
+                  {item.cover ? <img src={thumb(item.cover)} alt="" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
+                  {mark ? <span className="absolute left-1.5 top-1.5 rounded-full border border-line bg-ink/80 px-2 py-0.5 text-[10px] text-ivory">{mark}</span> : null}
+                </span>
+                <span className="mt-1 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>
+                <span className="block truncate text-sm text-ivory">{item.title || "沒有標題"}</span>
+                <span className="block truncate text-[11px] text-mist">{[item.maker, item.date].filter(Boolean).join(" · ")}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : busy ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {Array.from({ length: 12 }, (_, index) => <div key={index} className="aspect-video rounded-xl border border-line bg-ink" />)}
+        </div>
+      ) : (
+        <p className="text-sm text-mist">這組條件底下沒有作品。</p>
+      )}
+      <div className="flex gap-2">
+        <button type="button" disabled={page <= 1 || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => Math.max(1, current - 1))}>上一頁</button>
+        <button type="button" disabled={!catalog?.hasNext || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => current + 1)}>下一頁</button>
+      </div>
       {result?.hits.length ? (
         <div className="flex flex-wrap gap-2">
           {result.hits.map((hit) => (
@@ -201,65 +315,7 @@ export function DiscoverPage({
           ))}
         </div>
       ) : null}
-      {result?.mode === "search" && result.results.length ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {result.results.map((card) => (
-            <button key={card.href + card.code} type="button" className="flex gap-3 rounded-card border border-line bg-panel p-3 text-left" onClick={() => { setQuery(card.code); void run(card.code); }}>
-              {card.cover ? <img src={thumb(card.cover)} alt="" className="h-16 w-28 rounded-lg object-cover" /> : null}
-              <span className="min-w-0">
-                <span className="block text-sm text-brass">{card.code}</span>
-                <span className="block truncate text-sm text-ivory">{card.title}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="grid gap-2 sm:grid-cols-3">
-        <select value={kind} onChange={(event) => setKind(event.target.value)} className="h-11 rounded-lg border border-line bg-ink px-3 text-sm text-ivory" aria-label="類型">
-          <option value="all">全部類型</option>
-          <option value="censored">有碼</option>
-          <option value="amateur">素人</option>
-          <option value="uncensored">無碼</option>
-          <option value="fc2">FC2</option>
-        </select>
-        <select value={year} onChange={(event) => setYear(event.target.value)} className="h-11 rounded-lg border border-line bg-ink px-3 text-sm text-ivory" aria-label="發行年份">
-          <option value="all">全部年份</option>
-          {years.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-11 rounded-lg border border-line bg-ink px-3 text-sm text-ivory" aria-label="狀態">
-          <option value="all">全部狀態</option>
-          <option value="已入庫">已入庫</option>
-          <option value="想要">想要</option>
-          <option value="未追蹤">未追蹤</option>
-        </select>
-        <input value={actress} onChange={(event) => setActress(event.target.value)} placeholder="女優" className="h-11 rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none" />
-        <input value={studio} onChange={(event) => setStudio(event.target.value)} placeholder="片商" className="h-11 rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none" />
-        <input value={tag} onChange={(event) => setTag(event.target.value)} placeholder="標籤" className="h-11 rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none" />
-      </div>
-      {visible.length ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {visible.map((card) => {
-            const shown = applyEdits(card, edits);
-            const active = card.code === pickedCode;
-            return (
-              <button key={card.code} type="button" className={`flex gap-3 rounded-card border bg-panel p-3 text-left ${active ? "border-brass" : "border-line"}`} onClick={() => setPickedCode(card.code)}>
-                {shown.cover ? <img src={thumb(shown.cover)} alt="" className="h-20 w-32 shrink-0 rounded-lg object-cover" /> : <span className="grid h-20 w-32 shrink-0 place-items-center rounded-lg bg-ink text-xs text-mist">沒有封面</span>}
-                <span className="min-w-0">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-brass">{shown.code}</span>
-                    <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{statusOf(shown.code)}</span>
-                  </span>
-                  <span className="mt-1 block truncate text-sm text-ivory">{shown.title || "沒有標題"}</span>
-                  <span className="mt-1 block truncate text-xs text-mist">{[shown.actresses.join("、") || "女優未填", shown.studio || "片商未填", shown.date || "日期未填"].join(" · ")}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="text-sm text-mist">還沒有對得上的探索紀錄。查一個番號後會留在這裡，方便按類型、女優、片商、標籤和年份篩。</p>
-      )}
-      {work && raw ? (
+      {work && raw && result ? (
         <article className="grid gap-4 rounded-card border border-line bg-panel p-4 md:grid-cols-[220px_1fr]">
           <div className="overflow-hidden rounded-xl bg-ink">
             {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-video w-full object-cover" /> : <div className="grid aspect-video place-items-center text-sm text-mist">沒有封面</div>}
@@ -267,9 +323,10 @@ export function DiscoverPage({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm text-brass">{work.code}</p>
-              <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{statusOf(work.code)}</span>
-              <span className="text-xs text-mist">{KIND_LABEL[raw.kind] ?? raw.kind}</span>
+              <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{statusOf(work.code) || "未追蹤"}</span>
+              <span className="text-xs text-mist">{KIND_LABEL[result.classified.kind] ?? result.classified.kind}</span>
               {work.verified ? <span className="text-xs text-mist">已印證</span> : <span className="text-xs text-mist">尚未交叉印證</span>}
+              {lookupBusy ? <span className="text-xs text-mist">查詢中</span> : null}
             </div>
             <label className="mt-3 block text-xs text-mist">
               標題

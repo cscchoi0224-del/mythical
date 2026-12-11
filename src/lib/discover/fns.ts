@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { CatalogQuery, CatalogRelease } from "./catalog";
 
 export const discoverLookup = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
@@ -10,4 +11,26 @@ export const discoverLookup = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { lookup } = await import("./lookup");
     return lookup(data.query, { refresh: data.refresh });
+  });
+
+const RELEASES = new Set<CatalogRelease>(["all", "latest", "preorder"]);
+
+export const discoverCatalog = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const data = input as Partial<Record<keyof CatalogQuery, unknown>>;
+    const release = String(data?.release ?? "all");
+    const id = (value: unknown) => String(value ?? "").trim().replace(/\D/g, "").slice(0, 12);
+    const page = Math.max(1, Math.min(200, Math.floor(Number(data?.page) || 1)));
+    return {
+      query: String(data?.query ?? "").trim().slice(0, 80),
+      page,
+      actressId: id(data?.actressId),
+      makerId: id(data?.makerId),
+      genreId: id(data?.genreId),
+      release: (RELEASES.has(release as CatalogRelease) ? release : "all") as CatalogRelease,
+    };
+  })
+  .handler(async ({ data }) => {
+    const { catalog } = await import("./catalog");
+    return catalog(data);
   });
