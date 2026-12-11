@@ -3011,6 +3011,11 @@ export function Library() {
 							className: "shelf-rail-nav",
 							"aria-label": "片庫",
 							children: [
+								/* @__PURE__ */ jsx("span", {
+									className: `shelf-rail-glider ${menu === "share" || ["home", "local", "tags", "folder", "star", "pins"].includes(view) ? "" : "is-off"}`,
+									"aria-hidden": true,
+									style: { "--lane": menu === "share" ? 6 : Math.max(0, ["home", "local", "tags", "folder", "star", "pins"].indexOf(view)) }
+								}),
 								[
 									["home", "主頁", House],
 									["local", "本地", HardDrive],
