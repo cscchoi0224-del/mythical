@@ -47,7 +47,7 @@ import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
-import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected } from "@/lib/library/dom";
+import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { arrange, isStarredFile, mergeFiles, orderOf, publishList, snapKey } from "@/lib/library/present";
 import { onIdle } from "@/lib/library/idle";
@@ -2847,7 +2847,7 @@ export function Library() {
 		},
 		onNamePointerDown: (event, file) => {
 			event.stopPropagation();
-			if (naming === file.id) return;
+			if (naming === file.id || wantsTextSelection(event.target)) return;
 			beginCarry(event, file);
 		},
 		onNameContextMenu: (event) => {
@@ -3345,6 +3345,7 @@ export function Library() {
 					const target = event.target;
 					if (!(target instanceof Element)) return;
 					if (target.closest("button, a, input, textarea, select, [data-file-card], [data-tag-browser]")) return;
+					if (wantsTextSelection(target)) return;
 					beginMarquee(event, event.ctrlKey || event.metaKey || event.shiftKey);
 				},
 				onContextMenu: (event) => {

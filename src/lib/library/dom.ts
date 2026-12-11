@@ -35,6 +35,15 @@ export function textSelected() {
   return Boolean(sel && !sel.isCollapsed && sel.toString().length);
 }
 
+export function wantsTextSelection(target: EventTarget | null) {
+  const el = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!el) return false;
+  const node = el.closest(".select-text, p, h1, h2, h3, h4, h5, h6, label, li, code, pre");
+  if (!node) return false;
+  if (node.closest("button, a, [role='button']")) return false;
+  return true;
+}
+
 export function keepTextMenu(event: { target: EventTarget | null }) {
   return isTextField(event.target) || textSelected();
 }

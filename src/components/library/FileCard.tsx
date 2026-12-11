@@ -169,7 +169,7 @@ export const FileCard = memo(function FileCard({
             <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{file.online ? (file.source === "jable" ? "Jable" : "MissAV") : formatBytes(file.size)}</span>
           </div>
         )}
-        {file.tagLabel ? <p className="truncate text-xs text-brass">{file.tagLabel}</p> : null}
+        {file.tagLabel ? <p className="truncate text-xs text-brass select-text">{file.tagLabel}</p> : null}
       </div>
       {file.kind === "drive#file" && !file.local && !file.online ? (
         <button

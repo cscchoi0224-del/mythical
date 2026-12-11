@@ -434,17 +434,19 @@ function WorkSheet({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs text-mist">標題</p>
-                  <p className="mt-1 text-sm leading-6 text-ivory">{work.title}</p>
+                  <p className="mt-1 select-text text-sm leading-6 text-ivory">{work.title}</p>
+                  <p className="mt-3 text-xs text-mist">番號</p>
+                  <p className="mt-1 select-text text-sm text-ivory">{work.code}</p>
                   <p className="mt-3 text-xs text-mist">女優</p>
-                  <p className="mt-1 text-sm text-ivory">{work.actresses.join("、")}</p>
+                  <p className="mt-1 select-text text-sm text-ivory">{work.actresses.join("、")}</p>
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     <div className="min-w-0">
                       <p className="text-xs text-mist">片商</p>
-                      <p className="mt-1 text-sm text-ivory">{work.studio}</p>
+                      <p className="mt-1 select-text text-sm text-ivory">{work.studio}</p>
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs text-mist">發行日</p>
-                      <p className="mt-1 text-sm text-ivory">{work.date}</p>
+                      <p className="mt-1 select-text text-sm text-ivory">{work.date}</p>
                     </div>
                   </div>
                   {tags.length ? (
