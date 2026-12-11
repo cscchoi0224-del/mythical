@@ -126,7 +126,7 @@ export function MagnetsPage({
             rows={3}
             className="min-h-20 w-full flex-1 rounded-lg border border-line bg-ink px-3 py-2 text-sm text-ivory"
           />
-          <button type="submit" disabled={busy || !link.trim()} className="h-11 shrink-0 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass disabled:opacity-40">
+          <button type="submit" disabled={busy || !link.trim()} className="h-11 shrink-0 rounded-lg glass-select px-4 font-semibold text-brass disabled:opacity-40">
             {busy ? "保存中" : "保存"}
           </button>
         </form>

@@ -6,7 +6,7 @@ import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.56/Mythical-Windows-6.56.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.57/Mythical-Windows-6.57.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -104,7 +104,7 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={cn("h-10 rounded-lg px-3 text-left text-sm", tab === item.id ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "text-[#f6f1e8] hover:bg-[#26201b]")}
+            className={cn("h-10 rounded-lg px-3 text-left text-sm", tab === item.id ? "glass-select font-semibold text-[#d4a15a]" : "text-[#f6f1e8] hover:bg-[#26201b]")}
           >
             {item.label}
           </button>
@@ -150,8 +150,8 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
     <div className="mx-auto max-w-lg space-y-4 text-sm">
       <p className="text-xs text-[#b7ab9d]">外觀</p>
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => paint("light")} className={cn("h-11 rounded-lg", theme === "light" ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>淺色</button>
-        <button type="button" onClick={() => paint("dark")} className={cn("h-11 rounded-lg", theme === "dark" ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>深色</button>
+        <button type="button" onClick={() => paint("light")} className={cn("h-11 rounded-lg", theme === "light" ? "glass-select font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>淺色</button>
+        <button type="button" onClick={() => paint("dark")} className={cn("h-11 rounded-lg", theme === "dark" ? "glass-select font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>深色</button>
       </div>
       <Switch label="緊湊列表" on={compact} onToggle={() => setCompact(!compact)} />
       <Switch label="訊息預覽" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
@@ -159,7 +159,7 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
         <span>對話框</span>
         <span className="flex rounded-full bg-[#26201b] p-1">
           {(["sm", "md", "lg"] as const).map((size) => (
-            <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "border border-[#d4a15a] bg-[#3a2e22] font-semibold text-[#d4a15a]" : "text-[#b7ab9d]")}>
+            <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "glass-select font-semibold text-[#d4a15a]" : "text-[#b7ab9d]")}>
               {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
             </button>
           ))}
@@ -179,7 +179,7 @@ function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle:
   return (
     <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 border-b border-[#3c342c] py-3 text-left">
       <span>{label}</span>
-      <span className={cn("h-6 w-11 rounded-full border p-0.5", on ? "border-[#d4a15a] bg-[#3a2e22]" : "border-transparent bg-[#26201b]")}>
+      <span className={cn("h-6 w-11 rounded-full border p-0.5", on ? "glass-select" : "border-transparent bg-[#26201b]")}>
         <span className={cn("block size-5 rounded-full bg-[#f6f1e8]", on && "translate-x-5")} />
       </span>
     </button>
@@ -228,7 +228,7 @@ function AppSetting() {
       </label>
       {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-11 items-center rounded-lg border border-[#d4a15a] bg-[#3a2e22] px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download="Mythical-Windows-3.0-Beta.zip">下載 Windows 版</a>
+        <a className="inline-flex h-11 items-center rounded-lg glass-select px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download="Mythical-Windows-3.0-Beta.zip">下載 Windows 版</a>
         <button
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"

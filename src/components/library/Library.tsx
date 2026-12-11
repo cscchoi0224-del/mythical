@@ -3285,7 +3285,7 @@ export function Library() {
 							}), /* @__PURE__ */ jsx("button", {
 								type: "submit",
 								disabled: busy,
-								className: "h-10 rounded-lg border border-brass bg-[#3a2e22] px-3 text-sm font-semibold text-brass disabled:opacity-60",
+								className: "h-10 rounded-lg glass-select px-3 text-sm font-semibold text-brass disabled:opacity-60",
 								children: "建立"
 							}), /* @__PURE__ */ jsx("button", {
 								type: "button",
@@ -3794,7 +3794,7 @@ export function Library() {
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: "h-11 shrink-0 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass disabled:opacity-40",
+									className: "h-11 shrink-0 rounded-lg glass-select px-4 text-sm font-semibold text-brass disabled:opacity-40",
 									disabled: moveBusy || ((view === "folder" || inPinsFolder) && (moveCrumbs[moveCrumbs.length - 1]?.id ?? "") === here),
 									onClick: () => void confirmMove(),
 									children: "移到這裡"
@@ -3902,7 +3902,7 @@ export function Library() {
 									children: tagDetail.kind === "type" ? "刪除類型" : "刪除標籤"
 								}), /* @__PURE__ */ jsx("button", {
 									type: "submit",
-									className: "h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass",
+									className: "h-11 rounded-lg glass-select px-4 text-sm font-semibold text-brass",
 									children: "儲存名稱"
 								})]
 							})
@@ -3986,7 +3986,7 @@ export function Library() {
 										return /* @__PURE__ */ jsx("button", {
 											type: "button",
 											onClick: () => flipTag(tag.id),
-											className: `h-9 rounded-lg border px-3 text-sm ${on ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
+											className: `h-9 rounded-lg border px-3 text-sm ${on ? "glass-select text-brass" : "border-line"}`,
 											children: tag.name
 										}, tag.id);
 									})
@@ -4000,7 +4000,7 @@ export function Library() {
 							className: "mt-2 flex justify-end",
 							children: /* @__PURE__ */ jsx("button", {
 								type: "button",
-								className: "h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass",
+								className: "h-11 rounded-lg glass-select px-4 text-sm font-semibold text-brass",
 								onClick: () => setTagPanel(null),
 								children: "完成"
 							})
@@ -4135,7 +4135,7 @@ export function Library() {
 									type: "button",
 									disabled: shareBusy,
 									onClick: () => void openShare(),
-									className: "h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass",
+									className: "h-11 rounded-lg glass-select px-4 font-semibold text-brass",
 									children: shareBusy ? "打開中" : "打開"
 								}),
 								shareSession ? /* @__PURE__ */ jsxs("div", {

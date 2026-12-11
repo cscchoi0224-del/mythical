@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
 import type { KiteLink } from "@/lib/discover/kite";
 import { genreLabel, type CatalogChip, type CatalogPage, type CatalogRelease } from "@/lib/discover/catalog";
@@ -115,6 +115,7 @@ export function DiscoverPage({
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [seekOpen, setSeekOpen] = useState(false);
   const [sheetCode, setSheetCode] = useState("");
   const [result, setResult] = useState<LookupResult | null>(null);
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
@@ -264,24 +265,38 @@ export function DiscoverPage({
           if (classified.kind !== "search" && classified.query) void run(classified.code);
         }}
       >
-        <input
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder="女優、片商、標籤或番號"
-          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
-        />
         <button
           type="button"
-          className={`grid size-11 shrink-0 place-items-center rounded-full border ${filtering ? "border-brass text-brass" : "border-line text-ivory"}`}
+          className="grid size-11 shrink-0 place-items-center rounded-full border border-line text-ivory"
+          aria-label="查找"
+          title="查找"
+          onClick={() => setSeekOpen((open) => !open)}
+        >
+          <Search className="size-4" />
+        </button>
+        {seekOpen ? (
+          <input
+            autoFocus
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="女優、片商、標籤或番號"
+            className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
+          />
+        ) : null}
+        <button
+          type="button"
+          className={`grid size-11 shrink-0 place-items-center rounded-full border ${filtering ? "glass-select" : "border-line text-ivory"}`}
           aria-label="篩選"
           title="篩選"
           onClick={() => setFiltersOpen(true)}
         >
           <SlidersHorizontal className="size-4" />
         </button>
-        <button type="submit" className="glass-select h-11 shrink-0 rounded-full px-4 text-sm font-semibold">
-          查找
-        </button>
+        {seekOpen ? (
+          <button type="submit" className="glass-select h-11 shrink-0 rounded-full px-4 text-sm font-semibold">
+            查找
+          </button>
+        ) : null}
         {query || actress || maker || genre || release !== "all" ? (
           <button type="button" className="h-11 shrink-0 rounded-full border border-line px-4 text-sm text-ivory" onClick={resetExplore}>返回</button>
         ) : null}
@@ -365,7 +380,7 @@ export function DiscoverPage({
                   {makers.map((item) => {
                     const on = maker?.id === item.id;
                     return (
-                      <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(maker, item, setMaker)}>
+                      <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(maker, item, setMaker)}>
                         {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
                         <span className="max-w-40 truncate">{item.name}</span>
                       </button>
@@ -378,7 +393,7 @@ export function DiscoverPage({
                   {genres.map((item) => {
                     const on = genre?.id === item.id;
                     return (
-                      <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(genre, item, setGenre)}>
+                      <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(genre, item, setGenre)}>
                         {item.name}{item.count ? ` ${item.count}` : ""}
                       </button>
                     );
@@ -540,7 +555,7 @@ function WorkSheet({
                   {hits.map((hit) => {
                     const href = sourceHref(hit.id, code, hit.links?.[0]?.href || "");
                     return (
-                      <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} onClick={() => openSource(href)}>
+                      <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "glass-select" : "border-line text-mist"}`} onClick={() => openSource(href)}>
                         {hit.label}
                       </button>
                     );

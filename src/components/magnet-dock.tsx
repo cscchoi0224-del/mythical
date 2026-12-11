@@ -443,7 +443,7 @@ export function MagnetDock() {
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
-                className="h-9 flex-1 rounded-lg border border-brass bg-[#3a2e22] text-sm font-semibold text-brass"
+                className="h-9 flex-1 rounded-lg glass-select text-sm font-semibold text-brass"
                 onClick={() => void (card.kind === "share" ? saveShare(card.id, card.url) : saveMagnet(card.id, card.url)).catch(() => patch(card.id, { phase: "PHASE_TYPE_ERROR", message: "沒有保存。" }))}
               >
                 保存
@@ -458,7 +458,7 @@ export function MagnetDock() {
             </div>
           )}
           {card.phase !== "ask" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && !card.leaving ? (
-            <button type="button" className="mt-2 h-9 w-full rounded-lg border border-brass bg-[#3a2e22] text-sm font-semibold text-brass" onClick={() => cancelSave(card)}>
+            <button type="button" className="mt-2 h-9 w-full rounded-lg glass-select text-sm font-semibold text-brass" onClick={() => cancelSave(card)}>
               取消保存
             </button>
           ) : null}

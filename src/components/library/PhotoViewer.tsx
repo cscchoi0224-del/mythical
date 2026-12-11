@@ -42,7 +42,7 @@ export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose })
 				"aria-checked": auto,
 				"aria-label": "自動下一張",
 				onClick: () => onAuto(!auto),
-				className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${auto ? "border-brass bg-[#3a2e22]" : "border-line bg-[#26201b]"}`,
+				className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${auto ? "glass-select" : "border-line bg-[#26201b]"}`,
 				children: /* @__PURE__ */ jsx("span", {
 					className: `block size-5 rounded-full bg-[#f6f1e8] transition-transform duration-200 ${auto ? "translate-x-5" : "translate-x-0"}`
 				})
@@ -51,7 +51,7 @@ export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose })
 				children: [["fast", "快"], ["mid", "中"], ["slow", "慢"]].map(([id, name]) => /* @__PURE__ */ jsx("button", {
 					type: "button",
 					onClick: () => onPace(id),
-					className: `h-7 rounded-full px-2.5 text-xs ${pace === id ? "border border-brass bg-[#3a2e22] font-semibold text-brass" : "text-mist"}`,
+					className: `h-7 rounded-full px-2.5 text-xs ${pace === id ? "glass-select font-semibold text-brass" : "text-mist"}`,
 					children: name
 				}, id))
 			}), /* @__PURE__ */ jsx("button", {

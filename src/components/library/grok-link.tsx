@@ -59,14 +59,14 @@ export function GrokLink() {
     <div className="space-y-3 pt-2">
       <button
         type="button"
-        className="h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass"
+        className="h-11 rounded-lg glass-select px-4 font-semibold text-brass"
         onClick={() => setOpen((value) => !value)}
       >
         連接 Grok
       </button>
       {open ? (
         <div className="space-y-3 text-sm text-mist">
-          <a href="https://grok.com" target="_blank" rel="noreferrer" className="inline-flex h-11 items-center rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass">
+          <a href="https://grok.com" target="_blank" rel="noreferrer" className="inline-flex h-11 items-center rounded-lg glass-select px-4 font-semibold text-brass">
             打開 Grok
           </a>
           {tunnelNote ? <p className="text-ivory">{tunnelNote}</p> : null}
@@ -107,7 +107,7 @@ export function GrokLink() {
               type="button"
               disabled={busy}
               onClick={() => void make()}
-              className="inline-flex h-11 items-center gap-2 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass"
+              className="inline-flex h-11 items-center gap-2 rounded-lg glass-select px-4 font-semibold text-brass"
             >
               <KeyRound className="size-4" />
               {busy ? "正在產生" : "產生通行碼"}

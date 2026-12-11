@@ -115,7 +115,7 @@ function SaveFolderSetting() {
 					}),
 					/* @__PURE__ */ jsx("button", {
 						type: "button",
-						className: "mt-2 h-9 w-full rounded-lg border border-brass bg-[#3a2e22] font-semibold text-brass",
+						className: "mt-2 h-9 w-full rounded-lg glass-select font-semibold text-brass",
 						onClick: () => {
 							setSaveFolder(at.id ? { id: at.id, name: at.name } : null);
 							setOpen(false);
@@ -320,7 +320,7 @@ function Toggle({ label, on, set }) {
 			"aria-checked": Boolean(on),
 			"aria-label": label,
 			onClick: () => set(!on),
-			className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${on ? "border-brass bg-[#3a2e22]" : "border-line bg-[#26201b]"}`,
+			className: `flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 ${on ? "glass-select" : "border-line bg-[#26201b]"}`,
 			children: /* @__PURE__ */ jsx("span", {
 				className: `block size-5 rounded-full bg-[#f6f1e8] transition-transform duration-200 ${on ? "translate-x-5" : "translate-x-0"}`
 			})

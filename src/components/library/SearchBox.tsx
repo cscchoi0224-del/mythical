@@ -161,7 +161,7 @@ export function SearchBox({
                   type="button"
                   aria-pressed={on}
                   onClick={() => onFilter(on ? "" : item.id)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm ${on ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-mist"}`}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm ${on ? "glass-select text-brass" : "border-line text-mist"}`}
                 >
                   {Icon ? <Icon className="size-3.5" /> : null}
                   {item.label}

@@ -140,7 +140,7 @@ export function FilmSheet({
                   key={choice.id + choice.url}
                   type="button"
                   onClick={() => setPicked(choice.id)}
-                  className={`h-10 rounded-lg border px-3 text-sm ${choice.id === (current?.id ?? "") ? "border-brass text-brass" : "border-line text-ivory"}`}
+                  className={`h-10 rounded-lg border px-3 text-sm ${choice.id === (current?.id ?? "") ? "glass-select" : "border-line text-ivory"}`}
                 >
                   {choice.label}
                 </button>
@@ -149,7 +149,7 @@ export function FilmSheet({
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             {desktopBridge()?.play ? (
-            <button type="button" onClick={() => void openMpv()} className="h-11 rounded-lg border border-brass bg-[#3a2e22] px-4 font-semibold text-brass">
+            <button type="button" onClick={() => void openMpv()} className="h-11 rounded-lg glass-select px-4 font-semibold text-brass">
               用 MPV 打開
             </button>
             ) : null}

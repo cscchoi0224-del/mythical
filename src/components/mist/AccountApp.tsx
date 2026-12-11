@@ -842,7 +842,7 @@ export function AccountApp() {
               aria-label="新標籤"
               className="h-11 min-w-0 flex-1 rounded-full bg-mist px-4 text-base outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
             />
-            <button type="submit" className="h-11 shrink-0 rounded-full border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass">
+            <button type="submit" className="h-11 shrink-0 rounded-full glass-select px-4 text-sm font-semibold text-brass">
               新增
             </button>
           </form>
@@ -853,7 +853,7 @@ export function AccountApp() {
               return (
                 <div key={tag.id} className="flex h-12 items-center gap-2">
                   <button type="button" onClick={() => setChatTags(toggleChatTag(chatTags, tagFor.key, tag.id))} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                    <span className={cn("grid size-5 place-items-center rounded-full border", on ? "border-brass bg-[#3a2e22] text-brass" : "border-line")}>{on ? "✓" : ""}</span>
+                    <span className={cn("grid size-5 place-items-center rounded-full border", on ? "glass-select text-brass" : "border-line")}>{on ? "✓" : ""}</span>
                     <span className="truncate">#{tag.name}</span>
                   </button>
                   <button type="button" aria-label={`刪除 ${tag.name}`} className="grid size-9 place-items-center text-muted" onClick={() => { setChatTags(removeChatTag(chatTags, tag.id)); if (pickedTag === tag.id) setPickedTag(""); }}>
@@ -1133,7 +1133,7 @@ function ListPane(props: {
                 key={tab.id}
                 type="button"
                 onClick={() => props.onFolder(tab.id)}
-                className={cn("h-10 max-w-44 shrink-0 truncate rounded-full border px-4 text-sm font-medium", props.folder === tab.id ? "border-brass bg-[#3a2e22] text-brass" : "border-transparent bg-mist text-muted")}
+                className={cn("h-10 max-w-44 shrink-0 truncate rounded-full border px-4 text-sm font-medium", props.folder === tab.id ? "glass-select text-brass" : "border-transparent bg-mist text-muted")}
               >
                 {tab.label}
               </button>
@@ -1147,7 +1147,7 @@ function ListPane(props: {
                 key={tag.id}
                 type="button"
                 onClick={() => props.onPickTag(props.pickedTag === tag.id ? "" : tag.id)}
-                className={cn("h-8 max-w-40 shrink-0 truncate rounded-full border px-3 text-xs font-medium", props.pickedTag === tag.id ? "border-brass bg-[#3a2e22] text-brass" : "border-transparent bg-mist text-muted")}
+                className={cn("h-8 max-w-40 shrink-0 truncate rounded-full border px-3 text-xs font-medium", props.pickedTag === tag.id ? "glass-select text-brass" : "border-transparent bg-mist text-muted")}
               >
                 #{tag.name}
               </button>

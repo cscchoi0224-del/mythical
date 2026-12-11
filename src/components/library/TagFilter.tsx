@@ -112,7 +112,7 @@ export function TagFilter({
                       event.stopPropagation();
                       onOpenTag(tag);
                     }}
-                    className={`h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`}
+                    className={`h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "glass-select text-brass" : "border-line"}`}
                   >
                     {tag.name}
                   </button>
