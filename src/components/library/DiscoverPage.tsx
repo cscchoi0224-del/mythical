@@ -200,6 +200,19 @@ export function DiscoverPage({
     setPage(1);
   }
 
+  function searchName(name: string) {
+    const next = name.trim();
+    if (!next) return;
+    setSheet(false);
+    setFiltersOpen(false);
+    setActress(null);
+    setMaker(null);
+    setGenre(null);
+    setText(next);
+    setQuery(next);
+    setPage(1);
+  }
+
   function resetExplore() {
     setText("");
     setQuery("");
@@ -395,6 +408,7 @@ export function DiscoverPage({
             void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"));
           }}
           onSave={pushMagnet}
+          onSearch={searchName}
           onOpenLibrary={work ? () => { setSheet(false); onOpenLibrary(work.code); } : undefined}
         />,
         document.body,
@@ -431,6 +445,7 @@ function WorkSheet({
   onClose,
   onCopy,
   onSave,
+  onSearch,
   onOpenLibrary,
 }: {
   code: string;
@@ -446,6 +461,7 @@ function WorkSheet({
   onClose: () => void;
   onCopy: (magnet: string) => void;
   onSave: (magnet: string) => void;
+  onSearch: (name: string) => void;
   onOpenLibrary?: () => void;
 }) {
   const tags = work ? tagNames(work.tags) : [];
@@ -475,11 +491,23 @@ function WorkSheet({
                   <p className="mt-3 text-xs text-mist">番號</p>
                   <p className="mt-1 select-text text-sm text-ivory">{work.code}</p>
                   <p className="mt-3 text-xs text-mist">女優</p>
-                  <p className="mt-1 select-text text-sm text-ivory">{work.actresses.join("、")}</p>
+                  {work.actresses.length ? (
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {work.actresses.map((name) => (
+                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
+                      ))}
+                    </div>
+                  ) : null}
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     <div className="min-w-0">
                       <p className="text-xs text-mist">片商</p>
-                      <p className="mt-1 select-text text-sm text-ivory">{work.studio}</p>
+                      {work.studio ? (
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {work.studio.split(/[/、,，]/).map((part) => part.trim()).filter(Boolean).map((name) => (
+                            <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs text-mist">發行日</p>
