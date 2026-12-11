@@ -106,7 +106,7 @@ export const FileCard = memo(function FileCard({
       onTransitionEnd={settleCard}
       onContextMenu={(event) => bridge.current?.onCardContextMenu(event, file)}
     >
-      <span className="card-plate" aria-hidden="true" />
+      <span className="card-plate" aria-hidden="true"><span className="card-plate-spin" /></span>
       <div className={`card-lift overflow-hidden rounded-card border border-line bg-panel ${intoHere ? "ring-2 ring-brass" : ""}`}>
       <button
         type="button"

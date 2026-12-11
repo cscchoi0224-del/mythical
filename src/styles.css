@@ -112,14 +112,40 @@ html[data-theme="light"] {
 @layer components {
   .card-plate {
     position: absolute;
-    z-index: 0;
-    inset: 5px -3px -10px;
-    border-radius: inherit;
-    background: color-mix(in srgb, var(--color-brass) 28%, transparent);
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    z-index: 3;
+    inset: -8px;
+    border-radius: calc(var(--radius-card) + 8px);
+    padding: 8px;
+    overflow: hidden;
     pointer-events: none;
-    transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 120ms linear;
+    opacity: 0;
+    transition: opacity 120ms linear;
+    background: color-mix(in srgb, var(--color-brass) 50%, transparent);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+  .card-plate-spin {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 160%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    background: conic-gradient(
+      from 0deg,
+      transparent 0deg,
+      transparent 62%,
+      color-mix(in srgb, var(--color-brass) 35%, transparent) 76%,
+      var(--color-brass) 84%,
+      #f6e7c4 90%,
+      transparent 98%
+    );
   }
   .card-lift {
     position: relative;
@@ -135,7 +161,12 @@ html[data-theme="light"] {
   .folder-card:focus-within .card-plate,
   .folder-card.is-hot .card-plate {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  .film-card:hover .card-plate-spin,
+  .film-card:focus-within .card-plate-spin,
+  .folder-card:hover .card-plate-spin,
+  .folder-card:focus-within .card-plate-spin {
+    animation: card-glow 1.6s linear infinite;
   }
   .film-card:hover .card-lift,
   .film-card:focus-within .card-lift,
@@ -155,12 +186,11 @@ html[data-theme="light"] {
   }
   .film-card.is-hot .card-lift,
   .folder-card.is-hot .card-lift {
-    outline: 1px solid var(--color-brass);
-    outline-offset: 0;
+    outline: none;
   }
-  .film-card.is-live .card-plate,
+  .film-card.is-live .card-plate-spin,
+  .folder-card.is-live .card-plate-spin,
   .film-card.is-live .card-lift,
-  .folder-card.is-live .card-plate,
   .folder-card.is-live .card-lift {
     will-change: transform;
   }
@@ -495,6 +525,9 @@ html[data-theme="light"] {
   }
 }
 
+@keyframes card-glow {
+  to { transform: rotate(1turn); }
+}
 @keyframes shelf-fade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -514,7 +547,7 @@ html[data-theme="light"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise-in, .film-card, .folder-card, .card-plate, .card-lift, .cover-in, button, [role="button"], select,
+  .rise-in, .film-card, .folder-card, .card-plate, .card-plate-spin, .card-lift, .cover-in, button, [role="button"], select,
   .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .link-chip, .realm-stage, .realm-enter {
     animation: none;
     transition: none;
