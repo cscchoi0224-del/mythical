@@ -221,6 +221,17 @@ export function DiscoverPage({
     setPage(1);
   }
 
+  function resetExplore() {
+    setText("");
+    setQuery("");
+    setPage(1);
+    setRelease("all");
+    setActress(null);
+    setMaker(null);
+    setGenre(null);
+    setSheet(false);
+  }
+
   const raw = result?.work ?? null;
   const work = raw ? applyEdits(raw, edits) : null;
   const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
@@ -257,11 +268,14 @@ export function DiscoverPage({
           placeholder="女優、片商、標籤或番號"
           className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
         />
-        <button type="submit" className="h-11 rounded-full border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass">
+        <button type="submit" className="h-11 shrink-0 rounded-full border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass">
           查找
         </button>
+        {query || actress || maker || genre || release !== "all" ? (
+          <button type="button" className="h-11 shrink-0 rounded-full border border-line px-4 text-sm text-ivory" onClick={resetExplore}>返回</button>
+        ) : null}
       </form>
-      <div className="home-lanes" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}>
+      <div className="home-lanes shrink-0" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}>
         <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)", ["--lane" as string]: releaseIndex }} />
         {RELEASES.map((item) => (
           <button
@@ -277,7 +291,7 @@ export function DiscoverPage({
         ))}
       </div>
       {actresses.length ? (
-        <div className="flex gap-3 overflow-x-auto pb-1">
+        <div className="flex shrink-0 gap-3 overflow-x-auto overflow-y-hidden pb-1">
           {actresses.map((item) => {
             const on = actress?.id === item.id;
             return (
@@ -292,7 +306,7 @@ export function DiscoverPage({
         </div>
       ) : null}
       {makers.length ? (
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex shrink-0 gap-2 overflow-x-auto overflow-y-hidden pb-1">
           {makers.map((item) => {
             const on = maker?.id === item.id;
             return (
@@ -434,9 +448,9 @@ function WorkSheet({
             <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
           ) : (
             <div className="grid gap-4">
-              <div className="grid items-start gap-4 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+              <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
                 <div className="overflow-hidden rounded-xl bg-ink">
-                  {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-[3/4] w-full object-cover" /> : <div className="grid aspect-[3/4] place-items-center text-xs text-mist">沒有封面</div>}
+                  {work.cover ? <img src={thumb(work.cover)} alt="" className="block h-auto w-full" /> : <div className="grid aspect-[2/3] place-items-center text-xs text-mist">沒有封面</div>}
                 </div>
                 <div className="min-w-0">
                   <label className="block text-xs text-mist">
