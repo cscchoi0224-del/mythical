@@ -110,6 +110,7 @@ export function DiscoverPage({
   const [magnetNote, setMagnetNote] = useState("");
   const magnetGen = useRef(0);
   const pushMagnet = useMagnetQueue((state) => state.push);
+  const askMagnet = useMagnetQueue((state) => state.pushAsk);
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState(false);
   const [sheetCode, setSheetCode] = useState("");
@@ -356,7 +357,10 @@ export function DiscoverPage({
           magnetNote={magnetNote}
           owned={work ? ownedOf(work.code) : false}
           onClose={() => setSheet(false)}
-          onCopy={(magnet) => void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"))}
+          onCopy={(magnet) => {
+            askMagnet(magnet);
+            void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"));
+          }}
           onSave={pushMagnet}
           onOpenLibrary={work ? () => { setSheet(false); onOpenLibrary(work.code); } : undefined}
         />,
@@ -413,9 +417,9 @@ function WorkSheet({
 }) {
   const tags = work ? tagNames(work.tags) : [];
   return (
-    <div className="fixed inset-0 z-[80] grid place-items-center bg-ink/80 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
-      <div className="rise-in flex max-h-[min(44rem,92vh)] w-full max-w-3xl flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+    <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
+      <div className="rise-in max-h-full w-full max-w-[min(64rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
           <p className="text-sm text-brass">{code}</p>
           {status ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{status}</span> : null}
           {kind ? <span className="text-xs text-mist">{kind}</span> : null}
@@ -423,7 +427,7 @@ function WorkSheet({
           {busy ? <span className="text-xs text-mist">查詢中</span> : null}
           <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="p-4">
           {!work ? (
             <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
           ) : (
@@ -471,8 +475,8 @@ function WorkSheet({
               <KiteList items={magnets} note={magnetNote} onCopy={onCopy} onSave={onSave} />
               {work.summary ? <p className="text-sm leading-6 text-ivory">{work.summary}</p> : null}
               {work.samples.length ? (
-                <div className="flex gap-2 overflow-x-auto">
-                  {work.samples.slice(0, 12).map((src) => <img key={src} src={thumb(src)} alt="" className="h-24 rounded-lg object-cover" />)}
+                <div className="flex flex-wrap gap-2">
+                  {work.samples.slice(0, 10).map((src) => <img key={src} src={thumb(src)} alt="" className="h-16 w-24 rounded-lg object-cover" />)}
                 </div>
               ) : null}
               {work.preview ? <p className="break-all text-xs text-mist">{work.preview}</p> : null}
@@ -512,12 +516,12 @@ function KiteList({
         <div key={group.quality} className="mt-3 first:mt-0">
           <p className="text-xs text-ivory">{group.quality}</p>
           {group.rows.length ? group.rows.map((row) => (
-            <div key={row.magnet} className="mt-1">
+            <div key={row.magnet} className="mt-1 min-w-0">
               <p className="truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</p>
-              <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
-                <input readOnly value={row.magnet} onFocus={(event) => event.currentTarget.select()} className="h-8 min-w-0 rounded-lg border border-line bg-ink px-2 font-mono text-[11px] text-ivory outline-none" />
-                <button type="button" className="h-8 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
-                <button type="button" className="h-8 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+              <div className="mt-1 flex min-w-0 items-start gap-2">
+                <p className="min-w-0 flex-1 select-text break-all font-mono text-[11px] leading-5 text-ivory">{row.magnet}</p>
+                <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
+                <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
               </div>
             </div>
           )) : <p className="mt-1 text-xs text-mist">沒有</p>}
