@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
 import type { KiteLink } from "@/lib/discover/kite";
-import type { CatalogChip, CatalogPage, CatalogRelease } from "@/lib/discover/catalog";
+import { genreLabel, type CatalogChip, type CatalogPage, type CatalogRelease } from "@/lib/discover/catalog";
 import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
@@ -12,7 +12,6 @@ import { withAppPrefix } from "@/lib/prefix";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 
 const WANT_KEY = "mythical-discover-want";
-const EDIT_KEY = "mythical-discover-edits";
 
 const RELEASES: { id: CatalogRelease; label: string }[] = [
   { id: "all", label: "全部" },
@@ -49,16 +48,6 @@ function openSource(href: string) {
   const open = desktopBridge()?.browserOpen;
   if (open) void open(href);
   else window.open(href, "_blank", "noopener,noreferrer");
-}
-
-function applyEdits(work: WorkCard, edits: Record<string, Partial<WorkCard>>) {
-  const patch = edits[work.code];
-  if (!patch) return work;
-  return { ...work, ...patch, code: work.code };
-}
-
-function splitList(value: string) {
-  return [...new Set(value.split(/[/、,，]/).map((item) => item.trim()).filter(Boolean))];
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -126,7 +115,6 @@ export function DiscoverPage({
   const [sheetCode, setSheetCode] = useState("");
   const [result, setResult] = useState<LookupResult | null>(null);
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
-  const [edits, setEdits] = useState<Record<string, Partial<WorkCard>>>(() => (typeof localStorage === "undefined" ? {} : readJson(EDIT_KEY, {})));
   const owned = useMemo(() => ownedNames.map((name) => name.toUpperCase()), [ownedNames]);
 
   function ownedOf(code: string) {
@@ -204,18 +192,6 @@ export function DiscoverPage({
     });
   }
 
-  function lockField(code: string, field: keyof WorkCard, value: WorkCard[keyof WorkCard], original: WorkCard[keyof WorkCard]) {
-    const same = JSON.stringify(value) === JSON.stringify(original);
-    const next = { ...edits };
-    const patch = { ...next[code] };
-    if (same) delete patch[field];
-    else patch[field] = value as never;
-    if (Object.keys(patch).length) next[code] = patch;
-    else delete next[code];
-    localStorage.setItem(EDIT_KEY, JSON.stringify(next));
-    setEdits(next);
-  }
-
   function pick<T extends CatalogChip>(current: T | null, item: T, set: (value: T | null) => void) {
     set(current?.id === item.id ? null : item);
     setPage(1);
@@ -232,8 +208,7 @@ export function DiscoverPage({
     setSheet(false);
   }
 
-  const raw = result?.work ?? null;
-  const work = raw ? applyEdits(raw, edits) : null;
+  const work = result?.work ?? null;
   const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
   const actresses = withSelected(catalog?.actresses ?? [], actress);
   const makers = withSelected(catalog?.makers ?? [], maker);
@@ -372,7 +347,6 @@ export function DiscoverPage({
         <WorkSheet
           code={work?.code || sheetCode}
           work={work}
-          raw={raw}
           hits={result?.hits ?? []}
           kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
           busy={lookupBusy}
@@ -385,7 +359,6 @@ export function DiscoverPage({
           onCopy={(magnet) => void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"))}
           onSave={pushMagnet}
           onOpenLibrary={work ? () => { setSheet(false); onOpenLibrary(work.code); } : undefined}
-          onLock={lockField}
         />,
         document.body,
       ) : null}
@@ -393,14 +366,23 @@ export function DiscoverPage({
   );
 }
 
-function fieldClass() {
-  return "mt-1 h-9 w-full min-w-0 rounded-lg border border-line bg-ink px-3 text-sm text-ivory outline-none";
+function tagNames(tags: string[]) {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const tag of tags) {
+    for (const part of tag.split(/[/、,，]/)) {
+      const name = genreLabel(part.trim());
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 function WorkSheet({
   code,
   work,
-  raw,
   hits,
   kind,
   busy,
@@ -413,11 +395,9 @@ function WorkSheet({
   onCopy,
   onSave,
   onOpenLibrary,
-  onLock,
 }: {
   code: string;
   work: WorkCard | null;
-  raw: WorkCard | null;
   hits: SourceHit[];
   kind: string;
   busy: boolean;
@@ -430,8 +410,8 @@ function WorkSheet({
   onCopy: (magnet: string) => void;
   onSave: (magnet: string) => void;
   onOpenLibrary?: () => void;
-  onLock: (code: string, field: keyof WorkCard, value: WorkCard[keyof WorkCard], original: WorkCard[keyof WorkCard]) => void;
 }) {
+  const tags = work ? tagNames(work.tags) : [];
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center bg-ink/80 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
       <div className="rise-in flex max-h-[min(44rem,92vh)] w-full max-w-3xl flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
@@ -444,7 +424,7 @@ function WorkSheet({
           <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {!work || !raw ? (
+          {!work ? (
             <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
           ) : (
             <div className="grid gap-4">
@@ -453,38 +433,25 @@ function WorkSheet({
                   {work.cover ? <img src={thumb(work.cover)} alt="" className="block h-auto w-full" /> : <div className="grid aspect-[2/3] place-items-center text-xs text-mist">沒有封面</div>}
                 </div>
                 <div className="min-w-0">
-                  <label className="block text-xs text-mist">
-                    標題
-                    <input value={work.title} onChange={(event) => onLock(work.code, "title", event.target.value, raw.title)} className={fieldClass()} />
-                  </label>
-                  <label className="mt-2 block text-xs text-mist">
-                    女優
-                    <input
-                      defaultValue={work.actresses.join("、")}
-                      key={`${work.code}:actresses:${raw.actresses.join("、")}:${work.actresses.join("、")}`}
-                      onBlur={(event) => onLock(work.code, "actresses", splitList(event.target.value), raw.actresses)}
-                      className={fieldClass()}
-                    />
-                  </label>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <label className="block min-w-0 text-xs text-mist">
-                      片商
-                      <input value={work.studio} onChange={(event) => onLock(work.code, "studio", event.target.value, raw.studio)} className={fieldClass()} />
-                    </label>
-                    <label className="block min-w-0 text-xs text-mist">
-                      發行日
-                      <input value={work.date} onChange={(event) => onLock(work.code, "date", event.target.value, raw.date)} className={fieldClass()} />
-                    </label>
+                  <p className="text-xs text-mist">標題</p>
+                  <p className="mt-1 text-sm leading-6 text-ivory">{work.title}</p>
+                  <p className="mt-3 text-xs text-mist">女優</p>
+                  <p className="mt-1 text-sm text-ivory">{work.actresses.join("、")}</p>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs text-mist">片商</p>
+                      <p className="mt-1 text-sm text-ivory">{work.studio}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs text-mist">發行日</p>
+                      <p className="mt-1 text-sm text-ivory">{work.date}</p>
+                    </div>
                   </div>
-                  <label className="mt-2 block text-xs text-mist">
-                    標籤
-                    <input
-                      defaultValue={work.tags.join(" / ")}
-                      key={`${work.code}:tags:${raw.tags.join("/")}:${work.tags.join("/")}`}
-                      onBlur={(event) => onLock(work.code, "tags", splitList(event.target.value), raw.tags)}
-                      className={fieldClass()}
-                    />
-                  </label>
+                  {tags.length ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {tags.map((name) => <span key={name} className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory">{name}</span>)}
+                    </div>
+                  ) : null}
                   {hits.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {hits.map((hit) => {
