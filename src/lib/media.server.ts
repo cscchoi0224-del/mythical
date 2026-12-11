@@ -1,4 +1,4 @@
-const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me"];
+const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me", ".fourhoi.com", ".jable.tv"];
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0";
 
@@ -92,9 +92,21 @@ export async function proxyMedia(target: string, range: string) {
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
+function imageHeaders(hostname: string) {
+  const host = hostname.toLowerCase();
+  if (host === "fourhoi.com" || host.endsWith(".fourhoi.com")) {
+    return { Referer: "https://missav.ws/", Origin: "https://missav.ws", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  if (host === "jable.tv" || host.endsWith(".jable.tv")) {
+    return { Referer: "https://jable.tv/", Origin: "https://jable.tv", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  return { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" };
+}
+
 export async function proxyThumb(target: string) {
+  const parsed = parseHttps(target);
   const upstream = await follow(target, {
-    headers: { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" },
+    headers: imageHeaders(parsed?.hostname || ""),
     signal: AbortSignal.timeout(15000),
   });
   const type = upstream.headers.get("content-type") ?? "";

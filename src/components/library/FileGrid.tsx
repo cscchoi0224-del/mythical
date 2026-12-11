@@ -124,11 +124,8 @@ export const FileGrid = memo(function FileGrid({
               const saved = covers[file.id];
               const cover = saved && saved !== file.thumbnailLink ? saved : "";
               const link = file.thumbnailLink && !/static\.mypikpak\.com/i.test(file.thumbnailLink) ? file.thumbnailLink : "";
-              const thumb = link
-                ? file.local || file.online
-                  ? link
-                  : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`)
-                : "";
+              const direct = link.startsWith("data:") || link.startsWith("blob:") || file.local;
+              const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
               return (
                 <FileCard
                   key={file.id}

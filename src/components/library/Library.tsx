@@ -78,8 +78,10 @@ function mergeThumbs(current, items) {
 }
 
 function coverGuess(href) {
-	const code = String(href || "").match(/([a-z]{2,12}-\d{2,6})/i);
-	return code ? `https://fourhoi.com/${code[1].toLowerCase()}/cover-t.jpg` : "";
+	let last = "";
+	try { last = new URL(String(href || "")).pathname.split("/").filter(Boolean).pop() || ""; } catch { last = ""; }
+	if (!/^[a-z0-9][a-z0-9-]{2,80}$/i.test(last)) return "";
+	return `https://fourhoi.com/${last.toLowerCase()}/cover-t.jpg`;
 }
 
 function onlineFile(card) {
