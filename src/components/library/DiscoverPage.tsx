@@ -467,7 +467,7 @@ function WorkSheet({
   const tags = work ? tagNames(work.tags) : [];
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
-      <div className="rise-in max-h-full w-full min-w-0 max-w-[min(64rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="rise-in max-h-full w-[min(64rem,calc(100vw-1.5rem))] min-w-0 max-w-full overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
           <p className="text-sm text-brass">{code}</p>
           {status ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{status}</span> : null}
@@ -476,7 +476,7 @@ function WorkSheet({
           {busy ? <span className="text-xs text-mist">查詢中</span> : null}
           <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
         </div>
-        <div className="p-4">
+        <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {!work ? (
             <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
           ) : (
@@ -487,7 +487,7 @@ function WorkSheet({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs text-mist">標題</p>
-                  <p className="mt-1 select-text text-sm leading-6 text-ivory">{work.title}</p>
+                  <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{work.title}</p>
                   <p className="mt-3 text-xs text-mist">番號</p>
                   <p className="mt-1 select-text text-sm text-ivory">{work.code}</p>
                   <p className="mt-3 text-xs text-mist">女優</p>
@@ -577,12 +577,12 @@ function KiteList({
         <div key={group.quality} className="mt-3 min-w-0 first:mt-0">
           <p className="text-xs text-ivory">{group.quality}</p>
           {group.rows.length ? group.rows.map((row) => (
-            <div key={row.magnet} className="mt-1 min-w-0">
+            <div key={row.magnet} className="mt-1 w-full min-w-0 max-w-full">
               <p className="truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</p>
-              <div className="mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] items-start gap-2">
-                <p className="min-w-0 select-text break-all font-mono text-[11px] leading-5 text-ivory">{row.magnet}</p>
-                <button type="button" className="h-8 w-full rounded-lg border border-line text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
-                <button type="button" className="h-8 w-full rounded-lg border border-line text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+              <p className="mt-1 max-w-full select-text font-mono text-[11px] leading-5 text-ivory" style={{ wordBreak: "break-all", overflowWrap: "anywhere" }}>{row.magnet}</p>
+              <div className="mt-2 flex gap-2">
+                <button type="button" className="h-9 shrink-0 rounded-lg border border-line px-4 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
+                <button type="button" className="h-9 shrink-0 rounded-lg border border-line px-4 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
               </div>
             </div>
           )) : <p className="mt-1 text-xs text-mist">沒有</p>}
