@@ -143,7 +143,7 @@ export function DiscoverPage({
       const loaded = await discoverLookup({ data: { query: textValue, refresh } });
       const next = loaded.mode === "code" ? await withBrowser(loaded) : loaded;
       setResult(next);
-      setNote(next.message);
+      setNote(next.ok ? "" : next.message);
     } catch (error) {
       setNote(error instanceof Error ? error.message : "查詢失敗。");
     } finally {
@@ -186,11 +186,6 @@ export function DiscoverPage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-4 sm:px-4">
-      <div>
-        <p className="text-xs tracking-widest text-brass">探索</p>
-        <h2 className="font-display text-2xl text-ivory">在線目錄</h2>
-        <p className="mt-1 text-sm text-mist">DMM 片單。點封面才查番號，不會把你送去廣告頁。輸入番號仍走來源鏈。</p>
-      </div>
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -272,7 +267,6 @@ export function DiscoverPage({
         {busy ? <span>讀取中</span> : null}
         {note ? <span className="text-ivory">{note}</span> : null}
       </div>
-      <p className="text-xs text-mist">部分作品的封面暫時無法核到。</p>
       {catalog?.items.length ? (
         <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
           {catalog.items.map((item) => {
