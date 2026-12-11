@@ -3012,9 +3012,9 @@ export function Library() {
 							"aria-label": "片庫",
 							children: [
 								/* @__PURE__ */ jsx("span", {
-									className: `shelf-rail-glider ${menu === "share" || ["home", "local", "tags", "folder", "star", "pins"].includes(view) ? "" : "is-off"}`,
+									className: `shelf-rail-glider ${["home", "local", "tags", "folder", "star", "pins", "trash"].includes(view) ? "" : "is-off"}`,
 									"aria-hidden": true,
-									style: { "--lane": menu === "share" ? 6 : Math.max(0, ["home", "local", "tags", "folder", "star", "pins"].indexOf(view)) }
+									style: { "--lane": Math.max(0, ["home", "local", "tags", "folder", "star", "pins", "trash"].indexOf(view)) }
 								}),
 								[
 									["home", "主頁", House],
@@ -3022,7 +3022,8 @@ export function Library() {
 									["tags", "標籤", Tags],
 									["folder", "雲端", Cloud],
 									["star", "收藏", Star],
-									["pins", "常用", Pin]
+									["pins", "常用", Pin],
+									["trash", "垃圾桶", Trash2]
 								].map(([id, label, Icon]) => /* @__PURE__ */ jsxs("button", {
 									type: "button",
 									title: label,
@@ -3043,22 +3044,7 @@ export function Library() {
 										/* @__PURE__ */ jsx(Icon, { className: `size-5 shrink-0 ${id === "star" && view === "star" ? "fill-current" : ""}` }),
 										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: label })
 									]
-								}, id)),
-								/* @__PURE__ */ jsxs("button", {
-									type: "button",
-									title: "分享",
-									"aria-label": "分享",
-									"aria-pressed": menu === "share",
-									className: `shelf-rail-item ${menu === "share" ? "is-on" : ""}`,
-									onClick: () => {
-										setMenu("share");
-										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
-									},
-									children: [
-										/* @__PURE__ */ jsx(Share2, { className: "size-5 shrink-0" }),
-										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "分享" })
-									]
-								})
+								}, id))
 							]
 						})
 					]
@@ -3190,7 +3176,7 @@ export function Library() {
 									onClick: beginFolder,
 									children: /* @__PURE__ */ jsx(FolderPlus, { className: "size-4" })
 								}) : null,
-								/* @__PURE__ */ jsx("button", {
+								["local", "tags", "star", "pins"].includes(view) ? null : /* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "上傳",
@@ -3199,7 +3185,7 @@ export function Library() {
 									onClick: () => uploadRef.current?.click(),
 									children: /* @__PURE__ */ jsx(Upload, { className: "size-4" })
 								}),
-								/* @__PURE__ */ jsx("button", {
+								["local", "tags", "star", "pins"].includes(view) ? null : /* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "下載",
@@ -3208,7 +3194,7 @@ export function Library() {
 									onClick: () => showPanel(downloadsOpen ? "" : "downloads"),
 									children: /* @__PURE__ */ jsx(Download, { className: `size-4 ${downloadsOpen ? "text-brass" : ""}` })
 								}),
-								/* @__PURE__ */ jsx("button", {
+								["local", "tags", "star", "pins"].includes(view) ? null : /* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "磁力",
@@ -3219,16 +3205,12 @@ export function Library() {
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${view === "trash" ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
-									"aria-label": "垃圾桶",
-									"data-tip": "垃圾桶",
-									"aria-pressed": view === "trash",
-									onClick: () => {
-										showPanel("");
-										setView("trash");
-										setQuery("");
-									},
-									children: /* @__PURE__ */ jsx(Trash2, { className: "size-4" })
+									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${menu === "share" ? "border-brass bg-[#3a2e22] text-brass" : "border-line"}`,
+									"aria-label": "分享",
+									"data-tip": "分享",
+									"aria-pressed": menu === "share",
+									onClick: () => setMenu("share"),
+									children: /* @__PURE__ */ jsx(Share2, { className: "size-4" })
 								}),
 								view === "trash" ? /* @__PURE__ */ jsx("button", {
 									type: "button",
