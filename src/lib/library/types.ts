@@ -10,6 +10,8 @@ export type LibraryFile = CloudFile & {
   tagLabel?: string;
   tagNames?: string;
   tagIds?: string[];
+  online?: boolean;
+  source?: "missav" | "jable";
 };
 
 export type Crumb = { id: string; name: string };

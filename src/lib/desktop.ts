@@ -78,6 +78,7 @@ type DesktopBridge = {
   onlineCatalog?: () => Promise<{ ok?: boolean; files?: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[] }>;
   onlineMore?: () => Promise<{ ok?: boolean; files?: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[] }>;
   onlineResolve?: (href: string) => Promise<{ ok?: boolean; stream?: string; cover?: string }>;
+  discoverPage?: (body: { url: string; code: string }) => Promise<{ ok?: boolean; html?: string; url?: string; reason?: string }>;
   onOnline?: (callback: (files: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[]) => void) => () => void;
   browserOpen?: (url: string) => Promise<unknown>;
   image?: (body: { path: string }) => Promise<{ ok?: boolean; url?: string; message?: string }>;
@@ -94,8 +95,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.34/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.34/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.35/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.35/windows-web.zip";
 
 function isLoopback(url: string) {
   try {

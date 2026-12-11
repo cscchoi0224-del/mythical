@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-6.34.zip"
+ASSET = "Mythical-Windows-6.35.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v6.34"
+TAG = "v6.35"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,8 +136,8 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("6.34\n左側新增探索。依番號判斷類型，沿來源鏈查有碼與 FC2，並標出已入庫或想要。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.34", "--notes-file", str(notes)])
+            notes.write_text("6.35\n探索頁接上有碼與 FC2 來源鏈：DMM、JavDB、AVBase、FC2 商品頁與 FC2CMADB。需要驗證的站改走本機瀏覽器。列表可按類型、女優、片商、標籤和年份篩，手動改過的欄位會鎖住。\n", encoding="utf-8")
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.35", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

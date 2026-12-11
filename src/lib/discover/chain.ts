@@ -22,6 +22,7 @@ export type SourceHit = {
   cover?: string;
   samples?: string[];
   preview?: string;
+  summary?: string;
   comments?: { author: string; text: string }[];
   links?: { label: string; href: string }[];
 };
@@ -36,6 +37,7 @@ export type WorkCard = {
   cover: string;
   samples: string[];
   preview: string;
+  summary: string;
   comments: { author: string; text: string }[];
   links: { label: string; href: string }[];
   verified: boolean;
@@ -48,8 +50,8 @@ export const CHAINS: Record<string, SourceStep[]> = {
   censored: [
     { id: "official", label: "片商官網", role: "official", enabled: false },
     { id: "r18", label: "r18.dev", role: "official", enabled: true },
-    { id: "dmm", label: "DMM / FANZA", role: "official", enabled: false },
-    { id: "avbase", label: "AVBase", role: "index", enabled: false },
+    { id: "dmm", label: "DMM / FANZA", role: "official", enabled: true },
+    { id: "avbase", label: "AVBase", role: "index", enabled: true },
     { id: "javbus", label: "JavBus", role: "index", enabled: true },
     { id: "javdb", label: "JavDB", role: "index", enabled: true },
     { id: "javdatabase", label: "JavDatabase", role: "index", enabled: true },
@@ -58,7 +60,7 @@ export const CHAINS: Record<string, SourceStep[]> = {
     { id: "mgstage", label: "MGStage", role: "official", enabled: false },
     { id: "amateur-wiki", label: "素人系総合 Wiki", role: "official", enabled: false },
     { id: "av-neme", label: "av_neme", role: "official", enabled: false },
-    { id: "avbase", label: "AVBase", role: "index", enabled: false },
+    { id: "avbase", label: "AVBase", role: "index", enabled: true },
     { id: "javbus", label: "JavBus", role: "index", enabled: true },
     { id: "javdb", label: "JavDB", role: "index", enabled: true },
     { id: "r18", label: "r18.dev", role: "official", enabled: true },
@@ -66,7 +68,7 @@ export const CHAINS: Record<string, SourceStep[]> = {
   ],
   uncensored: [
     { id: "1pondo", label: "一本道", role: "official", enabled: false },
-    { id: "avbase", label: "AVBase", role: "index", enabled: false },
+    { id: "avbase", label: "AVBase", role: "index", enabled: true },
     { id: "javbus", label: "JavBus", role: "index", enabled: true },
     { id: "javdb", label: "JavDB", role: "index", enabled: true },
     { id: "avsox", label: "AVSOX", role: "index", enabled: false },
@@ -74,10 +76,10 @@ export const CHAINS: Record<string, SourceStep[]> = {
   fc2: [
     { id: "javdb", label: "JavDB", role: "index", enabled: true },
     { id: "fc2", label: "FC2 商品頁", role: "official", enabled: true },
-    { id: "fc2cmadb", label: "FC2CMADB", role: "official", enabled: false },
-    { id: "fc2ppvdb", label: "FC2PPV-DB", role: "official", enabled: false },
-    { id: "javten", label: "JAVten", role: "official", enabled: false },
-    { id: "javarchive", label: "JavArchive", role: "official", enabled: false },
+    { id: "fc2cmadb", label: "FC2CMADB", role: "official", enabled: true },
+    { id: "fc2ppvdb", label: "FC2PPV-DB", role: "official", enabled: true },
+    { id: "javten", label: "JAVten", role: "official", enabled: true },
+    { id: "javarchive", label: "JavArchive", role: "official", enabled: true },
   ],
 };
 
@@ -94,13 +96,30 @@ function cleanList(values: string[] | undefined) {
   return [...new Set((values ?? []).map((item) => item.trim()).filter(Boolean))];
 }
 
-function sameText(left: string, right: string) {
-  return left.trim().toLowerCase() === right.trim().toLowerCase();
+function pickCover(indexes: SourceHit[]) {
+  const covers = indexes.map((hit) => hit.cover ?? "").filter(Boolean);
+  return agree(covers) || (covers.length >= 2 ? covers[0] : "");
 }
 
-function sameList(left: string[], right: string[]) {
-  if (left.length !== right.length) return false;
-  return left.every((item, index) => sameText(item, right[index] ?? ""));
+function finish(kind: string, work: WorkCard, hits: SourceHit[]) {
+  if (kind === "fc2") work.studio = "";
+  const seen = new Set(work.links.map((link) => link.href));
+  for (const hit of hits) {
+    if (!hit.ok) continue;
+    if (!work.samples.length && hit.samples?.length) work.samples = hit.samples.slice(0, 12);
+    if (!work.preview && hit.preview) work.preview = hit.preview;
+    if (!work.summary && hit.summary) work.summary = hit.summary;
+    if (!work.comments.length && hit.comments?.length) work.comments = hit.comments.slice(0, 6);
+    if (!work.tags.length && hit.tags?.length) work.tags = cleanList(hit.tags);
+    for (const link of hit.links ?? []) {
+      if (!link.href || seen.has(link.href)) continue;
+      seen.add(link.href);
+      work.links.push(link);
+    }
+  }
+  work.actresses = cleanList(work.actresses);
+  work.tags = cleanList(work.tags);
+  return work;
 }
 
 function agree(values: string[]) {
@@ -126,6 +145,7 @@ function emptyWork(code: string): WorkCard {
     cover: "",
     samples: [],
     preview: "",
+    summary: "",
     comments: [],
     links: [],
     verified: false,
@@ -140,6 +160,7 @@ function applyOfficial(work: WorkCard, hit: SourceHit) {
   if (!work.date && hit.date) work.date = hit.date;
   if (!work.tags.length && hit.tags?.length) work.tags = cleanList(hit.tags);
   if (!work.cover && hit.cover) work.cover = hit.cover;
+  if (!work.summary && hit.summary) work.summary = hit.summary;
   if (!work.samples.length && hit.samples?.length) work.samples = hit.samples;
   if (!work.preview && hit.preview) work.preview = hit.preview;
   if (!work.comments.length && hit.comments?.length) work.comments = hit.comments;
@@ -163,7 +184,7 @@ export function mergeHits(kind: string, code: string, hits: SourceHit[]): WorkCa
       if (coreReady(work) && !amateurNeedsName && !fc2NeedsMore) {
         work.verified = true;
         work.note = "官方關鍵欄位已齊，後面的來源不再追。";
-        return work;
+        return finish(kind, work, hits);
       }
       continue;
     }
@@ -181,8 +202,7 @@ export function mergeHits(kind: string, code: string, hits: SourceHit[]): WorkCa
   if (agreedDate) work.date = work.date || agreedDate;
   if (agreedStudio && kind !== "fc2") work.studio = work.studio || agreedStudio;
   if (agreedCast) work.actresses = work.actresses.length ? work.actresses : agreedCast.split(" / ");
-  const covers = indexes.map((hit) => hit.cover ?? "").filter(Boolean);
-  const agreedCover = agree(covers);
+  const agreedCover = pickCover(indexes);
   if (agreedCover) work.cover = work.cover || agreedCover;
   const onlyGaps = Boolean(work.title && work.actresses.length && work.studio && work.date) && (!work.tags.length || !work.cover);
   if (onlyGaps) {
@@ -193,7 +213,7 @@ export function mergeHits(kind: string, code: string, hits: SourceHit[]): WorkCa
     }
     work.verified = true;
     work.note = "只缺標籤或封面，採用第一家補上的結果。";
-    return work;
+    return finish(kind, work, hits);
   }
   const paired = [agreedTitle, agreedDate, agreedStudio, agreedCast].filter(Boolean).length >= 2;
   if (paired) {
@@ -212,7 +232,5 @@ export function mergeHits(kind: string, code: string, hits: SourceHit[]): WorkCa
     work.verified = false;
     work.note = "目前只有一家索引有資料，尚未交叉印證。";
   }
-  if (kind === "fc2") work.studio = "";
-  if (!sameList(work.actresses, cleanList(work.actresses))) work.actresses = cleanList(work.actresses);
-  return work;
+  return finish(kind, work, hits);
 }

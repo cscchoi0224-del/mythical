@@ -15,6 +15,7 @@ const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = requ
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
 const { startMediaProxy, stopMediaProxy, mediaFallback } = require("./media-proxy.cjs");
 const { readOnline, readMore, resolveOne } = require("./online.cjs");
+const { readDiscoverPage } = require("./discover.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -449,6 +450,7 @@ ipcMain.handle("pianxia:online-resolve", (_event, href) => {
   if (!/^https:\/\/([^/]+\.)?(missav\.[a-z0-9]+|jable\.tv)\//i.test(page)) return { ok: false, stream: "", cover: "" };
   return resolveOne(page);
 });
+ipcMain.handle("pianxia:discover-page", (_event, body) => readDiscoverPage(body?.url, body?.code));
 ipcMain.handle("pianxia:image", (_event, body) => {
   const file = path.resolve(String(body?.path || ""));
   if (!file || !fs.existsSync(file)) return { ok: false, message: "找不到圖片。" };

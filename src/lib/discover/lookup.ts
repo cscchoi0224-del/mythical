@@ -1,6 +1,6 @@
 import { chainFor, mergeHits, type SourceHit, type WorkCard } from "./chain";
 import { classifyCode, type Classified } from "./kind";
-import { readerFor, searchJavDatabase } from "./sources";
+import { readerFor, searchAvbase, searchJavDatabase, searchJavDb } from "./sources";
 
 export type LookupResult = {
   ok: boolean;
@@ -19,6 +19,12 @@ function skipped(step: { id: string; label: string; role: SourceHit["role"] }, r
   return { id: step.id, label: step.label, role: step.role, ok: false, reason };
 }
 
+function chainDone(kind: string, work: WorkCard) {
+  if (!work.title || !work.actresses.length || !work.date) return false;
+  if (kind === "fc2") return Boolean(work.cover);
+  return Boolean(work.studio) && work.verified;
+}
+
 export async function lookup(raw: string, options?: { refresh?: boolean }): Promise<LookupResult> {
   const classified = classifyCode(raw);
   const key = `${classified.kind}:${classified.code}`.toLowerCase();
@@ -30,7 +36,18 @@ export async function lookup(raw: string, options?: { refresh?: boolean }): Prom
   }
   if (classified.kind === "search") {
     try {
-      const results = await searchJavDatabase(classified.code);
+      const settled = await Promise.allSettled([
+        searchJavDatabase(classified.code),
+        searchJavDb(classified.code),
+        searchAvbase(classified.code),
+      ]);
+      const seen = new Set<string>();
+      const results = settled.flatMap((item) => item.status === "fulfilled" ? item.value : []).filter((card) => {
+        const key = card.code.toUpperCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, 24);
       const payload: LookupResult = {
         ok: results.length > 0,
         mode: "search",
@@ -48,7 +65,12 @@ export async function lookup(raw: string, options?: { refresh?: boolean }): Prom
   }
   const steps = chainFor(classified.kind, classified.onePondo);
   const hits: SourceHit[] = [];
+  let halt = false;
   for (const step of steps) {
+    if (halt) {
+      hits.push(skipped(step, "關鍵欄位已齊，不再追。"));
+      continue;
+    }
     if (!step.enabled) {
       hits.push(skipped(step, "尚未接入。"));
       continue;
@@ -63,6 +85,7 @@ export async function lookup(raw: string, options?: { refresh?: boolean }): Prom
     } catch (error) {
       hits.push(skipped(step, error instanceof Error ? error.message : "這個來源失敗。"));
     }
+    if (chainDone(classified.kind, mergeHits(classified.kind, classified.code, hits))) halt = true;
   }
   const work = mergeHits(classified.kind, classified.code, hits);
   const ok = Boolean(work.title || work.cover);

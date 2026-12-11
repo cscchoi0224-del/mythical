@@ -1,4 +1,4 @@
-const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me", ".fourhoi.com", ".jable.tv", ".dmm.co.jp", ".javdatabase.com", ".fc2.com"];
+const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me", ".fourhoi.com", ".jable.tv", ".dmm.co.jp", ".javdatabase.com", ".fc2.com", ".jdbstatic.com", ".javarchive.com"];
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0";
 
@@ -92,7 +92,7 @@ export async function proxyMedia(target: string, range: string) {
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
-function imageHeaders(hostname: string) {
+function imageHeaders(hostname: string): Record<string, string> {
   const host = hostname.toLowerCase();
   if (host === "fourhoi.com" || host.endsWith(".fourhoi.com")) {
     return { Referer: "https://missav.ws/", Origin: "https://missav.ws", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
@@ -108,6 +108,12 @@ function imageHeaders(hostname: string) {
   }
   if (host.endsWith(".fc2.com")) {
     return { Referer: "https://adult.contents.fc2.com/", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  if (host.endsWith(".jdbstatic.com")) {
+    return { Referer: "https://javdb.com/", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
+  }
+  if (host.endsWith(".javarchive.com")) {
+    return { Referer: "https://javarchive.com/", "User-Agent": UA, Accept: "image/avif,image/webp,image/*,*/*" };
   }
   return { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" };
 }
