@@ -1,5 +1,5 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { LinkMode } from "@/components/link-mode";
 import { MagnetDock } from "@/components/magnet-dock";
 import { SettingsHub } from "@/components/settings-hub";
@@ -23,12 +23,38 @@ function settingsMode(href: string) {
   }
 }
 
+function useRealmFade(realm: string) {
+  const [shown, setShown] = useState(realm);
+  const [leaving, setLeaving] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => {
+    window.clearTimeout(timer.current);
+    if (realm === shown) {
+      setLeaving(false);
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setShown(realm);
+      setLeaving(false);
+      return;
+    }
+    setLeaving(true);
+    timer.current = window.setTimeout(() => {
+      setShown(realm);
+      setLeaving(false);
+    }, 120);
+    return () => window.clearTimeout(timer.current);
+  }, [realm, shown]);
+  return { shown, leaving };
+}
+
 function MythicalApp() {
   installSideRouter();
   const href = useRouterState({ select: (state) => state.location.href });
   const mode = settingsMode(href);
   const [settingsShell] = useState(mode !== null);
   const realm = useRealm((s) => s.realm);
+  const { shown, leaving } = useRealmFade(realm);
   const theme = useShelf((s) => s.theme);
 
   useEffect(() => {
@@ -87,15 +113,11 @@ function MythicalApp() {
       {settingsShell ? null : (
         <>
           <Suspense fallback={<div className="absolute inset-0 bg-[#110e0b]" />}>
-            {realm === "phoenix" ? (
-              <div className="absolute inset-0">
-                <ShelfApp />
-              </div>
-            ) : (
-              <div className="realm-chimera absolute inset-0">
-                <MistRoot />
-              </div>
-            )}
+            <div className={`realm-stage absolute inset-0 ${leaving ? "is-off" : ""}`}>
+            <div key={shown} className={`realm-enter absolute inset-0 ${shown === "chimera" ? "realm-chimera" : ""}`}>
+            {shown === "phoenix" ? <ShelfApp /> : <MistRoot />}
+            </div>
+            </div>
           </Suspense>
           <MagnetDock />
         </>

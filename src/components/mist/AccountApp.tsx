@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { noteScroll } from "@/lib/scroll-lane";
 import { Avatar } from "@/components/mist/Avatar";
 import { RealmSwitch } from "@/components/realm-switch";
 import { desktopBridge, desktopPlayBlob } from "@/lib/desktop";
@@ -1156,8 +1157,9 @@ function ListPane(props: {
       </header>
       <div
         ref={listRef}
-        className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className="lane scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
         onScroll={(event) => {
+          noteScroll(event.currentTarget);
           const el = event.currentTarget;
           if (el.scrollTop > 48) departed.current = true;
           if (departed.current && el.scrollTop < 8) {
@@ -1708,9 +1710,10 @@ function Conversation({
       </header>
       <div
         ref={scroller}
-        className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
+        className="lane scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
         style={{ overflowAnchor: "none" }}
         onScroll={(event) => {
+          noteScroll(event.currentTarget);
           if (anchoring.current) return;
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;

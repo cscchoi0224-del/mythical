@@ -1,4 +1,4 @@
-import { memo, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { memo, type MouseEvent, type PointerEvent, type RefObject, type TransitionEvent } from "react";
 import { Check, Folder, Menu, Pencil, Star, X } from "lucide-react";
 import { FilmThumb, FolderCover, LocalPlaceholder } from "@/components/library/thumbs";
 import { formatBytes, formatDuration } from "@/lib/files";
@@ -64,6 +64,20 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
   );
 }
 
+function liveCard(node: HTMLElement) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  node.classList.add("is-live");
+}
+
+function settleCard(event: TransitionEvent<HTMLElement>) {
+  if (event.propertyName !== "transform") return;
+  const plate = event.currentTarget.querySelector(".card-plate");
+  const lift = event.currentTarget.querySelector(".card-lift");
+  if (event.target !== plate && event.target !== lift) return;
+  if (event.currentTarget.matches(":hover, :focus-within")) return;
+  event.currentTarget.classList.remove("is-live");
+}
+
 export const FileCard = memo(function FileCard({
   file,
   selected,
@@ -83,13 +97,17 @@ export const FileCard = memo(function FileCard({
   const duration = formatDuration(file.duration);
   return (
     <article
-      className={`group relative overflow-hidden rounded-card border border-line bg-panel ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot ring-2 ring-brass" : ""} ${intoHere ? "ring-2 ring-brass" : ""} ${held ? "opacity-40" : ""}`}
+      className={`group relative ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot" : ""} ${held ? "opacity-40" : ""}`}
       data-file-card=""
       data-file-id={file.id}
       data-file-kind={file.kind}
       data-selection-keep={selected ? "" : undefined}
+      onPointerEnter={(event) => liveCard(event.currentTarget)}
+      onTransitionEnd={settleCard}
       onContextMenu={(event) => bridge.current?.onCardContextMenu(event, file)}
     >
+      <span className="card-plate" aria-hidden="true" />
+      <div className={`card-lift overflow-hidden rounded-card border border-line bg-panel ${intoHere ? "ring-2 ring-brass" : ""}`}>
       <button
         type="button"
         className="block w-full text-left"
@@ -227,6 +245,7 @@ export const FileCard = memo(function FileCard({
             <X className="size-4" />
           </button>
         ) : null}
+      </div>
       </div>
     </article>
   );

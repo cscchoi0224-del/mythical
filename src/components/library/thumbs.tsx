@@ -206,6 +206,10 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
       src,
       alt: "",
       decoding: "async",
+      width: 480,
+      height: 270,
+      draggable: false,
+      fetchPriority: "low",
       className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
       onLoad: () => {
         played.current = true;
@@ -258,6 +262,10 @@ export function FolderCover({ name, thumb, onFail }) {
       src,
       alt: "",
       decoding: "async",
+      width: 480,
+      height: 270,
+      draggable: false,
+      fetchPriority: "low",
       className: "cover-in absolute inset-0 h-full w-full object-cover",
       onError: () => {
         setSrc("");

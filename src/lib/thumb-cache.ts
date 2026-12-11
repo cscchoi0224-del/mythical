@@ -5,6 +5,7 @@ const DB_VERSION = 3;
 const MAX_MEMORY = 240;
 const MAX_ROWS = 1500;
 const MAX_BYTES = 288 * 1024 * 1024;
+const COVER_EDGE = 480;
 
 const memory = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
@@ -140,6 +141,34 @@ function releaseThumbSlot() {
   else thumbActive -= 1;
 }
 
+async function fitCover(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/gif" || blob.size < 48 * 1024) return blob;
+  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return blob;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(blob);
+    if (bitmap.width <= COVER_EDGE && bitmap.height <= COVER_EDGE) return blob;
+    const scale = COVER_EDGE / Math.max(bitmap.width, bitmap.height);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const fitted = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "low" });
+    bitmap.close();
+    bitmap = fitted;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return blob;
+    ctx.drawImage(fitted, 0, 0);
+    const next = await new Promise<Blob | null>((resolve) => canvas.toBlob((file) => resolve(file), "image/webp", 0.82));
+    return next && next.size > 0 && next.size < blob.size ? next : blob;
+  } catch {
+    return blob;
+  } finally {
+    bitmap?.close();
+  }
+}
+
 export function loadThumb(id: string, remote: string, signal?: AbortSignal): Promise<string> {
   const hit = memory.get(id);
   if (hit) return Promise.resolve(hit);
@@ -161,8 +190,10 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
       const blob = await response.blob();
       if (signal?.aborted) return "";
       if (!blob.type.startsWith("image/") || blob.size < 32) return "";
-      await writeBlob(id, blob, remote);
-      return remember(id, URL.createObjectURL(blob));
+      const fitted = await fitCover(blob);
+      if (signal?.aborted) return "";
+      await writeBlob(id, fitted, remote);
+      return remember(id, URL.createObjectURL(fitted));
     } catch {
       return "";
     } finally {

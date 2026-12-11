@@ -4,6 +4,7 @@ import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
 import type { CarryHit, LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
+import { noteScroll } from "@/lib/scroll-lane";
 
 type FileGridProps = {
   files: LibraryFile[];
@@ -81,7 +82,7 @@ export const FileGrid = memo(function FileGrid({
     count: rows,
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight(cardSize),
-    overscan: 2,
+    overscan: 4,
     initialRect: { width: 1024, height: 720 },
     getItemKey: (index) => index,
   });
@@ -98,9 +99,10 @@ export const FileGrid = memo(function FileGrid({
     <div className="relative h-0 min-h-0 w-full flex-1">
       <div
         ref={setParent}
-        className="absolute inset-0 overflow-y-auto overscroll-contain"
+        className="lane absolute inset-0 overflow-y-auto overscroll-contain"
         onScroll={(event) => {
           const node = event.currentTarget;
+          noteScroll(node);
           if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
           endRef.current?.();
         }}

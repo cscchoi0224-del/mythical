@@ -94,8 +94,9 @@ html[data-theme="light"] {
     filter: brightness(1.12) drop-shadow(0 0 6px color-mix(in srgb, var(--color-brass) 78%, transparent));
     box-shadow: none;
   }
-  .film-card > button:hover,
-  .folder-card > button:hover {
+  .film-card button:hover,
+  .folder-card button:hover,
+  .card-lift button:hover {
     filter: none;
     box-shadow: none;
   }
@@ -109,52 +110,98 @@ html[data-theme="light"] {
 }
 
 @layer components {
+  .card-plate {
+    position: absolute;
+    z-index: 0;
+    inset: 5px -3px -10px;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--color-brass) 28%, transparent);
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+    pointer-events: none;
+    transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 120ms linear;
+  }
+  .card-lift {
+    position: relative;
+    z-index: 1;
+    height: 100%;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .film-card:hover .card-plate,
+  .film-card:focus-within .card-plate,
+  .film-card.is-hot .card-plate,
+  .folder-card:hover .card-plate,
+  .folder-card:focus-within .card-plate,
+  .folder-card.is-hot .card-plate {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  .film-card:hover .card-lift,
+  .film-card:focus-within .card-lift,
+  .film-card.is-hot .card-lift,
+  .folder-card:hover .card-lift,
+  .folder-card:focus-within .card-lift,
+  .folder-card.is-hot .card-lift {
+    transform: translate3d(0, -2px, 0) scale(1.02);
+  }
   .film-card:hover,
   .film-card:focus-within,
-  .film-card.is-hot {
-    box-shadow: 0 0 22px color-mix(in srgb, var(--color-brass) 42%, transparent);
-  }
   .folder-card:hover,
   .folder-card:focus-within,
+  .film-card.is-hot,
   .folder-card.is-hot {
-    box-shadow: 0 0 18px color-mix(in srgb, var(--color-brass) 46%, transparent);
+    z-index: 2;
   }
-  .film-card > button:first-child > .aspect-video::after,
-  .folder-card > button:first-child > .aspect-video::after {
+  .film-card.is-hot .card-lift,
+  .folder-card.is-hot .card-lift {
+    outline: 1px solid var(--color-brass);
+    outline-offset: 0;
+  }
+  .film-card.is-live .card-plate,
+  .film-card.is-live .card-lift,
+  .folder-card.is-live .card-plate,
+  .folder-card.is-live .card-lift {
+    will-change: transform;
+  }
+  .film-card > .card-lift > button:first-child > .aspect-video::after,
+  .folder-card > .card-lift > button:first-child > .aspect-video::after {
     content: "";
     position: absolute;
     inset: 0;
     background: rgb(0 0 0 / 26%);
     pointer-events: none;
     z-index: 1;
+    opacity: 1;
+    transition: opacity 120ms linear;
   }
-  .film-card > button:first-child > .aspect-video > span {
+  .film-card > .card-lift > button:first-child > .aspect-video > span {
     z-index: 2;
   }
-  .film-card:hover > button:first-child > .aspect-video::after,
-  .film-card:focus-within > button:first-child > .aspect-video::after,
-  .film-card.is-hot > button:first-child > .aspect-video::after,
-  .folder-card:hover > button:first-child > .aspect-video::after,
-  .folder-card:focus-within > button:first-child > .aspect-video::after,
-  .folder-card.is-hot > button:first-child > .aspect-video::after {
+  .film-card:hover > .card-lift > button:first-child > .aspect-video::after,
+  .film-card:focus-within > .card-lift > button:first-child > .aspect-video::after,
+  .film-card.is-hot > .card-lift > button:first-child > .aspect-video::after,
+  .folder-card:hover > .card-lift > button:first-child > .aspect-video::after,
+  .folder-card:focus-within > .card-lift > button:first-child > .aspect-video::after,
+  .folder-card.is-hot > .card-lift > button:first-child > .aspect-video::after {
     opacity: 0;
   }
   .folder-card,
   .film-card {
     aspect-ratio: 16 / 9;
   }
-  .folder-card > button:first-child,
-  .film-card > button:first-child {
+  .folder-card > .card-lift > button:first-child,
+  .film-card > .card-lift > button:first-child {
     display: block;
     height: 100%;
   }
-  .folder-card > button:first-child > .aspect-video,
-  .film-card > button:first-child > .aspect-video {
+  .folder-card > .card-lift > button:first-child > .aspect-video,
+  .film-card > .card-lift > button:first-child > .aspect-video {
     height: 100%;
     aspect-ratio: auto;
   }
-  .folder-card > button:first-child + div,
-  .film-card > button:first-child + div {
+  .folder-card > .card-lift > button:first-child + div,
+  .film-card > .card-lift > button:first-child + div {
     position: absolute;
     right: 0;
     bottom: 0;
@@ -163,10 +210,13 @@ html[data-theme="light"] {
     background: color-mix(in srgb, var(--color-ink) 55%, transparent);
     text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 8px rgb(0 0 0 / 0.7);
   }
-  .folder-card > button:first-child + div.is-drop-place,
-  .film-card > button:first-child + div.is-drop-place {
+  .folder-card > .card-lift > button:first-child + div.is-drop-place,
+  .film-card > .card-lift > button:first-child + div.is-drop-place {
     background: color-mix(in srgb, var(--color-brass) 55%, var(--color-ink));
     box-shadow: inset 0 0 0 2px var(--color-brass);
+  }
+  .shelf-pane {
+    transition: opacity 120ms linear;
   }
   .shelf-pane.is-out {
     pointer-events: none;
@@ -177,7 +227,7 @@ html[data-theme="light"] {
   }
   .fold-chevron,
   .nav-chevron {
-    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
   }
   .fold-chevron.is-open {
     transform: rotate(90deg);
@@ -188,7 +238,7 @@ html[data-theme="light"] {
   .fold-body {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: grid-template-rows 140ms cubic-bezier(0.2, 0, 0, 1);
   }
   .fold-body.is-open {
     grid-template-rows: 1fr;
@@ -196,12 +246,19 @@ html[data-theme="light"] {
   .fold-body-inner {
     min-height: 0;
     overflow: hidden;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 120ms linear, transform 140ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .fold-body.is-open .fold-body-inner {
+    opacity: 1;
+    transform: none;
   }
   .nav-clip {
     display: contents;
   }
   .cover-in {
-    animation: shelf-fade 150ms ease;
+    animation: shelf-fade 120ms linear;
   }
   .slide-in {
     animation: slide-fade-in 500ms ease forwards;
@@ -214,17 +271,23 @@ html[data-theme="light"] {
   }
   .drawer-veil {
     opacity: 0;
-    transition: opacity 280ms ease;
+    transition: opacity 120ms linear;
   }
   .drawer-veil.is-on {
     opacity: 1;
   }
   .drawer-sheet {
     transform: translateX(100%);
-    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
   }
   .drawer-sheet.is-on {
     transform: translateX(0);
+  }
+  .lane {
+    overflow-anchor: none;
+  }
+  .lane.is-scrolling > .relative > [data-index] {
+    will-change: transform;
   }
   .shelf-grid {
     display: grid;
@@ -290,7 +353,6 @@ html[data-theme="light"] {
     min-width: max-content;
   }
 }
-
 
 .shelf-rail {
   position: relative;
@@ -422,6 +484,7 @@ html[data-theme="light"] {
     z-index: 40;
     height: 100%;
   }
+  .shelf-rail.is-open ~ .shelf-rail-veil,
   .shelf-app:has(.shelf-rail.is-open) .shelf-rail-veil {
     display: block;
     position: absolute;
@@ -451,24 +514,40 @@ html[data-theme="light"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise-in, .film-card, .folder-card, .cover-in, button, [role="button"], select,
-  .fold-chevron, .nav-chevron, .fold-body, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .link-chip {
+  .rise-in, .film-card, .folder-card, .card-plate, .card-lift, .cover-in, button, [role="button"], select,
+  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .link-chip, .realm-stage, .realm-enter {
     animation: none;
     transition: none;
   }
 }
 
+.realm-stage {
+  opacity: 1;
+  transform: none;
+  transition: opacity 120ms linear, transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.realm-stage.is-off {
+  opacity: 0;
+  transform: translateY(6px) scale(0.992);
+}
+.realm-enter {
+  animation: realm-enter 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes realm-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
 .realm-pane {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 320ms ease;
+  transition: opacity 120ms linear;
 }
 .realm-pane.is-on {
   opacity: 1;
   pointer-events: auto;
 }
 @media (prefers-reduced-motion: reduce) {
-  .realm-pane { transition: none; }
+  .realm-pane, .realm-stage { transition: none; }
 }
 
 .realm-chimera {
@@ -497,10 +576,10 @@ html[data-theme="light"] {
 }
 
 .dock-card {
-  animation: dock-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dock-in 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 .dock-card.is-out {
-  animation: dock-out 320ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: dock-out 120ms linear forwards;
 }
 @keyframes dock-in {
   from { opacity: 0; transform: translateX(110%); }
@@ -544,7 +623,7 @@ html[data-theme="light"] {
   from { transform: translateY(100%); }
   to { transform: none; }
 }
-.mist-sheet { animation: mist-sheet 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.mist-sheet { animation: mist-sheet 140ms cubic-bezier(0.2, 0, 0, 1); }
 
 @keyframes mist-fade {
   from { opacity: 0; }
