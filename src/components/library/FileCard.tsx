@@ -73,7 +73,8 @@ function settleCard(event: TransitionEvent<HTMLElement>) {
   if (event.propertyName !== "transform") return;
   const plate = event.currentTarget.querySelector(".card-plate");
   const lift = event.currentTarget.querySelector(".card-lift");
-  if (event.target !== plate && event.target !== lift) return;
+  const under = event.currentTarget.querySelector(".card-under");
+  if (event.target !== plate && event.target !== lift && event.target !== under) return;
   if (event.currentTarget.matches(":hover, :focus-within")) return;
   event.currentTarget.classList.remove("is-live");
 }
@@ -107,6 +108,7 @@ export const FileCard = memo(function FileCard({
       onContextMenu={(event) => bridge.current?.onCardContextMenu(event, file)}
     >
       <span className="card-plate" aria-hidden="true"><span className="card-plate-spin" /></span>
+      <span className="card-under" aria-hidden="true" />
       <div className={`card-lift overflow-hidden rounded-card border border-line bg-panel ${intoHere ? "ring-2 ring-brass" : ""}`}>
       <button
         type="button"
