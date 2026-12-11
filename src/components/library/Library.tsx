@@ -171,6 +171,7 @@ export function Library() {
 	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
 	const onlineGen = useRef(0);
+	const onlinePaging = useRef(false);
 	const [quota, setQuota] = useState(null);
 	const [query, setQuery] = useState("");
 	const [searchFilter, setSearchFilter] = useState("");
@@ -489,7 +490,11 @@ export function Library() {
 		const bridge = desktopBridge();
 		const stop = bridge?.onOnline?.((cards) => {
 			if (onlineGen.current !== gen) return;
-			setHomeOnline(onlineFilesFrom(cards));
+			const incoming = onlineFilesFrom(cards);
+			setHomeOnline((current) => {
+				const seen = new Set(incoming.map((file) => file.pageUrl));
+				return incoming.concat(current.filter((file) => file.pageUrl && !seen.has(file.pageUrl)));
+			});
 		}) || (() => {});
 		try {
 			let cards = [];
@@ -502,13 +507,34 @@ export function Library() {
 				cards = result?.files || [];
 			}
 			if (onlineGen.current !== gen) return;
-			setHomeOnline(onlineFilesFrom(cards));
+			const incoming = onlineFilesFrom(cards);
+			setHomeOnline((current) => {
+				const seen = new Set(incoming.map((file) => file.pageUrl));
+				return incoming.concat(current.filter((file) => file.pageUrl && !seen.has(file.pageUrl)));
+			});
 		} catch {
 			if (onlineGen.current === gen) setHomeOnline([]);
 		} finally {
 			stop();
 		}
 	}, []);
+	const moreOnline = useCallback(async () => {
+		if (onlinePaging.current) return;
+		const bridge = desktopBridge();
+		if (!bridge?.onlineMore) return;
+		if (view !== "home" || (homeLane !== "online" && homeLane !== "all")) return;
+		onlinePaging.current = true;
+		try {
+			const result = await bridge.onlineMore();
+			const incoming = onlineFilesFrom(result?.files || []);
+			if (!incoming.length) return;
+			setHomeOnline((current) => {
+				const seen = new Set(current.map((file) => file.pageUrl));
+				return current.concat(incoming.filter((file) => file.pageUrl && !seen.has(file.pageUrl)));
+			});
+		} catch { /* 下一頁這次沒讀到 */ }
+		finally { onlinePaging.current = false; }
+	}, [view, homeLane]);
 	const noteAuth = useCallback((result) => {
 		if (result.creds) setCreds(result.creds);
 		if (result.code === "auth") expire();
@@ -3433,6 +3459,7 @@ export function Library() {
 						onNearEnd: () => {
 							void moreLocal();
 							void moreCloud();
+							void moreOnline();
 						}
 					})]
 				})

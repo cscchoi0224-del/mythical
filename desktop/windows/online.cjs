@@ -38,7 +38,7 @@ const EXTRACT = `(() => {
     if (title.length < 2 || /^https?:/i.test(title) || bad.test(title)) continue;
     seen.add(url.href);
     out.push({ title: title.slice(0, 180), href: url.href, cover: coverOf(node), stream: "" });
-    if (out.length >= 24) break;
+    if (out.length >= 48) break;
   }
   return out;
 })()`;
@@ -94,6 +94,11 @@ const DETAIL = `(() => {
 let cache = { at: 0, files: [] };
 let flight = null;
 let guarded = false;
+let moreFlight = null;
+const cursor = {
+  missav: "https://missav.ws/cn/new?page=2",
+  jable: "https://jable.tv/latest-updates/?page=2",
+};
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -126,17 +131,53 @@ function windowOf() {
   return win;
 }
 
+const NEXT = `(() => {
+  const rel = document.querySelector("a[rel='next']");
+  if (rel && rel.href) return rel.href;
+  const links = Array.from(document.querySelectorAll("a[href]"));
+  const hit = links.find((node) => /^(下一頁|下一页|next|›|»)$/i.test((node.textContent || "").trim()));
+  return hit ? hit.href : "";
+})()`;
+
 async function readScript(win, script, url) {
   await win.loadURL(url);
-  try { await win.webContents.executeJavaScript("window.scrollTo(0, 900)", true); } catch { /* 頁面還沒好 */ }
   const started = Date.now();
   let last = [];
-  while (Date.now() - started < 16000) {
+  let steady = 0;
+  let previous = 0;
+  while (Date.now() - started < 12000) {
+    try { await win.webContents.executeJavaScript("window.scrollTo(0, document.body.scrollHeight)", true); } catch { /* 頁面還沒好 */ }
     try { last = await win.webContents.executeJavaScript(script, true); } catch { last = []; }
-    if (Array.isArray(last) && last.length >= 4) return last;
-    await wait(700);
+    const count = Array.isArray(last) ? last.length : 0;
+    if (count >= 36) return last;
+    if (count >= 12 && count === previous) {
+      steady += 1;
+      if (steady >= 2) return last;
+    } else steady = 0;
+    previous = count;
+    await wait(500);
   }
   return Array.isArray(last) ? last : [];
+}
+
+function safeNext(url, source) {
+  try {
+    const parsed = new URL(url);
+    if (source === "jable" && /jable\.tv$/i.test(parsed.hostname)) return parsed.href;
+    if (source === "missav" && /missav\./i.test(parsed.hostname)) return parsed.href;
+  } catch { /* 不是下一頁 */ }
+  return "";
+}
+
+function bumpPage(url) {
+  try {
+    const parsed = new URL(url);
+    const page = Number(parsed.searchParams.get("page") || "1") + 1;
+    parsed.searchParams.set("page", String(page));
+    return parsed.href;
+  } catch {
+    return "";
+  }
 }
 
 function streamFromHtml(html) {
@@ -267,6 +308,19 @@ async function coverData(url, referer) {
   }
 }
 
+async function readPage(win, url, source) {
+  const cards = await readScript(win, EXTRACT, url);
+  let next = "";
+  try { next = await win.webContents.executeJavaScript(NEXT, true); } catch { next = ""; }
+  const href = safeNext(next, source) || bumpPage(url);
+  return { cards: Array.isArray(cards) ? cards : [], next: href && href !== url ? href : "" };
+}
+
+function paint(card, source) {
+  const guesses = coverGuesses(card.href);
+  return { ...card, source, cover: guesses[0] || card.cover || "", stream: card.stream || "" };
+}
+
 async function scan(sender) {
   const files = [];
   const push = () => {
@@ -275,35 +329,50 @@ async function scan(sender) {
   const win = windowOf();
   try {
     for (const page of PAGES) {
-      let cards = [];
+      let result = { cards: [], next: "" };
       for (const url of page.urls) {
-        cards = await readScript(win, EXTRACT, url);
-        if (cards.length) break;
+        result = await readPage(win, url, page.source);
+        if (result.cards.length) break;
       }
-      for (const card of cards) files.push({ ...card, source: page.source });
-    }
-    push();
-    for (const card of files) {
-      if (card.cover && !/fourhoi|data:image/i.test(card.cover)) card.cover = "";
-      if (!card.cover) {
-        for (const guess of coverGuesses(card.href)) {
-          const data = await coverData(guess, card.href);
-          if (data) {
-            card.cover = data;
-            break;
-          }
-        }
-        push();
-      }
-      const detail = await readDetail(win, card.href);
-      if (detail.stream) card.stream = detail.stream;
+      if (result.next) cursor[page.source] = result.next;
+      for (const card of result.cards) files.push(paint(card, page.source));
       push();
     }
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }
-  if (files.some((file) => file.stream)) cache = { at: Date.now(), files };
+  if (files.length) cache = { at: Date.now(), files };
   return files;
+}
+
+async function moreOnline(sender) {
+  const win = windowOf();
+  const added = [];
+  try {
+    for (const source of ["missav", "jable"]) {
+      const url = cursor[source];
+      if (!url) continue;
+      const result = await readPage(win, url, source);
+      if (!result.cards.length) {
+        cursor[source] = "";
+        continue;
+      }
+      cursor[source] = result.next;
+      const seen = new Set(cache.files.map((file) => file.href));
+      for (const card of result.cards) {
+        if (!card.href || seen.has(card.href)) continue;
+        seen.add(card.href);
+        added.push(paint(card, source));
+      }
+    }
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+  if (added.length) {
+    cache = { at: Date.now(), files: cache.files.concat(added) };
+    if (sender && !sender.isDestroyed()) sender.send("pianxia:online-update", cache.files);
+  }
+  return added;
 }
 
 async function resolveOne(href) {
@@ -320,7 +389,7 @@ async function resolveOne(href) {
 }
 
 function readOnline(sender) {
-  if (cache.files.some((file) => file.stream) && Date.now() - cache.at < 10 * 60 * 1000) {
+  if (cache.files.length && Date.now() - cache.at < 10 * 60 * 1000) {
     if (sender && !sender.isDestroyed()) sender.send("pianxia:online-update", cache.files);
     return Promise.resolve(cache.files);
   }
@@ -334,4 +403,11 @@ function readOnline(sender) {
   });
 }
 
-module.exports = { readOnline, resolveOne };
+function readMore(sender) {
+  if (!cache.files.length) return readOnline(sender);
+  if (moreFlight) return moreFlight;
+  moreFlight = moreOnline(sender).finally(() => { moreFlight = null; });
+  return moreFlight;
+}
+
+module.exports = { readOnline, readMore, resolveOne };
