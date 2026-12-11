@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   download: (body) => ipcRenderer.invoke("pianxia:download", body),
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),
   listDir: (body) => ipcRenderer.invoke("pianxia:list-dir", body),
+  onlineCatalog: () => ipcRenderer.invoke("pianxia:online"),
   image: (body) => ipcRenderer.invoke("pianxia:image", body),
   mkdir: (body) => ipcRenderer.invoke("pianxia:mkdir", body),
   thumbs: (body) => ipcRenderer.invoke("pianxia:thumbs", body),

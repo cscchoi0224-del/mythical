@@ -166,12 +166,12 @@ export const FileCard = memo(function FileCard({
         ) : (
           <div className="flex items-center gap-2">
             <h2 className="min-w-0 flex-1 truncate cursor-text text-sm select-text">{file.name}</h2>
-            <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{formatBytes(file.size)}</span>
+            <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{file.online ? (file.source === "jable" ? "Jable" : "MissAV") : formatBytes(file.size)}</span>
           </div>
         )}
         {file.tagLabel ? <p className="truncate text-xs text-brass">{file.tagLabel}</p> : null}
       </div>
-      {file.kind === "drive#file" && !file.local ? (
+      {file.kind === "drive#file" && !file.local && !file.online ? (
         <button
           type="button"
           aria-label={starred ? "已收藏" : "未收藏"}

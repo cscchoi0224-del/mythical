@@ -14,7 +14,7 @@ const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
 const { startMediaProxy, stopMediaProxy, mediaFallback } = require("./media-proxy.cjs");
-const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
+const { readOnline } = require("./online.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -442,6 +442,7 @@ ipcMain.handle("pianxia:pick-folder", async () => {
 });
 
 ipcMain.handle("pianxia:list-dir", (_event, body) => listDirectory(body?.directory, body?.relative, body || {}));
+ipcMain.handle("pianxia:online", () => readOnline().then((files) => ({ ok: files.length > 0, files })).catch(() => ({ ok: false, files: [] })));
 ipcMain.handle("pianxia:image", (_event, body) => {
   const file = path.resolve(String(body?.path || ""));
   if (!file || !fs.existsSync(file)) return { ok: false, message: "找不到圖片。" };

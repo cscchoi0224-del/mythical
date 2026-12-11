@@ -34,6 +34,7 @@ import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
+import { onlineCatalog } from "@/lib/online/fns";
 import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
@@ -74,6 +75,28 @@ function mergeThumbs(current, items) {
 		return { ...file, thumbnailLink: hit.thumbnail };
 	});
 	return changed ? next : current;
+}
+
+function onlineFile(card) {
+	const slug = String(card.href || "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 80);
+	return {
+		id: `online:${card.source}:${slug || card.title}`,
+		name: String(card.title || "影片").slice(0, 180),
+		kind: "drive#file",
+		size: 0,
+		modifiedTime: "",
+		thumbnailLink: String(card.cover || ""),
+		category: "VIDEO",
+		mimeType: "video/mp4",
+		extension: "mp4",
+		duration: 0,
+		width: 0,
+		height: 0,
+		starred: false,
+		online: true,
+		pageUrl: String(card.href || ""),
+		source: card.source === "jable" ? "jable" : "missav"
+	};
 }
 
 function localFileFrom(file, relative) {
@@ -126,7 +149,9 @@ export function Library() {
 	const [files, setFiles] = useState([]);
 	const [homeLane, setHomeLane] = useState("all");
 	const [homeLocal, setHomeLocal] = useState([]);
+	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
+	const onlineGen = useRef(0);
 	const [quota, setQuota] = useState(null);
 	const [query, setQuery] = useState("");
 	const [searchFilter, setSearchFilter] = useState("");
@@ -439,6 +464,29 @@ export function Library() {
 			await walk(permitted, "local-root");
 		} catch {
 			if (homeGen.current === gen) setHomeLocal([]);
+		}
+	}, []);
+	const fillHomeOnline = useCallback(async (gen) => {
+		try {
+			const bridge = desktopBridge();
+			let cards = [];
+			if (bridge?.onlineCatalog) {
+				const result = await bridge.onlineCatalog();
+				cards = result?.files || [];
+			}
+			if (!cards.length) {
+				const result = await onlineCatalog();
+				cards = result?.files || [];
+			}
+			if (onlineGen.current !== gen) return;
+			const seen = new Set();
+			setHomeOnline(cards.map(onlineFile).filter((file) => {
+				if (!file.pageUrl || seen.has(file.id)) return false;
+				seen.add(file.id);
+				return true;
+			}));
+		} catch {
+			if (onlineGen.current === gen) setHomeOnline([]);
 		}
 	}, []);
 	const noteAuth = useCallback((result) => {
@@ -813,8 +861,11 @@ export function Library() {
 		const scope = view === "home" ? "all" : view === "all" || view === "star" || view === "trash" ? view : "folder";
 		if (view === "home") {
 			const gen = ++homeGen.current;
+			const ogen = ++onlineGen.current;
 			setHomeLocal([]);
+			setHomeOnline([]);
 			void fillHomeLocal(gen);
+			void fillHomeOnline(ogen);
 		}
 		let current = creds;
 		let token = "";
@@ -905,7 +956,8 @@ export function Library() {
 		pinAt,
 		sort,
 		view,
-		fillHomeLocal
+		fillHomeLocal,
+		fillHomeOnline
 	]);
 	useEffect(() => {
 		if (!menu) {
@@ -1241,8 +1293,8 @@ export function Library() {
 		});
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
-	const orderKey = cloudSearch || view === "all" || (view === "home" && homeLane !== "local") ? "keep" : sort;
-	const shelfFiles = view !== "home" ? files : homeLane === "local" ? homeLocal : homeLane === "cloud" ? files : files.concat(homeLocal);
+	const orderKey = cloudSearch || view === "all" || (view === "home" && homeLane !== "local" && homeLane !== "online") ? "keep" : sort;
+	const shelfFiles = view !== "home" ? files : homeLane === "local" ? homeLocal : homeLane === "cloud" ? files : homeLane === "online" ? homeOnline : files.concat(homeLocal, homeOnline);
 	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
@@ -1951,6 +2003,12 @@ export function Library() {
 			setQuery("");
 			return;
 		}
+		if (file.online && file.pageUrl) {
+			const opened = desktopBridge();
+			if (opened?.browserOpen) void opened.browserOpen(file.pageUrl);
+			else window.open(file.pageUrl, "_blank", "noopener");
+			return;
+		}
 		if (isImage(file)) setPhoto(file);
 		else setOpen(file);
 	}
@@ -2492,9 +2550,9 @@ export function Library() {
 		}
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
-		const ids = queue.filter((file) => !file.local).slice(0, 40).map((file) => file.id);
+		const ids = queue.filter((file) => !file.local && !file.online).slice(0, 40).map((file) => file.id);
 		if (!ids.length) {
-			setNote("沒有可播放的雲端影片。");
+			setNote(queue.some((file) => file.online) ? "線上影片請點開單部。" : "沒有可播放的雲端影片。");
 			return;
 		}
 		setBusy(true);
@@ -2539,7 +2597,7 @@ export function Library() {
 		id: view,
 		name: view === "home" ? "主頁" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
-	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? null : null;
+	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	layerRef.current = {
 		file: Boolean(fileMenu),
 		ask: deleteAsk,
@@ -3206,7 +3264,8 @@ export function Library() {
 						children: [
 							["all", "全部"],
 							["cloud", "雲端"],
-							["local", "本地"]
+							["local", "本地"],
+							["online", "線上"]
 						].map(([id, label]) => /* @__PURE__ */ jsx("button", {
 							type: "button",
 							role: "tab",
@@ -3237,7 +3296,7 @@ export function Library() {
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
 					}) : null, !pageLeaving && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? homeLane === "local" ? "本地還沒有檔案。" : homeLane === "cloud" ? "雲端還沒有檔案。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? homeLane === "local" ? "本地還沒有檔案。" : homeLane === "cloud" ? "雲端還沒有檔案。" : homeLane === "online" ? "線上還沒有讀到影片。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "home" && homeLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
@@ -3903,7 +3962,7 @@ export function Library() {
 								className: "h-11 rounded-lg bg-danger px-4 text-ink",
 								onClick: () => {
 									const mode = deleteAsk;
-									const ids = mode === "empty" ? files.filter((file) => !file.local).map((file) => file.id) : selected.filter((file) => !file.local).map((file) => file.id);
+									const ids = mode === "empty" ? files.filter((file) => !file.local && !file.online).map((file) => file.id) : selected.filter((file) => !file.local && !file.online).map((file) => file.id);
 									setDeleteAsk(false);
 									if (!ids.length) {
 										setNote("本地檔案不會從這裡刪除。");
