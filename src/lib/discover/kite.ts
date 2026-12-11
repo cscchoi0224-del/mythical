@@ -137,6 +137,14 @@ async function apibay(code: string): Promise<KiteRow[]> {
   });
 }
 
+function decodeXml(value: string) {
+  const amp = "&" + "amp;";
+  const lt = "&" + "lt;";
+  const gt = "&" + "gt;";
+  const quot = "&" + "quot;";
+  return value.split(amp).join("&").split(lt).join("<").split(gt).join(">").split(quot).join("\"").trim();
+}
+
 async function sukebei(code: string): Promise<KiteRow[]> {
   const response = await fetch(`https://sukebei.nyaa.si/?page=rss&q=${encodeURIComponent(code)}&c=2_0&f=0`, {
     headers: { "user-agent": UA, accept: "application/rss+xml,text/xml" },
@@ -145,8 +153,7 @@ async function sukebei(code: string): Promise<KiteRow[]> {
   if (!response.ok) throw new Error(String(response.status));
   const xml = await response.text();
   return xml.split("<item>").slice(1).flatMap((item) => {
-    const title = (item.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/)?.[1] || "")
-      .replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">").trim();
+    const title = decodeXml(item.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/)?.[1] || "");
     const hash = item.match(/<nyaa:infoHash>([^<]+)<\/nyaa:infoHash>/i)?.[1] || "";
     if (!hash) return [];
     return [{
@@ -154,6 +161,46 @@ async function sukebei(code: string): Promise<KiteRow[]> {
       magnet_url: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title || code)}`,
       size: item.match(/<nyaa:size>([^<]+)<\/nyaa:size>/i)?.[1] || "",
       search_count: Number(item.match(/<nyaa:seeders>([^<]+)<\/nyaa:seeders>/i)?.[1] || 0),
+    }];
+  });
+}
+
+async function knaben(code: string): Promise<KiteRow[]> {
+  const data = await readJson(`https://api.knaben.org/v2/search?q=${encodeURIComponent(code)}&o=seeders&d=desc&s=30&xxx`) as { hits?: { title?: string; hash?: string; magnetUrl?: string; bytes?: number; seeders?: number }[] };
+  return (data.hits ?? []).flatMap((hit) => {
+    const name = String(hit.title || code);
+    const hash = String(hit.hash || "");
+    if (!hash) return [];
+    return [{
+      name,
+      magnet_url: hit.magnetUrl || `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(name)}`,
+      size: sizeLabel(Number(hit.bytes) || 0),
+      search_count: Number(hit.seeders) || 0,
+    }];
+  });
+}
+
+async function torrentFunk(code: string): Promise<KiteRow[]> {
+  const data = await readJson(`https://www.torrentfunk.com/api/search.json?q=${encodeURIComponent(code)}&limit=30`) as { results?: { name?: string; magnet?: string; size?: string; seeds?: number }[] };
+  return (data.results ?? []).flatMap((hit) => {
+    const name = String(hit.name || code);
+    const magnet = String(hit.magnet || "");
+    if (!magnet.startsWith("magnet:?")) return [];
+    return [{ name, magnet_url: magnet, size: String(hit.size || ""), search_count: Number(hit.seeds) || 0 }];
+  });
+}
+
+async function torrentsCsv(code: string): Promise<KiteRow[]> {
+  const data = await readJson(`https://torrents-csv.com/service/search?q=${encodeURIComponent(code)}&size=30`) as { torrents?: { name?: string; infohash?: string; size_bytes?: number; seeders?: number }[] };
+  return (data.torrents ?? []).flatMap((hit) => {
+    const name = String(hit.name || code);
+    const hash = String(hit.infohash || "");
+    if (!hash) return [];
+    return [{
+      name,
+      magnet_url: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(name)}`,
+      size: sizeLabel(Number(hit.size_bytes) || 0),
+      search_count: Number(hit.seeders) || 0,
     }];
   });
 }
@@ -180,7 +227,7 @@ export async function kiteMagnets(code: string): Promise<KiteResult> {
     token = "";
   }
   if (!items.length) {
-    for (const load of [apibay, sukebei]) {
+    for (const load of [apibay, sukebei, knaben, torrentFunk, torrentsCsv]) {
       try {
         items = picked(await load(key), key);
         if (items.length) break;
