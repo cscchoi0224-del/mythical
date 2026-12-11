@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Compass, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -523,7 +523,7 @@ export function Library() {
 		if (onlinePaging.current) return;
 		const bridge = desktopBridge();
 		if (!bridge?.onlineMore) return;
-		if (view !== "home" || (homeLane !== "online" && homeLane !== "all")) return;
+		if (view !== "home" || homeLane !== "online") return;
 		onlinePaging.current = true;
 		try {
 			const result = await bridge.onlineMore();
@@ -908,11 +908,8 @@ export function Library() {
 		const scope = view === "home" ? "all" : view === "all" || view === "star" || view === "trash" ? view : "folder";
 		if (view === "home") {
 			const gen = ++homeGen.current;
-			const ogen = ++onlineGen.current;
 			setHomeLocal([]);
-			setHomeOnline([]);
 			void fillHomeLocal(gen);
-			void fillHomeOnline(ogen);
 		}
 		let current = creds;
 		let token = "";
@@ -1003,8 +1000,7 @@ export function Library() {
 		pinAt,
 		sort,
 		view,
-		fillHomeLocal,
-		fillHomeOnline
+		fillHomeLocal
 	]);
 	useEffect(() => {
 		if (!menu) {
@@ -1341,7 +1337,7 @@ export function Library() {
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
 	const orderKey = cloudSearch || view === "all" || (view === "home" && homeLane !== "local" && homeLane !== "online") ? "keep" : sort;
-	const shelfFiles = view !== "home" ? files : homeLane === "local" ? homeLocal : homeLane === "cloud" ? files : homeLane === "online" ? homeOnline : files.concat(homeLocal, homeOnline);
+	const shelfFiles = view !== "home" ? files : homeLane === "local" ? homeLocal : homeLane === "cloud" || homeLane === "discover" ? files : homeLane === "online" ? homeOnline : files.concat(homeLocal);
 	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
@@ -3019,7 +3015,6 @@ export function Library() {
 									["home", "主頁", House],
 									["local", "本地", HardDrive],
 									["tags", "標籤", Tags],
-									["discover", "探索", Compass],
 									["folder", "雲端", Cloud],
 									["star", "收藏", Star],
 									["pins", "常用", Pin]
@@ -3362,14 +3357,7 @@ export function Library() {
 				},
 				children: /* @__PURE__ */ jsx("div", {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
-					children: view === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
-						ownedNames: files.concat(homeLocal).map((file) => file?.name || ""),
-						onOpenLibrary: (code) => {
-							setQuery(code);
-							setView("home");
-							setHomeLane("all");
-						}
-					}) : downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
+					children: downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
@@ -3377,7 +3365,7 @@ export function Library() {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
-						style: { "--lane": String(["all", "cloud", "local", "online"].indexOf(homeLane)) },
+						style: { "--lane": String(["all", "cloud", "local", "discover"].indexOf(homeLane)) },
 						role: "tablist",
 						"aria-label": "主頁分類",
 						children: [
@@ -3386,7 +3374,7 @@ export function Library() {
 							["all", "全部"],
 							["cloud", "雲端"],
 							["local", "本地"],
-							["online", "線上"]
+							["discover", "探索"]
 						].map(([id, label]) => /* @__PURE__ */ jsx("button", {
 							type: "button",
 							role: "tab",
@@ -3396,6 +3384,12 @@ export function Library() {
 							children: label
 						}, id))
 					]
+					}) : null, frameView === "home" && homeLane === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
+						ownedNames: files.concat(homeLocal).map((file) => file?.name || ""),
+						onOpenLibrary: (code) => {
+							setQuery(code);
+							setHomeLane("all");
+						}
 					}) : null, frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
 							tagBook,
 							typeName,
@@ -3412,13 +3406,13 @@ export function Library() {
 							onOpenType: (type) => openTagDetail("type", type),
 							onOpenTag: (tag) => openTagDetail("tag", tag),
 							onAddTag: (typeId, name) => addTagNamed(typeId, name)
-						}) : null, !pageLeaving && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
+						}) : null, !pageLeaving && !(frameView === "home" && homeLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
-					}) : null, !pageLeaving && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
+					}) : null, !pageLeaving && !(frameView === "home" && homeLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? homeLane === "local" ? "本地還沒有檔案。" : homeLane === "cloud" ? "雲端還沒有檔案。" : homeLane === "online" ? "線上還沒有讀到影片。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? homeLane === "local" ? "本地還沒有檔案。" : homeLane === "cloud" ? "雲端還沒有檔案。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "home" && homeLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
@@ -3449,7 +3443,7 @@ export function Library() {
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
 						onClick: () => void enterLocal(),
 						children: "選擇本地資料夾"
-					}) : null, /* @__PURE__ */ jsx(FileGrid, {
+					}) : null, frameView === "home" && homeLane === "discover" ? null : /* @__PURE__ */ jsx(FileGrid, {
 						files: gridFiles,
 						cardSize,
 						picked,
