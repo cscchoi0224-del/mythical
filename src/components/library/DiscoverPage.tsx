@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { SlidersHorizontal } from "lucide-react";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
 import type { KiteLink } from "@/lib/discover/kite";
 import { genreLabel, type CatalogChip, type CatalogPage, type CatalogRelease } from "@/lib/discover/catalog";
@@ -113,6 +114,7 @@ export function DiscoverPage({
   const askMagnet = useMagnetQueue((state) => state.pushAsk);
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [sheetCode, setSheetCode] = useState("");
   const [result, setResult] = useState<LookupResult | null>(null);
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
@@ -207,8 +209,19 @@ export function DiscoverPage({
     setMaker(null);
     setGenre(null);
     setSheet(false);
+    setFiltersOpen(false);
   }
 
+  useEffect(() => {
+    if (!filtersOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setFiltersOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filtersOpen]);
+
+  const filtering = Boolean(actress || maker || genre || release !== "all");
   const work = result?.work ?? null;
   const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
   const actresses = withSelected(catalog?.actresses ?? [], actress);
@@ -244,6 +257,15 @@ export function DiscoverPage({
           placeholder="女優、片商、標籤或番號"
           className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
         />
+        <button
+          type="button"
+          className={`grid size-11 shrink-0 place-items-center rounded-full border ${filtering ? "border-brass text-brass" : "border-line text-ivory"}`}
+          aria-label="篩選"
+          title="篩選"
+          onClick={() => setFiltersOpen(true)}
+        >
+          <SlidersHorizontal className="size-4" />
+        </button>
         <button type="submit" className="h-11 shrink-0 rounded-full border border-brass bg-[#3a2e22] px-4 text-sm font-semibold text-brass">
           查找
         </button>
@@ -251,61 +273,6 @@ export function DiscoverPage({
           <button type="button" className="h-11 shrink-0 rounded-full border border-line px-4 text-sm text-ivory" onClick={resetExplore}>返回</button>
         ) : null}
       </form>
-      <div className="home-lanes shrink-0" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}>
-        <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)", ["--lane" as string]: releaseIndex }} />
-        {RELEASES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`home-lane ${release === item.id ? "is-on" : ""}`}
-            aria-pressed={release === item.id}
-            title={item.id === "latest" ? "最新作" : item.id === "preorder" ? "尚未配信" : "不限發行狀態"}
-            onClick={() => { setRelease(item.id); setPage(1); }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      {actresses.length ? (
-        <div className="flex shrink-0 gap-3 overflow-x-auto overflow-y-hidden pb-1">
-          {actresses.map((item) => {
-            const on = actress?.id === item.id;
-            return (
-              <button key={item.id} type="button" className="flex w-16 shrink-0 flex-col items-center gap-1" aria-pressed={on} onClick={() => pick(actress, item, setActress)}>
-                <span className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full border bg-ink text-sm text-ivory ${on ? "border-brass" : "border-line"}`}>
-                  {item.image ? <img src={thumb(item.image)} alt="" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
-                </span>
-                <span className={`w-full truncate text-center text-[11px] ${on ? "text-brass" : "text-mist"}`}>{item.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      {makers.length ? (
-        <div className="flex shrink-0 gap-2 overflow-x-auto overflow-y-hidden pb-1">
-          {makers.map((item) => {
-            const on = maker?.id === item.id;
-            return (
-              <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(maker, item, setMaker)}>
-                {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
-                <span className="max-w-40 truncate">{item.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      {genres.length ? (
-        <div className="flex flex-wrap gap-2">
-          {genres.map((item) => {
-            const on = genre?.id === item.id;
-            return (
-              <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(genre, item, setGenre)}>
-                {item.name}{item.count ? ` ${item.count}` : ""}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
       <div className="flex flex-wrap items-center gap-3 text-sm text-mist">
         <span>本頁 {catalog?.items.length ?? 0} 部 · DMM 共 {totalLabel} 部</span>
         {busy ? <span>讀取中</span> : null}
@@ -344,6 +311,72 @@ export function DiscoverPage({
         <button type="button" disabled={page <= 1 || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => Math.max(1, current - 1))}>上一頁</button>
         <button type="button" disabled={!catalog?.hasNext || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => current + 1)}>下一頁</button>
       </div>
+      {filtersOpen && typeof document !== "undefined" ? createPortal(
+        <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="篩選" onMouseDown={() => setFiltersOpen(false)}>
+          <div className="rise-in max-h-full w-full max-w-[min(72rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="sticky top-0 z-10 flex items-center justify-end border-b border-line bg-panel px-4 py-3">
+              <button type="button" className="grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={() => setFiltersOpen(false)}>×</button>
+            </div>
+            <div className="grid gap-4 p-4">
+              <div className="home-lanes shrink-0" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}>
+                <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)", ["--lane" as string]: releaseIndex }} />
+                {RELEASES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`home-lane ${release === item.id ? "is-on" : ""}`}
+                    aria-pressed={release === item.id}
+                    onClick={() => { setRelease(item.id); setPage(1); }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {actresses.length ? (
+                <div className="flex shrink-0 gap-3 overflow-x-auto overflow-y-hidden pb-1">
+                  {actresses.map((item) => {
+                    const on = actress?.id === item.id;
+                    return (
+                      <button key={item.id} type="button" className="flex w-16 shrink-0 flex-col items-center gap-1" aria-pressed={on} onClick={() => pick(actress, item, setActress)}>
+                        <span className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full border bg-ink text-sm text-ivory ${on ? "border-brass" : "border-line"}`}>
+                          {item.image ? <img src={thumb(item.image)} alt="" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
+                        </span>
+                        <span className={`w-full truncate text-center text-[11px] ${on ? "text-brass" : "text-mist"}`}>{item.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {makers.length ? (
+                <div className="flex shrink-0 gap-2 overflow-x-auto overflow-y-hidden pb-1">
+                  {makers.map((item) => {
+                    const on = maker?.id === item.id;
+                    return (
+                      <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(maker, item, setMaker)}>
+                        {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
+                        <span className="max-w-40 truncate">{item.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {genres.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {genres.map((item) => {
+                    const on = genre?.id === item.id;
+                    return (
+                      <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(genre, item, setGenre)}>
+                        {item.name}{item.count ? ` ${item.count}` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
       {sheet && typeof document !== "undefined" ? createPortal(
         <WorkSheet
           code={work?.code || sheetCode}
@@ -458,18 +491,6 @@ function WorkSheet({
                       {tags.map((name) => <span key={name} className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory">{name}</span>)}
                     </div>
                   ) : null}
-                  {hits.length ? (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {hits.map((hit) => {
-                        const href = sourceHref(hit.id, code, hit.links?.[0]?.href || "");
-                        return (
-                          <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} onClick={() => openSource(href)}>
-                            {hit.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
                 </div>
               </div>
               <KiteList items={magnets} note={magnetNote} onCopy={onCopy} onSave={onSave} />
@@ -486,6 +507,18 @@ function WorkSheet({
                 </div>
               ) : null}
               {owned && onOpenLibrary ? <button type="button" className="h-10 rounded-lg border border-line px-3 text-sm text-ivory" onClick={onOpenLibrary}>查看本地版本</button> : null}
+              {hits.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {hits.map((hit) => {
+                    const href = sourceHref(hit.id, code, hit.links?.[0]?.href || "");
+                    return (
+                      <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} onClick={() => openSource(href)}>
+                        {hit.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           )}
         </div>
