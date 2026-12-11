@@ -12,6 +12,7 @@ export type DesktopPlayBody = {
   denoiseLevel?: string;
   deband?: string;
   closeOnEnd?: boolean;
+  referrer?: string;
   autoplay?: boolean;
   fresh?: boolean;
   renderer?: string;
@@ -74,7 +75,8 @@ type DesktopBridge = {
   download?: (body: { id: string; url: string; directory: string; name: string; threads?: number }) => Promise<{ ok?: boolean; message?: string }>;
   cancelDownload?: (id: string) => Promise<{ ok?: boolean }>;
   listDir?: (body: { directory: string; relative?: string; limit?: number; offset?: number; sort?: string }) => Promise<{ name: string; path?: string; kind: "drive#file" | "drive#folder"; size: number; modifiedTime: string }[] | { items: { name: string; path?: string; kind: "drive#file" | "drive#folder"; size: number; modifiedTime: string }[]; total: number; done: boolean }>;
-  onlineCatalog?: () => Promise<{ ok?: boolean; files?: { title: string; href: string; cover: string; source: "missav" | "jable" }[] }>;
+  onlineCatalog?: () => Promise<{ ok?: boolean; files?: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[] }>;
+  onOnline?: (callback: (files: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[]) => void) => () => void;
   browserOpen?: (url: string) => Promise<unknown>;
   image?: (body: { path: string }) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   mkdir?: (body: { directory: string; relative: string }) => Promise<{ ok?: boolean; message?: string }>;
@@ -90,8 +92,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.28/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.28/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.29/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.29/windows-web.zip";
 
 function isLoopback(url: string) {
   try {

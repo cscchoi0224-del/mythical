@@ -240,6 +240,11 @@ function buildArgs(body, playlistPath, safe) {
     if (wantSvp(body)) opts.push("phoenix-sr-svp=yes");
   }
   if (!safe) args.push(`--script-opts=${opts.join(",")}`);
+  const referrer = String(body?.referrer || "");
+  if (/^https:\/\/[^\s"]+$/i.test(referrer) && referrer.length < 300) {
+    args.push(`--referrer=${referrer}`);
+    args.push(`--http-header-fields=Referer: ${referrer},User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`);
+  }
   args.push(`--playlist=${playlistPath}`);
   return args;
 }

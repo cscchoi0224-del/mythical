@@ -127,7 +127,7 @@ export const FileCard = memo(function FileCard({
               remote={thumb}
               raw={file.thumbnailLink || ""}
               alt={file.thumbAlt || ""}
-              cloud={!file.local}
+              cloud={!file.local && !file.online}
               fade={fade}
             />
           )}

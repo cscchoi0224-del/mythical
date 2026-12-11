@@ -66,6 +66,11 @@ contextBridge.exposeInMainWorld("pianxia", {
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),
   listDir: (body) => ipcRenderer.invoke("pianxia:list-dir", body),
   onlineCatalog: () => ipcRenderer.invoke("pianxia:online"),
+  onOnline: (callback) => {
+    const listener = (_event, files) => callback(files);
+    ipcRenderer.on("pianxia:online-update", listener);
+    return () => ipcRenderer.removeListener("pianxia:online-update", listener);
+  },
   image: (body) => ipcRenderer.invoke("pianxia:image", body),
   mkdir: (body) => ipcRenderer.invoke("pianxia:mkdir", body),
   thumbs: (body) => ipcRenderer.invoke("pianxia:thumbs", body),

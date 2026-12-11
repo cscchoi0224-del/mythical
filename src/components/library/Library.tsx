@@ -95,8 +95,18 @@ function onlineFile(card) {
 		starred: false,
 		online: true,
 		pageUrl: String(card.href || ""),
+		stream: String(card.stream || ""),
 		source: card.source === "jable" ? "jable" : "missav"
 	};
+}
+
+function onlineFilesFrom(cards) {
+	const seen = new Set();
+	return (Array.isArray(cards) ? cards : []).map(onlineFile).filter((file) => {
+		if (!file.pageUrl || seen.has(file.id)) return false;
+		seen.add(file.id);
+		return true;
+	});
 }
 
 function localFileFrom(file, relative) {
@@ -467,8 +477,12 @@ export function Library() {
 		}
 	}, []);
 	const fillHomeOnline = useCallback(async (gen) => {
+		const bridge = desktopBridge();
+		const stop = bridge?.onOnline?.((cards) => {
+			if (onlineGen.current !== gen) return;
+			setHomeOnline(onlineFilesFrom(cards));
+		}) || (() => {});
 		try {
-			const bridge = desktopBridge();
 			let cards = [];
 			if (bridge?.onlineCatalog) {
 				const result = await bridge.onlineCatalog();
@@ -479,14 +493,11 @@ export function Library() {
 				cards = result?.files || [];
 			}
 			if (onlineGen.current !== gen) return;
-			const seen = new Set();
-			setHomeOnline(cards.map(onlineFile).filter((file) => {
-				if (!file.pageUrl || seen.has(file.id)) return false;
-				seen.add(file.id);
-				return true;
-			}));
+			setHomeOnline(onlineFilesFrom(cards));
 		} catch {
 			if (onlineGen.current === gen) setHomeOnline([]);
+		} finally {
+			stop();
 		}
 	}, []);
 	const noteAuth = useCallback((result) => {
@@ -1974,7 +1985,7 @@ export function Library() {
 			await load();
 		}
 	}
-	function openItem(file) {
+	async function openItem(file) {
 		if (view === "trash" && file.kind === "drive#folder") {
 			setNote("請先還原，再打開這個資料夾。");
 			return;
@@ -2001,6 +2012,18 @@ export function Library() {
 				name: file.name
 			}]);
 			setQuery("");
+			return;
+		}
+		if (file.online && file.stream && desktopBridge()?.play) {
+			setNote("正在打開…");
+			const local = await desktopPlay({
+				urls: [file.stream],
+				titles: [file.name],
+				referrer: file.pageUrl,
+				theme,
+				...picturePayload()
+			});
+			setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
 			return;
 		}
 		if (file.online && file.pageUrl) {
@@ -2519,6 +2542,23 @@ export function Library() {
 			return;
 		}
 		const queue = mode === "shuffle" ? videos.slice().sort(() => Math.random() - .5) : videos;
+		if (queue[0]?.online) {
+			const playable = queue.filter((file) => file.stream).slice(0, 40);
+			if (!playable.length) {
+				setNote("線上影片的直鏈還在讀，稍等一下再播。");
+				return;
+			}
+			setNote("正在打開…");
+			const local = await desktopPlay({
+				urls: playable.map((file) => file.stream),
+				titles: playable.map((file) => file.name),
+				referrer: playable[0].pageUrl,
+				theme,
+				...picturePayload()
+			});
+			setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
+			return;
+		}
 		if (view === "local" || queue[0]?.localPath || queue[0]?.localFile) {
 			if (desktopBridge()?.play) {
 				const urls = queue.map((file) => file.localPath).filter(Boolean);
@@ -3259,9 +3299,12 @@ export function Library() {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
+						style: { "--lane": String(["all", "cloud", "local", "online"].indexOf(homeLane)) },
 						role: "tablist",
 						"aria-label": "主頁分類",
 						children: [
+						/* @__PURE__ */ jsx("span", { className: "home-lane-glider", "aria-hidden": true }),
+						[
 							["all", "全部"],
 							["cloud", "雲端"],
 							["local", "本地"],
@@ -3274,6 +3317,7 @@ export function Library() {
 							onClick: () => setHomeLane(id),
 							children: label
 						}, id))
+					]
 					}) : null, frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
 							tagBook,
 							typeName,

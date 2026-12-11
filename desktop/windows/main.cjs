@@ -442,7 +442,7 @@ ipcMain.handle("pianxia:pick-folder", async () => {
 });
 
 ipcMain.handle("pianxia:list-dir", (_event, body) => listDirectory(body?.directory, body?.relative, body || {}));
-ipcMain.handle("pianxia:online", () => readOnline().then((files) => ({ ok: files.length > 0, files })).catch(() => ({ ok: false, files: [] })));
+ipcMain.handle("pianxia:online", (event) => readOnline(event.sender).then((files) => ({ ok: files.length > 0, files })).catch(() => ({ ok: false, files: [] })));
 ipcMain.handle("pianxia:image", (_event, body) => {
   const file = path.resolve(String(body?.path || ""));
   if (!file || !fs.existsSync(file)) return { ok: false, message: "找不到圖片。" };

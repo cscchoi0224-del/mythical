@@ -1,4 +1,4 @@
-const { BrowserWindow } = require("electron");
+const { BrowserWindow, nativeImage, net } = require("electron");
 
 const PAGES = [
   { source: "missav", urls: ["https://missav.ws/cn/new", "https://missav.ai/cn/new"] },
@@ -8,72 +8,198 @@ const PAGES = [
 const EXTRACT = `(() => {
   const out = [];
   const seen = new Set();
+  const coverOf = (node) => {
+    if (!node) return "";
+    const img = node.querySelector("img");
+    if (!img) return "";
+    const set = img.getAttribute("data-srcset") || img.getAttribute("srcset") || "";
+    const fromSet = set.split(",").map((part) => part.trim().split(/\\s+/)[0]).filter(Boolean).pop() || "";
+    const raw = img.getAttribute("data-src") || img.getAttribute("data-original") || img.getAttribute("data-lazy") || fromSet || img.currentSrc || img.src || "";
+    if (!raw || raw.startsWith("data:") || /placeholder|blank|loading|\\.svg/i.test(raw)) return "";
+    try { return new URL(raw, location.href).href; } catch { return ""; }
+  };
   for (const a of document.querySelectorAll("a[href]")) {
     let url;
     try { url = new URL(a.href); } catch { continue; }
     const last = url.pathname.split("/").filter(Boolean).pop() || "";
     const jable = /jable\\.tv$/i.test(url.hostname) && /^\\/videos\\/[^/]+\\/?$/i.test(url.pathname);
     const miss = /missav\\./i.test(url.hostname) && /[a-z0-9]{2,12}-\\d{2,6}/i.test(last);
-    if (!jable && !miss) continue;
-    if (seen.has(url.href)) continue;
-    const root = a.closest(".thumbnail, .video-img-box, article, .group") || a;
-    const img = a.querySelector("img") || root.querySelector("img");
-    if (!img) continue;
-    const cover = img.getAttribute("data-src") || img.getAttribute("data-original") || img.currentSrc || img.src || "";
-    const heading = root.querySelector(".title, h6, .text-secondary");
-    const title = (img.getAttribute("alt") || a.getAttribute("title") || (heading && heading.textContent) || "").replace(/\\s+/g, " ").trim();
+    if (!jable && !miss || seen.has(url.href)) continue;
+    const root = a.closest(".thumbnail, .video-img-box, article, .group") || a.parentElement;
+    const heading = (root || a).querySelector(".title, h6, .text-secondary");
+    const img = a.querySelector("img") || (root && root.querySelector("img"));
+    const title = ((img && img.getAttribute("alt")) || a.getAttribute("title") || (heading && heading.textContent) || "").replace(/\\s+/g, " ").trim();
     if (title.length < 2 || /^https?:/i.test(title)) continue;
     seen.add(url.href);
-    out.push({ title: title.slice(0, 180), href: url.href, cover: cover.startsWith("data:") ? "" : cover });
-    if (out.length >= 48) break;
+    out.push({ title: title.slice(0, 180), href: url.href, cover: coverOf(a) || coverOf(root), stream: "" });
+    if (out.length >= 24) break;
   }
   return out;
 })()`;
 
+const DETAIL = `(() => {
+  const abs = (value) => { try { return new URL(value, location.href).href; } catch { return ""; } };
+  const video = document.querySelector("video");
+  const source = video && (video.currentSrc || (video.querySelector("source") && video.querySelector("source").src) || "");
+  let stream = source && /m3u8|\\.mp4/i.test(source) ? source : "";
+  if (!stream && performance.getEntriesByType) {
+    const hit = performance.getEntriesByType("resource").map((row) => row.name).find((name) => /\\.m3u8|\\.mp4/i.test(name) && !/ads?\\.|doubleclick|googletag/i.test(name));
+    if (hit) stream = hit;
+  }
+  if (!stream) {
+    const html = document.documentElement.innerHTML;
+    const found = html.match(/https?:[^"'\\s<>]+\\.m3u8/i);
+    if (found) stream = found[0].replace(/\\\\\\//g, "/");
+  }
+  const meta = document.querySelector('meta[property="og:image"]');
+  const poster = (meta && meta.content) || (video && video.poster) || "";
+  const play = document.querySelector(".plyr__control--overlaid, .vjs-big-play-button, .play-button");
+  if (play) play.click();
+  if (video && video.play) video.play().catch(() => {});
+  return { poster: abs(poster), stream: stream || "" };
+})()`;
+
 let cache = { at: 0, files: [] };
+let flight = null;
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function readOne(url) {
-  const win = new BrowserWindow({
+function windowOf() {
+  return new BrowserWindow({
     show: false,
     skipTaskbar: true,
     width: 1280,
     height: 900,
-    webPreferences: { sandbox: true, contextIsolation: true },
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      partition: "persist:online",
+      backgroundThrottling: false,
+    },
   });
+}
+
+async function readScript(win, script, url) {
+  await win.loadURL(url);
+  const started = Date.now();
+  let last = [];
+  while (Date.now() - started < 16000) {
+    try { last = await win.webContents.executeJavaScript(script, true); } catch { last = []; }
+    if (Array.isArray(last) && last.length >= 4) return last;
+    await wait(700);
+  }
+  return Array.isArray(last) ? last : [];
+}
+
+async function readDetail(win, href) {
   try {
-    await win.loadURL(url);
-    const started = Date.now();
-    let cards = [];
-    while (Date.now() - started < 14000) {
-      cards = await win.webContents.executeJavaScript(EXTRACT, true);
-      if (Array.isArray(cards) && cards.length >= 6) return cards;
-      await wait(700);
-    }
-    return Array.isArray(cards) ? cards : [];
+    await win.loadURL(href);
   } catch {
-    return [];
-  } finally {
-    if (!win.isDestroyed()) win.destroy();
+    return { poster: "", stream: "" };
+  }
+  const started = Date.now();
+  let last = { poster: "", stream: "" };
+  while (Date.now() - started < 7000) {
+    try { last = await win.webContents.executeJavaScript(DETAIL, true); } catch { last = { poster: "", stream: "" }; }
+    if (last?.stream) return last;
+    await wait(500);
+  }
+  return last || { poster: "", stream: "" };
+}
+
+function fetchBuffer(url, referer) {
+  return new Promise((resolve) => {
+    let req;
+    try {
+      req = net.request({ url, partition: "persist:online" });
+    } catch {
+      resolve(null);
+      return;
+    }
+    req.setHeader("Referer", referer);
+    req.setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+    const chunks = [];
+    req.on("response", (res) => {
+      const code = res.statusCode || 0;
+      const next = res.headers.location;
+      if (code >= 300 && code < 400 && next) {
+        resolve(fetchBuffer(new URL(next, url).href, referer));
+        return;
+      }
+      if (code !== 200) {
+        resolve(null);
+        return;
+      }
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve(Buffer.concat(chunks)));
+    });
+    req.on("error", () => resolve(null));
+    req.end();
+  });
+}
+
+async function coverData(url, referer) {
+  if (!url || url.startsWith("data:")) return url || "";
+  const buf = await fetchBuffer(url, referer);
+  if (!buf || buf.length < 64) return "";
+  try {
+    const image = nativeImage.createFromBuffer(buf);
+    if (image.isEmpty()) return "";
+    const jpeg = image.resize({ width: 480, quality: "good" }).toJPEG(72);
+    if (!jpeg.length) return "";
+    return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+  } catch {
+    return "";
   }
 }
 
-async function readOnline() {
-  if (cache.files.length && Date.now() - cache.at < 10 * 60 * 1000) return cache.files;
+async function scan(sender) {
   const files = [];
-  for (const page of PAGES) {
-    let cards = [];
-    for (const url of page.urls) {
-      cards = await readOne(url);
-      if (cards.length) break;
+  const push = () => {
+    if (sender && !sender.isDestroyed()) sender.send("pianxia:online-update", files.map((file) => ({ ...file })));
+  };
+  const win = windowOf();
+  try {
+    for (const page of PAGES) {
+      let cards = [];
+      for (const url of page.urls) {
+        cards = await readScript(win, EXTRACT, url);
+        if (cards.length) break;
+      }
+      for (const card of cards) files.push({ ...card, source: page.source });
     }
-    for (const card of cards) files.push({ ...card, source: page.source });
+    push();
+    for (const card of files) {
+      const detail = await readDetail(win, card.href);
+      if (detail.stream) card.stream = detail.stream;
+      const cover = detail.poster || card.cover;
+      const data = await coverData(cover, card.href);
+      if (data) card.cover = data;
+      else if (detail.poster) card.cover = detail.poster;
+      push();
+    }
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
   }
   if (files.length) cache = { at: Date.now(), files };
   return files;
+}
+
+function readOnline(sender) {
+  if (cache.files.length && Date.now() - cache.at < 10 * 60 * 1000) {
+    if (sender && !sender.isDestroyed()) sender.send("pianxia:online-update", cache.files);
+    return Promise.resolve(cache.files);
+  }
+  if (!flight) {
+    flight = scan(sender).finally(() => { flight = null; });
+    return flight;
+  }
+  return flight.then((files) => {
+    if (sender && !sender.isDestroyed()) sender.send("pianxia:online-update", files);
+    return files;
+  });
 }
 
 module.exports = { readOnline };
