@@ -15,6 +15,15 @@ let restartTimer = null;
 let restarts = 0;
 let startedAt = 0;
 
+function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === "win32") {
+    try { spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); } catch { /* already gone */ }
+    return;
+  }
+  try { process.kill(pid); } catch { /* already gone */ }
+}
+
 function logFile(userData) {
   return path.join(userData, "local-server.log");
 }
@@ -190,11 +199,8 @@ function stopLocalService() {
   child = null;
   adoptedPid = 0;
   state = { ...state, ok: false, url: "", port: 0 };
-  if (proc && !proc.killed) {
-    try { proc.kill(); } catch { /* already gone */ }
-  } else if (pid) {
-    try { process.kill(pid); } catch { /* already gone */ }
-  }
+  if (proc && !proc.killed) killTree(proc.pid);
+  else killTree(pid);
   return new Promise((resolve) => {
     if (!pid || !alive(pid)) {
       resolve();
@@ -208,7 +214,7 @@ function stopLocalService() {
     }, 100);
     setTimeout(() => {
       clearInterval(timer);
-      try { process.kill(pid); } catch { /* already gone */ }
+      try { killTree(pid); } catch { /* already gone */ }
       resolve();
     }, 2500);
   });

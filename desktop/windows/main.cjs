@@ -95,6 +95,12 @@ function createWindow() {
     },
   });
   rememberWindow(win);
+  win.on("closed", () => {
+    for (const other of BrowserWindow.getAllWindows()) {
+      if (other.isDestroyed()) continue;
+      try { other.destroy(); } catch { /* already gone */ }
+    }
+  });
   if (saved.maximized) {
     win.maximize();
     win.show();
@@ -167,10 +173,18 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
+    const wins = BrowserWindow.getAllWindows().filter((item) => !item.isDestroyed());
+    const visible = wins.find((item) => item.isVisible() || item.isMinimized());
+    if (visible) {
+      if (visible.isMinimized()) visible.restore();
+      visible.show();
+      visible.focus();
+      return;
+    }
+    if (!app.isReady() || !wins.length) return;
+    shutDown();
+    app.relaunch();
+    app.exit(0);
   });
 
   app.whenReady().then(async () => {
@@ -215,7 +229,11 @@ if (!gotLock) {
   });
 }
 
+let quitting = false;
+
 function shutDown() {
+  if (quitting) return;
+  quitting = true;
   try { stopGrokTunnel(); } catch { /* 通道沒開 */ }
   try { stopLocalService(); } catch { /* 本機服務已停 */ }
   try { stopMediaProxy(); } catch { /* 媒體代理已停 */ }

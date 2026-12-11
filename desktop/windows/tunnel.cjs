@@ -121,9 +121,12 @@ function stopGrokTunnel() {
   const proc = child;
   child = null;
   publicUrl = "";
-  if (proc && !proc.killed) {
-    try { proc.kill(); } catch { /* already gone */ }
+  if (!proc || proc.killed || !proc.pid) return;
+  if (process.platform === "win32") {
+    try { spawn("taskkill.exe", ["/PID", String(proc.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); } catch { /* already gone */ }
+    return;
   }
+  try { proc.kill(); } catch { /* already gone */ }
 }
 
 module.exports = { openGrokTunnel, stopGrokTunnel };
