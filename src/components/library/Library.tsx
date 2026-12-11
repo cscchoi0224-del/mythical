@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -124,6 +124,9 @@ export function Library() {
 		name: "常用"
 	}]);
 	const [files, setFiles] = useState([]);
+	const [homeLane, setHomeLane] = useState("all");
+	const [homeLocal, setHomeLocal] = useState([]);
+	const homeGen = useRef(0);
 	const [quota, setQuota] = useState(null);
 	const [query, setQuery] = useState("");
 	const [searchFilter, setSearchFilter] = useState("");
@@ -354,6 +357,90 @@ export function Library() {
 			setLocalPaging(false);
 		}
 	}, []);
+	const fillHomeLocal = useCallback(async (gen) => {
+		try {
+			const downloads = await loadDownloads();
+			const saved = downloads.readDownloadPath();
+			const listDir = desktopBridge()?.listDir;
+			if (saved && listDir) {
+				const queue = [""];
+				const seen = new Set();
+				const found = [];
+				while (queue.length && homeGen.current === gen) {
+					const relative = queue.shift();
+					let offset = 0;
+					let done = false;
+					while (!done && homeGen.current === gen) {
+						const page = asLocalPage(await listDir({
+							directory: saved.path,
+							relative,
+							limit: LOCAL_PAGE,
+							offset,
+							sort: "name"
+						}));
+						const batch = [];
+						for (const item of page.items) {
+							if (item.kind === "drive#folder") {
+								const child = relative ? `${relative}/${item.name}` : item.name;
+								if (!seen.has(child)) {
+									seen.add(child);
+									queue.push(child);
+								}
+							} else batch.push(localFileFrom(item, relative));
+						}
+						if (batch.length && homeGen.current === gen) {
+							found.push(...batch);
+							setHomeLocal(found.slice());
+						}
+						offset += page.items.length;
+						done = page.done || !page.items.length;
+					}
+				}
+				return;
+			}
+			const root = localRootRef.current ?? await downloads.readDownloadDir();
+			const permitted = root ? await downloads.grantDownloadDir(false) : null;
+			if (!permitted || homeGen.current !== gen) {
+				if (homeGen.current === gen) setHomeLocal([]);
+				return;
+			}
+			const found = [];
+			const walk = async (handle, prefix) => {
+				if (homeGen.current !== gen) return;
+				const listed = await downloads.listLocalDirectory(handle, prefix);
+				const batch = [];
+				const dirs = [];
+				for (const file of listed) {
+					if (file.kind === "drive#folder" && file.handle) dirs.push(file);
+					else if (file.kind === "drive#file") batch.push({
+						id: file.id,
+						name: file.name,
+						kind: file.kind,
+						size: file.size,
+						modifiedTime: file.modifiedTime,
+						thumbnailLink: file.thumbnailLink,
+						category: "",
+						mimeType: file.mimeType,
+						extension: file.extension,
+						duration: 0,
+						width: 0,
+						height: 0,
+						starred: false,
+						local: true,
+						localFile: file.localFile ?? null
+					});
+				}
+				if (batch.length && homeGen.current === gen) {
+					found.push(...batch);
+					setHomeLocal(found.slice());
+				}
+				for (const dir of dirs) await walk(dir.handle, dir.id);
+			};
+			await walk(permitted, "local-root");
+		} catch {
+			if (homeGen.current === gen) setHomeLocal([]);
+		}
+	}, []);
 	const noteAuth = useCallback((result) => {
 		if (result.creds) setCreds(result.creds);
 		if (result.code === "auth") expire();
@@ -448,7 +535,7 @@ export function Library() {
 			setFiles((current) => {
 				const next = mergeFiles(current, found);
 				publishList(listCache.current, page.navKey, next, page.done);
-				if (desktopBridge() && !page.navKey.startsWith("all:") && !page.navKey.startsWith("star:")) {
+				if (desktopBridge() && !page.navKey.startsWith("all:") && !page.navKey.startsWith("home:") && !page.navKey.startsWith("star:")) {
 					const shown = listCache.current.get(page.navKey);
 					if (shown) void writeCachedList(page.navKey, shown);
 				}
@@ -467,7 +554,7 @@ export function Library() {
 	}, []);
 	useEffect(() => {
 		const word = query.trim();
-		const cloud = view !== "local" && view !== "tags";
+		const cloud = view !== "local" && view !== "tags" && view !== "home";
 		searchLive.current = cloud && Boolean(word || searchFilter);
 		searchAbort.current?.abort();
 		if (!cloud || (!word && !searchFilter)) {
@@ -720,10 +807,15 @@ export function Library() {
 				setFiles(disk.files.slice(0, LIST_LIMIT));
 				setSettled(true);
 				setReadyKey(navKey);
-			}, view === "all" || view === "star");
+			}, view === "all" || view === "home" || view === "star");
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
-		const scope = view === "all" || view === "star" || view === "trash" ? view : "folder";
+		const scope = view === "home" ? "all" : view === "all" || view === "star" || view === "trash" ? view : "folder";
+		if (view === "home") {
+			const gen = ++homeGen.current;
+			setHomeLocal([]);
+			void fillHomeLocal(gen);
+		}
 		let current = creds;
 		let token = "";
 		const remember = (done) => {
@@ -776,7 +868,7 @@ export function Library() {
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
-				if (view === "all" && token.startsWith("walk:")) void moreCloud();
+				if ((view === "all" || view === "home") && token.startsWith("walk:")) void moreCloud();
 				return;
 			}
 			listCache.current.set(navKey, { files: incoming, done: !token });
@@ -812,7 +904,8 @@ export function Library() {
 		parentId,
 		pinAt,
 		sort,
-		view
+		view,
+		fillHomeLocal
 	]);
 	useEffect(() => {
 		if (!menu) {
@@ -1147,9 +1240,10 @@ export function Library() {
 			prefetching.current.delete(key);
 		});
 	}, [noteAuth]);
-	const cloudSearch = view !== "local" && view !== "tags" && Boolean(query.trim() || searchFilter);
-	const orderKey = cloudSearch || view === "all" ? "keep" : sort;
-	const visible = usePresentedFiles(cloudSearch ? searchHits : files, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
+	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
+	const orderKey = cloudSearch || view === "all" || (view === "home" && homeLane !== "local") ? "keep" : sort;
+	const shelfFiles = view !== "home" ? files : homeLane === "local" ? homeLocal : homeLane === "cloud" ? files : files.concat(homeLocal);
+	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
@@ -2398,7 +2492,11 @@ export function Library() {
 		}
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
-		const ids = queue.slice(0, 40).map((file) => file.id);
+		const ids = queue.filter((file) => !file.local).slice(0, 40).map((file) => file.id);
+		if (!ids.length) {
+			setNote("沒有可播放的雲端影片。");
+			return;
+		}
 		setBusy(true);
 		setNote("正在取得直鏈…");
 		const result = await pikpakOriginals({ data: {
@@ -2439,9 +2537,9 @@ export function Library() {
 		...pickedTagRows.map((tag) => ({ id: tag.id, name: tag.name }))
 	] : view === "local" ? localCrumbs : view === "pins" ? pinCrumbs : view === "folder" ? crumbs : [{
 		id: view,
-		name: view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
+		name: view === "home" ? "主頁" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
-	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? null : null;
+	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	layerRef.current = {
 		file: Boolean(fileMenu),
 		ask: deleteAsk,
@@ -2750,10 +2848,10 @@ export function Library() {
 							"aria-label": "片庫",
 							children: [
 								[
+									["home", "主頁", House],
 									["local", "本地", HardDrive],
 									["tags", "標籤", Tags],
 									["folder", "雲端", Cloud],
-									["all", "全部", LayoutGrid],
 									["star", "收藏", Star],
 									["pins", "常用", Pin]
 								].map(([id, label, Icon]) => /* @__PURE__ */ jsxs("button", {
@@ -3101,7 +3199,23 @@ export function Library() {
 					onCaptcha: setCaptchaUrl
 				}) }) }) : /* @__PURE__ */ jsxs("div", {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}`,
-					children: [frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
+					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
+						className: "home-lanes",
+						role: "tablist",
+						"aria-label": "主頁分類",
+						children: [
+							["all", "全部"],
+							["cloud", "雲端"],
+							["local", "本地"]
+						].map(([id, label]) => /* @__PURE__ */ jsx("button", {
+							type: "button",
+							role: "tab",
+							"aria-selected": homeLane === id,
+							className: `home-lane ${homeLane === id ? "is-on" : ""}`,
+							onClick: () => setHomeLane(id),
+							children: label
+						}, id))
+					}) : null, frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
 							tagBook,
 							typeName,
 							pickedTags,
@@ -3123,7 +3237,32 @@ export function Library() {
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
 					}) : null, !pageLeaving && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: cloudSearch ? "沒有找到檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? homeLane === "local" ? "本地還沒有檔案。" : homeLane === "cloud" ? "雲端還沒有檔案。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+					}) : null, frameView === "home" && homeLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
+						type: "button",
+						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
+						onClick: () => {
+							void (async () => {
+								try {
+									const downloads = await loadDownloads();
+									if (desktopBridge()?.pickFolder && !downloads.readDownloadPath()) {
+										const picked = await downloads.chooseDownloadPlace();
+										if (!picked?.path) return;
+									} else if (!desktopBridge()?.listDir) {
+										const handle = await downloads.grantDownloadDir(true);
+										if (!handle) return;
+										localRootRef.current = handle;
+									}
+									const gen = ++homeGen.current;
+									setHomeLocal([]);
+									void fillHomeLocal(gen);
+								} catch (error) {
+									if (error instanceof DOMException && error.name === "AbortError") return;
+									setNote("沒有選擇本地資料夾。");
+								}
+							})();
+						},
+						children: "選擇本地資料夾"
 					}) : null, frameView === "local" && localNeedsGrant ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",
@@ -3764,8 +3903,12 @@ export function Library() {
 								className: "h-11 rounded-lg bg-danger px-4 text-ink",
 								onClick: () => {
 									const mode = deleteAsk;
-									const ids = mode === "empty" ? files.map((file) => file.id) : selected.map((file) => file.id);
+									const ids = mode === "empty" ? files.filter((file) => !file.local).map((file) => file.id) : selected.filter((file) => !file.local).map((file) => file.id);
 									setDeleteAsk(false);
+									if (!ids.length) {
+										setNote("本地檔案不會從這裡刪除。");
+										return;
+									}
 									void runChunks((creds, fileIds) => mode === "trash" ? pikpakTrash({ data: {
 										creds,
 										fileIds
