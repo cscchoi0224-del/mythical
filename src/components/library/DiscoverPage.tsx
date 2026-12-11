@@ -29,6 +29,27 @@ function thumb(url: string) {
   return withAppPrefix(`/api/thumb?u=${encodeURIComponent(url)}`);
 }
 
+function sourceHref(id: string, code: string, href = "") {
+  if (href.startsWith("http")) return href;
+  const known = browserUrl(id, code);
+  if (known) return known;
+  if (id === "javdatabase") return `https://www.javdatabase.com/movies/${code.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/`;
+  if (id === "dmm") return `https://video.dmm.co.jp/av/list/?key=${encodeURIComponent(code)}`;
+  if (id === "r18") return `https://r18.dev/videos/vod/movies/detail/-/combine=${encodeURIComponent(code)}/`;
+  if (id === "fc2") {
+    const digits = code.match(/(\d{5,8})/)?.[1];
+    return digits ? `https://adult.contents.fc2.com/article/${digits}/` : "";
+  }
+  return "";
+}
+
+function openSource(href: string) {
+  if (!href) return;
+  const open = desktopBridge()?.browserOpen;
+  if (open) void open(href);
+  else window.open(href, "_blank", "noopener,noreferrer");
+}
+
 function applyEdits(work: WorkCard, edits: Record<string, Partial<WorkCard>>) {
   const patch = edits[work.code];
   if (!patch) return work;
@@ -328,11 +349,14 @@ export function DiscoverPage({
       </div>
       {result?.hits.length ? (
         <div className="flex flex-wrap gap-2">
-          {result.hits.map((hit) => (
-            <span key={hit.id} className={`rounded-full border px-2 py-1 text-xs ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} title={hit.reason}>
-              {hit.label} · {hit.ok ? "有資料" : hit.reason}
-            </span>
-          ))}
+          {result.hits.map((hit) => {
+            const href = sourceHref(hit.id, result.classified.code, hit.links?.[0]?.href || "");
+            return (
+              <button key={hit.id} type="button" disabled={!href} className={`h-8 rounded-full border px-3 text-xs disabled:opacity-70 ${hit.ok ? "border-brass text-brass" : "border-line text-mist"}`} onClick={() => openSource(href)}>
+                {hit.label}
+              </button>
+            );
+          })}
         </div>
       ) : null}
       {work && raw && result ? (
@@ -422,11 +446,6 @@ export function DiscoverPage({
               {work.comments.map((comment) => <p key={comment.author + comment.text} className="text-sm text-ivory">{comment.author}：{comment.text}</p>)}
             </div>
           ) : null}
-          {work.links.length ? (
-            <div className="flex flex-wrap gap-3 md:col-span-2">
-              {work.links.map((link) => <a key={link.href} href={link.href} target="_blank" rel="noreferrer" className="text-sm text-brass">{link.label}</a>)}
-            </div>
-          ) : null}
         </article>
       ) : null}
     </div>
@@ -456,10 +475,13 @@ function KiteList({
         <div key={group.quality} className="mt-2">
           <p className="text-xs text-ivory">{group.quality}</p>
           {group.rows.length ? group.rows.map((row) => (
-            <div key={row.magnet} className="mt-1 flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</span>
-              <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-2 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
-              <button type="button" className="h-8 shrink-0 rounded-lg border border-line px-2 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+            <div key={row.magnet} className="mt-1">
+              <p className="truncate text-xs text-mist" title={row.name}>{row.name}{row.size ? ` · ${row.size}` : ""}</p>
+              <div className="mt-1 flex gap-2">
+                <input readOnly value={row.magnet} onFocus={(event) => event.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink px-2 font-mono text-xs text-ivory outline-none" />
+                <button type="button" className="h-9 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onCopy(row.magnet)}>複製</button>
+                <button type="button" className="h-9 shrink-0 rounded-lg border border-line px-3 text-xs text-ivory" onClick={() => onSave(row.magnet)}>存入</button>
+              </div>
             </div>
           )) : <p className="mt-1 text-xs text-mist">沒有</p>}
         </div>
