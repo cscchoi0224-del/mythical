@@ -2711,6 +2711,7 @@ export function Library() {
 				children: /* @__PURE__ */ jsxs("div", {
 					className: "shelf-rail-panel",
 					children: [
+						/* @__PURE__ */ jsx("span", { className: "shelf-rail-wash", "aria-hidden": true }),
 						/* @__PURE__ */ jsxs("div", {
 							className: "shelf-rail-head",
 							children: [
