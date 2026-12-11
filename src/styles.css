@@ -378,13 +378,14 @@ html[data-theme="light"] {
   display: grid;
   grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   column-gap: 0.75rem;
 }
 .shelf-pane.is-discover > .home-lanes {
   grid-column: 1;
   grid-row: 1;
   width: 100%;
+  align-self: center;
 }
 .discover-page {
   display: contents;
@@ -398,6 +399,7 @@ html[data-theme="light"] {
 .discover-body {
   grid-column: 1 / -1;
   grid-row: 2;
+  align-self: start;
   min-height: 0;
   overflow: auto;
 }
