@@ -24,7 +24,7 @@ export function LinkMode() {
   ].filter(Boolean).join(" ");
 
   return (
-    <div className="pointer-events-none fixed bottom-3 left-3 z-30 flex max-w-[16rem] flex-col gap-1">
+    <div className="link-chip pointer-events-none fixed bottom-3 z-30 flex max-w-[16rem] flex-col gap-1">
       <p
         className={`pointer-events-auto rounded-full border px-3 py-1 text-xs ${failed ? "border-[#e07a5f] text-[#e07a5f]" : local ? "border-[#d4a15a] text-[#d4a15a]" : "border-[#3c342c] text-[#b7ab9d]"} bg-[#14120e]/90`}
         title={detail}

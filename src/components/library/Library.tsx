@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { CheckCheck, ChevronRight, ClipboardPaste, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, Image, ListVideo, Magnet, Menu, Pencil, Pin, RefreshCw, Scissors, Search, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { CheckCheck, ClipboardPaste, Cloud, Copy, Download, Folder, FolderInput, FolderOpen, FolderPlus, HardDrive, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
 const MagnetsPage = lazy(() => import("@/components/magnets").then((mod) => ({ default: mod.MagnetsPage })));
 const FilmSheet = lazy(() => import("@/components/film-sheet").then((mod) => ({ default: mod.FilmSheet })));
@@ -155,8 +155,14 @@ export function Library() {
 	const [renaming, setRenaming] = useState("");
 	const [deleteAsk, setDeleteAsk] = useState(false);
 	const [tagWipe, setTagWipe] = useState("");
-	const [menuOpen, setMenuOpen] = useState(false);
 	const [navOpen, setNavOpen] = useState(true);
+	useEffect(() => {
+		if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+	}, []);
+	useEffect(() => {
+		document.documentElement.style.setProperty("--phoenix-rail", navOpen ? "15.5rem" : "4.75rem");
+		return () => document.documentElement.style.removeProperty("--phoenix-rail");
+	}, [navOpen]);
 	const [desktop, setDesktop] = useState(false);
 	const [shownView, setShownView] = useState("folder");
 	const [shownPlace, setShownPlace] = useState("");
@@ -1388,9 +1394,9 @@ export function Library() {
 		}, 180);
 	}
 	async function enterLocal() {
-		setMenuOpen(false);
 		showPanel("");
 		setQuery("");
+		if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
 		try {
 			const downloads = await loadDownloads();
 			let saved = downloads.readDownloadPath();
@@ -2660,7 +2666,7 @@ export function Library() {
 		onUnpin: (id) => removePin(id)
 	};
 	return /* @__PURE__ */ jsxs("div", {
-		className: `shelf-app relative flex h-dvh max-h-dvh flex-col bg-ink text-ivory ${desktop ? "is-desktop" : ""}`,
+		className: `shelf-app relative flex h-dvh max-h-dvh bg-ink text-ivory ${desktop ? "is-desktop" : ""}`,
 		onDragEnter: (event) => {
 			if (!dragHasFiles(event)) return;
 			event.preventDefault();
@@ -2694,78 +2700,86 @@ export function Library() {
 					children: "放開即可上傳到這個資料夾"
 				})
 			}) : null,
-			/* @__PURE__ */ jsx("header", {
-				className: "relative z-20 shrink-0 border-b border-line bg-ink/95 backdrop-blur",
+			/* @__PURE__ */ jsx("button", {
+				type: "button",
+				className: "shelf-rail-veil",
+				"aria-label": "收合選單",
+				onClick: () => setNavOpen(false)
+			}),
+			/* @__PURE__ */ jsx("aside", {
+				className: `shelf-rail ${navOpen ? "is-open" : ""}`,
 				children: /* @__PURE__ */ jsxs("div", {
-					className: "flex items-center gap-2 px-3 py-3 sm:px-5",
+					className: "shelf-rail-panel",
 					children: [
-						/* @__PURE__ */ jsx(RealmSwitch, {}),
 						/* @__PURE__ */ jsxs("div", {
-							className: "ml-auto flex items-center gap-1",
-							children: [/* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "grid size-11 place-items-center rounded-lg lg:hidden",
-								"aria-label": "選單",
-								onClick: () => setMenuOpen((v) => !v),
-								children: /* @__PURE__ */ jsx(Menu, { className: "size-5" })
-							}), /* @__PURE__ */ jsx("div", {
-								className: `nav-clip ${navOpen ? "is-open" : ""}`,
-								children: /* @__PURE__ */ jsxs("nav", {
-								className: `${menuOpen ? "flex" : "hidden"} absolute inset-x-0 top-full flex-col gap-1 border-b border-line bg-panel p-2 lg:static lg:flex lg:flex-row lg:border-0 lg:bg-transparent lg:p-0`,
-								children: [/* @__PURE__ */ jsx("button", {
+							className: "shelf-rail-head",
+							children: [
+								/* @__PURE__ */ jsx(RealmSwitch, {}),
+								/* @__PURE__ */ jsx("button", {
 									type: "button",
-									onClick: () => void enterLocal(),
-									className: `h-10 rounded-lg border px-3 text-sm ${view === "local" ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-ivory"}`,
-									children: "本地"
-								}), /* @__PURE__ */ jsx("button", {
+									className: "shelf-rail-toggle",
+									"aria-label": navOpen ? "收合選單" : "展開選單",
+									"aria-expanded": navOpen,
+									onClick: () => setNavOpen((open) => !open),
+									children: /* @__PURE__ */ jsx(PanelLeft, { className: "size-4" })
+								})
+							]
+						}),
+						/* @__PURE__ */ jsxs("nav", {
+							className: "shelf-rail-nav",
+							"aria-label": "片庫",
+							children: [
+								[
+									["local", "本地", HardDrive],
+									["tags", "標籤", Tags],
+									["folder", "雲端", Cloud],
+									["all", "全部", LayoutGrid],
+									["star", "收藏", Star],
+									["pins", "常用", Pin]
+								].map(([id, label, Icon]) => /* @__PURE__ */ jsxs("button", {
 									type: "button",
+									title: label,
+									"aria-label": label,
+									"aria-current": view === id ? "page" : undefined,
+									className: `shelf-rail-item ${view === id ? "is-on" : ""}`,
 									onClick: () => {
+										if (id === "local") {
+											void enterLocal();
+											return;
+										}
 										showPanel("");
-										setView("tags");
-										setMenuOpen(false);
+										setView(id);
 										setQuery("");
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
 									},
-									className: `h-10 rounded-lg border px-3 text-sm ${view === "tags" ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-ivory"}`,
-									children: "標籤"
-								}), [
-										["folder", "雲端"],
-										["all", "全部"],
-										["star", "收藏"],
-										["pins", "常用"]
-									].map(([id, label]) => /* @__PURE__ */ jsx("button", {
-										type: "button",
-										onClick: () => {
-											showPanel("");
-											setView(id);
-											setMenuOpen(false);
-											setQuery("");
-										},
-										className: `h-10 rounded-lg border px-3 text-sm ${view === id ? "border-brass bg-[#3a2e22] text-brass" : "border-line text-ivory"}`,
-										children: label
-									}, id)),
-									/* @__PURE__ */ jsx("button", {
-										type: "button",
-										className: "h-10 rounded-lg border border-line px-3 text-sm",
-										onClick: () => {
-											setMenu("share");
-											setMenuOpen(false);
-										},
-										children: "分享"
-									})
-								]
-							})
-							}), /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "hidden size-10 place-items-center rounded-lg border border-line lg:grid",
-								"aria-label": navOpen ? "收合選單" : "打開選單",
-								"aria-expanded": navOpen,
-								onClick: () => setNavOpen((open) => !open),
-								children: /* @__PURE__ */ jsx(ChevronRight, { className: `nav-chevron size-4 ${navOpen ? "is-open" : ""}` })
-							})]
+									children: [
+										/* @__PURE__ */ jsx(Icon, { className: `size-5 shrink-0 ${id === "star" && view === "star" ? "fill-current" : ""}` }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: label })
+									]
+								}, id)),
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "分享",
+									"aria-label": "分享",
+									"aria-pressed": menu === "share",
+									className: `shelf-rail-item ${menu === "share" ? "is-on" : ""}`,
+									onClick: () => {
+										setMenu("share");
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+									},
+									children: [
+										/* @__PURE__ */ jsx(Share2, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "分享" })
+									]
+								})
+							]
 						})
 					]
 				})
 			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: "shelf-stage flex min-h-0 min-w-0 flex-1 flex-col",
+				children: [
 			/* @__PURE__ */ jsx("div", {
 				className: "z-10 shrink-0 border-b border-line bg-ink/95 backdrop-blur",
 				children: /* @__PURE__ */ jsxs("div", {
@@ -2939,7 +2953,6 @@ export function Library() {
 									onClick: () => {
 										showPanel("");
 										setView("trash");
-										setMenuOpen(false);
 										setQuery("");
 									},
 									children: /* @__PURE__ */ jsx(Trash2, { className: "size-4" })
@@ -3131,6 +3144,8 @@ export function Library() {
 					})]
 				})
 				})
+			})
+			]
 			}),
 			/* 右鍵選單留在這裡：它同時用到剪貼簿、標籤與移動，拆出去只是把同一包狀態再傳一次。 */ fileMenu ? /* @__PURE__ */ jsx("div", {
 				className: "fixed inset-0 z-50",

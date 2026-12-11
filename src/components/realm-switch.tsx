@@ -17,9 +17,9 @@ export function RealmSwitch({ size = "bar" }: { size?: "bar" | "hero" }) {
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-2 text-left">
+    <div className="realm-mark flex min-w-0 items-center gap-2.5 text-left">
       <img src={icon} alt="" decoding="async" className="size-6 shrink-0 rounded-md" />
-      <span className="truncate font-display text-lg leading-tight text-ivory">{name}</span>
+      <span className="realm-name truncate font-display text-lg leading-tight text-ivory">{name}</span>
     </div>
   );
 }
