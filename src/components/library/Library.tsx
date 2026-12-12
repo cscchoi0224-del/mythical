@@ -202,7 +202,7 @@ export function Library() {
 	const [searchHits, setSearchHits] = useState([]);
 	const [searchBusy, setSearchBusy] = useState(false);
 	const [searchHistory, setSearchHistory] = useState([]);
-	const [view, setView] = useState("folder");
+	const [view, setView] = useState("home");
 	const [settled, setSettled] = useState(false);
 	const [error, setError] = useState("");
 	const [captchaUrl, setCaptchaUrl] = useState("");
@@ -253,7 +253,7 @@ export function Library() {
 		return () => document.documentElement.style.removeProperty("--phoenix-rail");
 	}, [navOpen]);
 	const [desktop, setDesktop] = useState(false);
-	const [shownView, setShownView] = useState("folder");
+	const [shownView, setShownView] = useState("home");
 	const [shownPlace, setShownPlace] = useState("");
 	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
@@ -286,14 +286,14 @@ export function Library() {
 	const searchPage = useRef(null);
 	const searchLive = useRef(false);
 	const filesRef = useRef([]);
-	const viewRef = useRef("folder");
+	const viewRef = useRef("home");
 	const navKeyRef = useRef("");
 	const readyRef = useRef("");
 	const placeReady = useRef(false);
 	const pageShot = useRef({ query: "", sort: "new", tags: [] });
 	const thumbStop = useRef(null);
 	const historyRef = useRef([{
-		view: "folder",
+		view: "home",
 		crumbs: [{
 			id: "",
 			name: "雲端"
