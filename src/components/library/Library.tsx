@@ -3304,15 +3304,6 @@ export function Library() {
 					children: "放開即可上傳到這個資料夾"
 				})
 			}) : null,
-			/* @__PURE__ */ jsxs("div", {
-				className: "sun-field",
-				"aria-hidden": true,
-				children: [
-					/* @__PURE__ */ jsx("span", {}),
-					/* @__PURE__ */ jsx("span", {}),
-					/* @__PURE__ */ jsx("span", {})
-				]
-			}),
 			/* @__PURE__ */ jsx("button", {
 				type: "button",
 				className: "shelf-rail-veil",
@@ -3324,6 +3315,7 @@ export function Library() {
 				children: /* @__PURE__ */ jsxs("div", {
 					className: "shelf-rail-panel",
 					children: [
+						/* @__PURE__ */ jsx("span", { className: "shelf-rail-wash", "aria-hidden": true }),
 						/* @__PURE__ */ jsxs("div", {
 							className: "shelf-rail-head",
 							children: [
