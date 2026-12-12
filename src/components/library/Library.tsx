@@ -2314,7 +2314,6 @@ export function Library() {
 			for (let index = 0; index < jobs.length; index += 2) {
 				const slice = jobs.slice(index, index + 2);
 				setNote(`正在讀取 AV 標籤 ${Math.min(index + slice.length, jobs.length)}/${jobs.length}`);
-				for (const job of slice) rememberShelf(job.file, "AV");
 				const pending = slice.filter((job) => !avReady(readTagBook(), job.file));
 				const done = await Promise.all(pending.map(async (job) => {
 					try {

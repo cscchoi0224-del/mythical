@@ -1,3 +1,5 @@
+import { performerClipName } from "@/lib/discover/kind";
+
 const KEY = "phoenix-tags";
 
 export type TagType = { id: string; name: string };
@@ -107,8 +109,8 @@ export function readTagBook(): TagBook {
       kind: "drive#file" as const,
       thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
       tagIds: film.tagIds.filter((id) => tagIds.has(id)),
-      shelf: cleanShelf(film.shelf),
-      avReady: Boolean(film.avReady),
+      shelf: performerClipName(film.name) && film.shelf === "AV" ? "" : cleanShelf(film.shelf),
+      avReady: performerClipName(film.name) && film.shelf === "AV" ? false : Boolean(film.avReady),
     })).filter(keepFilm);
     return { types: namedTypes, tags, films };
   } catch {
