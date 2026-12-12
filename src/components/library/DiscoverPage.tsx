@@ -415,6 +415,7 @@ export function WorkLookupSheet({
   onStar,
   tags = [],
   onAddTag,
+  onPickTag,
   onAvTags,
   onOpenLibrary,
 }: {
@@ -430,6 +431,7 @@ export function WorkLookupSheet({
   onStar?: () => void;
   tags?: SheetTag[];
   onAddTag?: () => void;
+  onPickTag?: (tag: { id?: string; name: string; type?: string }) => void;
   onAvTags?: (names: string[]) => void;
   onOpenLibrary?: (code: string) => void;
 }) {
@@ -567,6 +569,7 @@ export function WorkLookupSheet({
       onStar={keep}
       onRate={rate}
       onAddTag={onAddTag}
+      onPickTag={onPickTag}
       onThumb={onThumb}
       onOpenLibrary={work && onOpenLibrary ? () => onOpenLibrary(work.code) : undefined}
     />,
@@ -614,7 +617,7 @@ function whenText(value?: string) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function FileBrief({ file, tags, onAddTag, poster, onThumb }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; poster: string; onThumb?: () => void }) {
+function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; onPickTag?: (tag: SheetTag) => void; poster: string; onThumb?: () => void }) {
   const rows = [
     ["位置", file.local ? "本地" : "雲端"],
     ["大小", sizeText(file.size)],
@@ -649,7 +652,7 @@ function FileBrief({ file, tags, onAddTag, poster, onThumb }: { file: SheetFile;
         {tags.length ? (
           <div className="mt-2 flex flex-wrap gap-2">
             {tags.map((tag) => (
-              <span key={tag.id} className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory">{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</span>
+              <button key={tag.id} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag?.(tag)}>{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</button>
             ))}
           </div>
         ) : <p className="mt-1 text-sm text-mist">還沒有標籤。</p>}
@@ -684,6 +687,7 @@ function WorkSheet({
   onStar,
   onRate,
   onAddTag,
+  onPickTag,
   onThumb,
   onOpenLibrary,
 }: {
@@ -711,6 +715,7 @@ function WorkSheet({
   onStar: () => void;
   onRate: (score: number) => void;
   onAddTag?: () => void;
+  onPickTag?: (tag: { id?: string; name: string; type?: string }) => void;
   onThumb?: () => void;
   onOpenLibrary?: () => void;
 }) {
@@ -741,7 +746,7 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {file && !work && !busy ? (
-            <FileBrief file={file} tags={tags} onAddTag={onAddTag} poster={poster} onThumb={onThumb} />
+            <FileBrief file={file} tags={tags} onAddTag={onAddTag} onPickTag={onPickTag} poster={poster} onThumb={onThumb} />
           ) : !work ? (
             <div>
               <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
@@ -794,10 +799,13 @@ function WorkSheet({
                       <p className="mt-1 select-text text-sm text-ivory">{work.date}</p>
                     </div>
                   </div>
-                  {genreTags.length ? (
+                  {genreTags.length || tags.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {genreTags.map((name) => (
-                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
+                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag ? onPickTag({ name, type: "AV" }) : onSearch(name)}>{name}</button>
+                      ))}
+                      {tags.filter((tag) => !genreTags.includes(tag.name)).map((tag) => (
+                        <button key={tag.id} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag?.(tag)}>{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</button>
                       ))}
                     </div>
                   ) : null}

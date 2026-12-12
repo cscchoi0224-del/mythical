@@ -2618,6 +2618,30 @@ export function Library() {
 		setWorkFile(file);
 		setWorkQuery(codeInName(String(file?.name || "")));
 	}
+	function openTagFilter(tag) {
+		const name = String(tag?.name || "").trim();
+		let id = String(tag?.id || "");
+		if (!id && name) {
+			let book = readTagBook();
+			const typeName = tag?.type || "AV";
+			const type = book.types.find((item) => item.name === typeName);
+			id = book.tags.find((item) => item.typeId === type?.id && item.name === name)?.id || "";
+			if (!id && detailFile && typeName === "AV") {
+				const next = applyAvTags(book, detailFile, [name]);
+				if (next !== book) saveTags(next);
+				book = readTagBook();
+				const made = book.types.find((item) => item.name === "AV");
+				id = book.tags.find((item) => item.typeId === made?.id && item.name === name)?.id || "";
+			}
+		}
+		if (!id) return;
+		setWorkQuery("");
+		setWorkFile(null);
+		setQuery("");
+		showPanel("");
+		setPickedTags([id]);
+		setView("tags");
+	}
 	function doubleCard(file) {
 		if (clickTimer.current) {
 			window.clearTimeout(clickTimer.current);
@@ -3984,6 +4008,7 @@ export function Library() {
 				onStar: () => toggleStar(detailFile),
 				tags: tagsOn(detailFile),
 				onAddTag: () => setTagPanel([detailFile]),
+				onPickTag: (tag) => openTagFilter(tag),
 				onAvTags: (names) => rememberAvTags(detailFile, names),
 				onClose: () => {
 					setWorkQuery("");
