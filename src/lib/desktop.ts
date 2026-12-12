@@ -99,8 +99,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.89/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.89/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.90/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.90/windows-web.zip";
 
 function isLoopback(url: string) {
   try {
@@ -163,6 +163,13 @@ export function bindPlayerDock(open: (title: string) => Promise<DockRect | null>
 
 export async function desktopPlay(body: DesktopPlayBody) {
   const bridge = desktopBridge();
+  shutDock();
+  if (bridge?.closeEmbed) await bridge.closeEmbed();
+  return bridge?.play ? bridge.play(body) : null;
+}
+
+export async function desktopPlayEmbedded(body: DesktopPlayBody) {
+  const bridge = desktopBridge();
   if (bridge?.playEmbed) {
     try {
       const rect = await openDock(body.titles?.[0] || "影片");
@@ -170,12 +177,11 @@ export async function desktopPlay(body: DesktopPlayBody) {
         const embedded = await bridge.playEmbed({ ...body, rect });
         if (embedded?.ok) return embedded;
       }
-    } catch { /* 嵌不進去就用原來的視窗 */ }
+    } catch { /* 嵌不進去就用全螢幕 */ }
     shutDock();
-    void bridge.closeEmbed?.();
+    if (bridge.closeEmbed) await bridge.closeEmbed();
   }
-  const play = bridge?.play;
-  return play ? play(body) : null;
+  return bridge?.play ? bridge.play(body) : null;
 }
 
 export async function desktopPlayBlob(

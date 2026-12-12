@@ -420,6 +420,8 @@ export function WorkLookupSheet({
   shelf = "",
   onAvTags,
   onOpenLibrary,
+  playerRef = null,
+  playerSrc = "",
 }: {
   query: string;
   file?: SheetFile | null;
@@ -438,6 +440,8 @@ export function WorkLookupSheet({
   shelf?: string;
   onAvTags?: (work: { tags?: string[]; actresses?: string[]; studio?: string }) => void;
   onOpenLibrary?: (code: string) => void;
+  playerRef?: { current: HTMLDivElement | null } | null;
+  playerSrc?: string;
 }) {
   const [code, setCode] = useState(query);
   const [result, setResult] = useState<LookupResult | null>(null);
@@ -585,6 +589,8 @@ export function WorkLookupSheet({
       detected={detected}
       onThumb={onThumb}
       onOpenLibrary={work && onOpenLibrary ? () => onOpenLibrary(work.code) : undefined}
+      playerRef={playerRef}
+      playerSrc={playerSrc}
     />,
     document.body,
   );
@@ -764,6 +770,8 @@ function WorkSheet({
   detected = false,
   onThumb,
   onOpenLibrary,
+  playerRef = null,
+  playerSrc = "",
 }: {
   code: string;
   work: WorkCard | null;
@@ -795,6 +803,8 @@ function WorkSheet({
   detected?: boolean;
   onThumb?: () => void;
   onOpenLibrary?: () => void;
+  playerRef?: { current: HTMLDivElement | null } | null;
+  playerSrc?: string;
 }) {
   const genreTags = work ? tagNames(work.tags) : [];
   return (
@@ -822,6 +832,11 @@ function WorkSheet({
           </button>
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
+          {playerRef ? (
+            <div ref={playerRef} className="mb-4 aspect-video w-full overflow-hidden rounded-xl bg-black">
+              {playerSrc ? <video src={playerSrc} className="h-full w-full bg-black" controls autoPlay /> : null}
+            </div>
+          ) : null}
           {file && !work && !busy ? (
             <FileBrief file={file} tags={tags} onAddTag={onAddTag} onPickTag={onPickTag} poster={poster} onThumb={onThumb} detected={detected} shelf={shelf} onShelf={onShelf} />
           ) : !work ? (

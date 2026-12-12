@@ -30,7 +30,7 @@ const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((m
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
-import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayEmbedded, desktopShellUpdate } from "@/lib/desktop";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -237,6 +237,7 @@ export function Library() {
 	const [shareSession, setShareSession] = useState(null);
 	const [note, setNote] = useState("");
 	const [dockTitle, setDockTitle] = useState("");
+	const [dockSrc, setDockSrc] = useState("");
 	const dockRef = useRef(null);
 	useEffect(() => {
 		const unbind = bindPlayerDock(async (title) => {
@@ -254,7 +255,7 @@ export function Library() {
 		};
 	}, []);
 	useEffect(() => {
-		if (!dockTitle) return;
+		if (!dockTitle || dockSrc) return;
 		const node = dockRef.current;
 		if (!node) return;
 		let frame = 0;
@@ -286,7 +287,7 @@ export function Library() {
 			window.removeEventListener("resize", schedule);
 			window.clearInterval(timer);
 		};
-	}, [dockTitle]);
+	}, [dockTitle, dockSrc]);
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState({});
@@ -401,6 +402,7 @@ export function Library() {
 	const coverPool = useRef(/* @__PURE__ */ new Map());
 	const quotaRef = useRef(null);
 	const clickTimer = useRef(null);
+	const detailPlayAt = useRef(0);
 	const skipOpen = useRef(false);
 	const marqueeMoved = useRef(false);
 	const moveIds = useRef([]);
@@ -2579,7 +2581,7 @@ export function Library() {
 			parentId: preferredFolder("")
 		} }), "已儲存");
 	}
-	async function playOnline(file) {
+	async function playOnline(file, where = "window") {
 		let stream = file.stream || "";
 		let cover = "";
 		if (!stream && file.pageUrl && desktopBridge()?.onlineResolve) {
@@ -2596,7 +2598,7 @@ export function Library() {
 			return;
 		}
 		setNote("正在打開…");
-		const local = await desktopPlay({
+		const local = await (where === "page" ? desktopPlayEmbedded : desktopPlay)({
 			urls: [stream],
 			titles: [file.name],
 			referrer: file.pageUrl,
@@ -2605,14 +2607,29 @@ export function Library() {
 		});
 		setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
 	}
-	async function playFile(file) {
+	function rememberDockSrc(next) {
+		setDockSrc((current) => {
+			if (current && current !== next) URL.revokeObjectURL(current);
+			return next || "";
+		});
+	}
+	function closeDetail() {
+		setWorkQuery("");
+		setWorkFile(null);
+		setDockTitle("");
+		rememberDockSrc("");
+		void desktopBridge()?.closeEmbed?.();
+	}
+	async function playFile(file, where = "window") {
+		if (where === "page") openLibraryDetail(file);
 		if (file.online) {
-			await playOnline(file);
+			await playOnline(file, where);
 			return;
 		}
+		const play = where === "page" ? desktopPlayEmbedded : desktopPlay;
 		if (file.localPath && desktopBridge()?.play) {
 			setNote("正在打開…");
-			const local = await desktopPlay({
+			const local = await play({
 				urls: [file.localPath],
 				titles: [file.name],
 				theme,
@@ -2622,6 +2639,12 @@ export function Library() {
 			return;
 		}
 		if (file.localFile) {
+			if (where === "page") {
+				rememberDockSrc(URL.createObjectURL(file.localFile));
+				setDockTitle(file.name || "影片");
+				setNote("");
+				return;
+			}
 			setOpen({
 				...file,
 				localPlay: URL.createObjectURL(file.localFile)
@@ -2647,9 +2670,13 @@ export function Library() {
 			theme,
 			...picturePayload()
 		};
-		const local = await desktopPlay(payload);
+		const local = await play(payload);
 		if (local?.ok) {
 			setNote([local.dlss, local.hdr].filter(Boolean).join(" "));
+			return;
+		}
+		if (where === "page") {
+			setNote(local?.message || "沒有在詳情頁打開。");
 			return;
 		}
 		setWebPlay({
@@ -2657,6 +2684,17 @@ export function Library() {
 			index: 0
 		});
 		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
+	}
+	function openInDetail(file) {
+		if (file.kind === "drive#folder") return;
+		const now = Date.now();
+		if (now - detailPlayAt.current < 500) return;
+		detailPlayAt.current = now;
+		if (isVideo(file) || file.online) {
+			void playFile(file, "page");
+			return;
+		}
+		openLibraryDetail(file);
 	}
 	function clickCard(file) {
 		if (file.kind === "drive#folder") {
@@ -2666,8 +2704,7 @@ export function Library() {
 		if (clickTimer.current) {
 			window.clearTimeout(clickTimer.current);
 			clickTimer.current = null;
-			if (file.online) void playFile(file);
-			else openLibraryDetail(file);
+			openInDetail(file);
 			return;
 		}
 		clickTimer.current = window.setTimeout(() => {
@@ -2709,8 +2746,7 @@ export function Library() {
 			}
 		}
 		if (!id) return;
-		setWorkQuery("");
-		setWorkFile(null);
+		closeDetail();
 		setQuery("");
 		showPanel("");
 		setPickedTags([id]);
@@ -2723,11 +2759,7 @@ export function Library() {
 			clickTimer.current = null;
 		}
 		if (file.kind === "drive#folder") return;
-		if (file.online) {
-			void playFile(file);
-			return;
-		}
-		openLibraryDetail(file);
+		openInDetail(file);
 	}
 	function closeSlides() {
 		setSlides((current) => {
@@ -3213,28 +3245,6 @@ export function Library() {
 			});
 		},
 		children: [
-			dockTitle ? /* @__PURE__ */ jsxs("div", {
-				className: "fixed top-3 right-3 bottom-3 z-30 flex w-[min(54vw,1040px)] flex-col overflow-hidden rounded-2xl border border-line bg-ink/95 shadow-[0_16px_50px_rgba(0,0,0,0.45)]",
-				children: [
-					/* @__PURE__ */ jsxs("div", {
-						className: "flex h-11 shrink-0 items-center gap-3 px-3",
-						children: [
-							/* @__PURE__ */ jsx("p", { className: "min-w-0 flex-1 truncate text-sm", children: dockTitle }),
-							/* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "grid size-8 place-items-center rounded-lg border border-line",
-								"aria-label": "關閉播放器",
-								onClick: () => {
-									setDockTitle("");
-									void desktopBridge()?.closeEmbed?.();
-								},
-								children: /* @__PURE__ */ jsx(X, { className: "size-4" })
-							})
-						]
-					}),
-					/* @__PURE__ */ jsx("div", { ref: dockRef, className: "min-h-0 flex-1 bg-black" })
-				]
-			}) : null,
 			dragOver ? /* @__PURE__ */ jsx("div", {
 				className: "pointer-events-none absolute inset-0 z-40 grid place-items-center bg-ink/75",
 				children: /* @__PURE__ */ jsx("p", {
@@ -4113,10 +4123,9 @@ export function Library() {
 				onShelf: (name) => rememberShelf(detailFile, name),
 				shelf: filmShelf(tagBook, detailFile),
 				onAvTags: (work) => rememberAvWork(detailFile, work),
-				onClose: () => {
-					setWorkQuery("");
-					setWorkFile(null);
-				}
+				onClose: () => closeDetail(),
+				playerRef: dockTitle ? dockRef : null,
+				playerSrc: dockSrc
 			}) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,
