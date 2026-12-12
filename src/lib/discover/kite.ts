@@ -1,5 +1,5 @@
 export type KiteLink = {
-  quality: "4K" | "1080P";
+  quality: "4K" | "1080P" | "LTX";
   name: string;
   magnet: string;
   size: string;
@@ -79,6 +79,7 @@ function compact(value: string) {
 }
 
 function qualityOf(name: string): KiteLink["quality"] | "" {
+  if (/(?:^|[^a-z0-9])ltx(?:[^a-z0-9]|$)/i.test(name)) return "LTX";
   if (/4\s*k|2160\s*p|uhd/i.test(name)) return "4K";
   if (/1080\s*p?/i.test(name)) return "1080P";
   return "";
@@ -206,7 +207,7 @@ async function torrentsCsv(code: string): Promise<KiteRow[]> {
 }
 
 function picked(rows: KiteRow[], code: string) {
-  return [...take(rows, code, "4K"), ...take(rows, code, "1080P")];
+  return [...take(rows, code, "4K"), ...take(rows, code, "1080P"), ...take(rows, code, "LTX")];
 }
 
 const memory = new Map<string, { at: number; payload: KiteResult }>();
@@ -218,11 +219,12 @@ export async function kiteMagnets(code: string): Promise<KiteResult> {
   let items: KiteLink[] = [];
   try {
     const pass = await captcha();
-    const [four, full] = await Promise.all([
+    const [four, full, ltx] = await Promise.all([
       kitePost("/magnet/search/local", { query: `${key} 4K`, page: 1, sort_key: "default" }, pass),
       kitePost("/magnet/search/local", { query: `${key} 1080P`, page: 1, sort_key: "default" }, pass),
+      kitePost("/magnet/search/local", { query: `${key} LTX`, page: 1, sort_key: "default" }, pass),
     ]);
-    items = [...take(four?.results ?? [], key, "4K"), ...take(full?.results ?? [], key, "1080P")];
+    items = [...take(four?.results ?? [], key, "4K"), ...take(full?.results ?? [], key, "1080P"), ...take(ltx?.results ?? [], key, "LTX")];
   } catch {
     token = "";
   }

@@ -18,7 +18,7 @@ const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = requ
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
 const { startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl } = require("./media-proxy.cjs");
 const { readOnline, readMore, resolveOne } = require("./online.cjs");
-const { readDiscoverPage } = require("./discover.cjs");
+const { readDiscoverPage, readLtx } = require("./discover.cjs");
 const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
@@ -643,6 +643,7 @@ ipcMain.handle("pianxia:online-resolve", (_event, href) => {
   return resolveOne(page);
 });
 ipcMain.handle("pianxia:discover-page", (_event, body) => readDiscoverPage(body?.url, body?.code));
+ipcMain.handle("pianxia:ltx", (_event, code) => readLtx(code));
 ipcMain.handle("pianxia:image", (_event, body) => {
   const file = path.resolve(String(body?.path || ""));
   if (!file || !fs.existsSync(file)) return { ok: false, message: "找不到圖片。" };

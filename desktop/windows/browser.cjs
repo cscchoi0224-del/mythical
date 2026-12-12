@@ -1124,6 +1124,10 @@ function installBrowser(win, readHome) {
   }
 
   watchCopy(win.webContents);
+  win.webContents.on("context-menu", (event, params) => {
+    event.preventDefault();
+    showTextMenu({ webContents: win.webContents }, params);
+  });
   win.webContents.on("before-input-event", (event, input) => {
     const command = zoomCommand(input);
     if (!command) return;

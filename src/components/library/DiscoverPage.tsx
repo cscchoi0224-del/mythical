@@ -485,10 +485,21 @@ export function WorkLookupSheet({
       magnetGen.current = gen;
       setMagnets(null);
       setMagnetNote("");
-      void discoverMagnets({ data: { code: classified.code } }).then((page) => {
+      void discoverMagnets({ data: { code: classified.code } }).then(async (page) => {
         if (cancel || magnetGen.current !== gen) return;
-        setMagnets(page.items);
-        setMagnetNote(page.items.length ? "" : page.message);
+        let items = page.items;
+        const ltx = await desktopBridge()?.ltxLinks?.(classified.code).catch(() => null);
+        if (cancel || magnetGen.current !== gen) return;
+        if (ltx?.items?.length) {
+          const seen = new Set(items.map((item) => item.magnet));
+          for (const row of ltx.items) {
+            if (!row.magnet || seen.has(row.magnet)) continue;
+            seen.add(row.magnet);
+            items = items.concat({ quality: "LTX", name: row.name || classified.code, magnet: row.magnet, size: row.size || "" });
+          }
+        }
+        setMagnets(items);
+        setMagnetNote(items.length ? "" : page.message);
       }).catch(() => {
         if (cancel || magnetGen.current !== gen) return;
         setMagnets([]);
@@ -960,7 +971,7 @@ function KiteList({
   onCopy: (magnet: string) => void;
   onSave: (magnet: string) => void;
 }) {
-  const groups = (["4K", "1080P"] as const).map((quality) => ({
+  const groups = (["4K", "1080P", "LTX"] as const).map((quality) => ({
     quality,
     rows: (items ?? []).filter((item) => item.quality === quality),
   }));

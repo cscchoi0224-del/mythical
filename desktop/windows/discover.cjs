@@ -125,4 +125,62 @@ async function readDiscoverPage(target, code) {
   }
 }
 
-module.exports = { readDiscoverPage };
+const LTX_LINKS = `(() => {
+  const found = Array.isArray(window.__ltxLinks) ? window.__ltxLinks : [];
+  const seen = new Set(found);
+  const add = (value) => {
+    const text = String(value || "").trim();
+    if (!/^ed2k:\\/\\//i.test(text) && !/^magnet:\\?/i.test(text)) return;
+    if (seen.has(text)) return;
+    seen.add(text);
+    found.push(text);
+  };
+  const html = document.documentElement ? document.documentElement.innerHTML : "";
+  for (const link of html.match(/ed2k:\\/\\/[^"'\\\\s<]+|magnet:\\?[^"'\\\\s<]+/gi) || []) add(link);
+  const clip = navigator.clipboard;
+  if (clip && clip.writeText && !window.__ltxHook) {
+    window.__ltxHook = true;
+    const write = clip.writeText.bind(clip);
+    clip.writeText = (text) => {
+      add(text);
+      window.__ltxLinks = found.slice();
+      return write(text);
+    };
+  }
+  if (!window.__ltxClicked) {
+    window.__ltxClicked = true;
+    for (const node of document.querySelectorAll("button")) {
+      if (!/複製|复制/.test(node.innerText || "")) continue;
+      node.click();
+    }
+  }
+  window.__ltxLinks = found.slice();
+  return found.slice(0, 6);
+})()`;
+
+async function readLtx(code) {
+  const key = String(code || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
+  if (key.length < 3) return { ok: false, items: [] };
+  const win = await hiddenWindow();
+  if (win.isDestroyed()) return { ok: false, items: [] };
+  try {
+    await win.loadURL(`https://ltxlib.dpdns.org/movie/${encodeURIComponent(key)}`);
+    let links = [];
+    const started = Date.now();
+    while (Date.now() - started < 12000) {
+      links = await win.webContents.executeJavaScript(LTX_LINKS, true).catch(() => []);
+      if (Array.isArray(links) && links.length) break;
+      await wait(600);
+    }
+    const items = (Array.isArray(links) ? links : []).slice(0, 6).map((magnet) => ({
+      name: key,
+      magnet: String(magnet),
+      size: "",
+    }));
+    return { ok: true, items };
+  } catch {
+    return { ok: false, items: [] };
+  }
+}
+
+module.exports = { readDiscoverPage, readLtx };

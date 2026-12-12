@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   onlineMore: () => ipcRenderer.invoke("pianxia:online-more"),
   onlineResolve: (href) => ipcRenderer.invoke("pianxia:online-resolve", href),
   discoverPage: (body) => ipcRenderer.invoke("pianxia:discover-page", body),
+  ltxLinks: (code) => ipcRenderer.invoke("pianxia:ltx", code),
   onOnline: (callback) => {
     const listener = (_event, files) => callback(files);
     ipcRenderer.on("pianxia:online-update", listener);
