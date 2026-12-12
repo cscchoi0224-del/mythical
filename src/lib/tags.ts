@@ -19,6 +19,7 @@ export type TaggedFilm = {
   local: boolean;
   localPath: string;
   tagIds: string[];
+  shelf: string;
 };
 
 export type TagBook = { types: TagType[]; tags: FilmTag[]; films: TaggedFilm[] };
@@ -38,7 +39,19 @@ type NamedFile = {
   local?: boolean;
   localPath?: string;
   key?: string;
+  shelf?: string;
 };
+
+export const SHELVES = ["AV", "亞洲", "歐美", "里番", "3D", "2.5D", "2D", "Ai", "其他"] as const;
+
+export function cleanShelf(value: unknown) {
+  const name = String(value || "");
+  return (SHELVES as readonly string[]).includes(name) ? name : "";
+}
+
+function keepFilm(film: TaggedFilm) {
+  return film.tagIds.length > 0 || Boolean(film.shelf);
+}
 
 function empty(): TagBook {
   return { types: [], tags: [], films: [] };
@@ -91,7 +104,8 @@ export function readTagBook(): TagBook {
       kind: "drive#file" as const,
       thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
       tagIds: film.tagIds.filter((id) => tagIds.has(id)),
-    })).filter((film) => film.tagIds.length);
+      shelf: cleanShelf(film.shelf),
+    })).filter(keepFilm);
     return { types, tags, films };
   } catch {
     return empty();
@@ -130,6 +144,7 @@ function snapshot(file: NamedFile, tagIds: string[]): TaggedFilm {
     local: Boolean(file.local),
     localPath: String(file.localPath || ""),
     tagIds,
+    shelf: cleanShelf(file.shelf),
   };
 }
 
@@ -170,8 +185,9 @@ export function namesFor(book: TagBook, file: NamedFile) {
   return namesFrom(book, film.tagIds);
 }
 
-export function filmsAsFiles(book: TagBook) {
-  return book.films.map((film) => ({
+export function filmsAsFiles(book: TagBook, shelf = "") {
+  const rows = shelf ? book.films.filter((film) => film.shelf === shelf) : book.films;
+  return rows.map((film) => ({
     ...film,
     starred: false,
     tagIds: film.tagIds,
@@ -219,7 +235,7 @@ export function removeType(book: TagBook, typeId: string) {
   return {
     types: book.types.filter((type) => type.id !== typeId),
     tags: book.tags.filter((tag) => tag.typeId !== typeId),
-    films: book.films.map((film) => ({ ...film, tagIds: film.tagIds.filter((id) => !gone.has(id)) })).filter((film) => film.tagIds.length),
+    films: book.films.map((film) => ({ ...film, tagIds: film.tagIds.filter((id) => !gone.has(id)) })).filter(keepFilm),
   };
 }
 
@@ -232,7 +248,7 @@ export function removeTags(book: TagBook, ids: string[]) {
   return {
     ...book,
     tags: book.tags.filter((tag) => !gone.has(tag.id)),
-    films: book.films.map((film) => ({ ...film, tagIds: film.tagIds.filter((id) => !gone.has(id)) })).filter((film) => film.tagIds.length),
+    films: book.films.map((film) => ({ ...film, tagIds: film.tagIds.filter((id) => !gone.has(id)) })).filter(keepFilm),
   };
 }
 
@@ -253,7 +269,27 @@ export function toggleFilmTag(book: TagBook, file: NamedFile, tagId: string, on:
     const thumb = String(file.thumbnailLink || "");
     if (thumb && !thumb.startsWith("data:")) found.thumbnailLink = thumb;
   }
-  return { ...book, films: films.filter((film) => film.tagIds.length) };
+  return { ...book, films: films.filter(keepFilm) };
+}
+
+export function filmShelf(book: TagBook, file: NamedFile) {
+  return book.films.find((item) => item.key === filmKey(file))?.shelf || "";
+}
+
+export function setFilmShelf(book: TagBook, file: NamedFile, shelf: string): TagBook {
+  const name = cleanShelf(shelf);
+  const key = filmKey(file);
+  if (!name || !key) return book;
+  const films = book.films.map((film) => ({ ...film, tagIds: film.tagIds.slice() }));
+  let found = films.find((film) => film.key === key);
+  if (!found) {
+    found = snapshot(file, []);
+    films.push(found);
+  }
+  if (found.shelf === name) return book;
+  found.shelf = name;
+  found.name = String(file.name || found.name);
+  return { ...book, films };
 }
 
 export function filmHasTag(book: TagBook, file: NamedFile, tagId: string) {
@@ -300,12 +336,14 @@ export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): Ta
     have.add(id);
     changed = true;
   }
+  if (found.shelf !== "AV") changed = true;
   if (!changed) return book;
   found.tagIds = [...have];
+  found.shelf = "AV";
   found.name = String(file.name || found.name);
   const thumb = String(file.thumbnailLink || "");
   if (thumb && !thumb.startsWith("data:")) found.thumbnailLink = thumb;
-  return { ...next, films: films.filter((film) => film.tagIds.length) };
+  return { ...next, films: films.filter(keepFilm) };
 }
 
 export function hasAvTags(book: TagBook, file: NamedFile) {

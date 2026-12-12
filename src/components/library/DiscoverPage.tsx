@@ -8,8 +8,8 @@ import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
 import { FilmThumb, LocalPlaceholder } from "@/components/library/thumbs";
-import { classifyCode } from "@/lib/discover/kind";
-import { filmKey } from "@/lib/tags";
+import { classifyCode, codeInName } from "@/lib/discover/kind";
+import { filmKey, SHELVES } from "@/lib/tags";
 import { readRating, readStars, writeRating, writeStars } from "@/lib/library/prefs";
 import { desktopBridge } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
@@ -416,6 +416,8 @@ export function WorkLookupSheet({
   tags = [],
   onAddTag,
   onPickTag,
+  onShelf,
+  shelf = "",
   onAvTags,
   onOpenLibrary,
 }: {
@@ -432,6 +434,8 @@ export function WorkLookupSheet({
   tags?: SheetTag[];
   onAddTag?: () => void;
   onPickTag?: (tag: { id?: string; name: string; type?: string }) => void;
+  onShelf?: (name: string) => void;
+  shelf?: string;
   onAvTags?: (names: string[]) => void;
   onOpenLibrary?: (code: string) => void;
 }) {
@@ -498,6 +502,11 @@ export function WorkLookupSheet({
   }, [code]);
 
   const work = result?.work ?? null;
+  const detected = Boolean(codeInName(String(file?.name || ""))) || Boolean(work?.code);
+  useEffect(() => {
+    if (!file || !onShelf || !detected || shelf === "AV") return;
+    onShelf("AV");
+  }, [detected, file, onShelf, shelf]);
   useEffect(() => {
     if (!file || !work?.tags.length || !onAvTags) return;
     try {
@@ -570,6 +579,9 @@ export function WorkLookupSheet({
       onRate={rate}
       onAddTag={onAddTag}
       onPickTag={onPickTag}
+      onShelf={onShelf}
+      shelf={shelf}
+      detected={detected}
       onThumb={onThumb}
       onOpenLibrary={work && onOpenLibrary ? () => onOpenLibrary(work.code) : undefined}
     />,
@@ -617,7 +629,23 @@ function whenText(value?: string) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; onPickTag?: (tag: SheetTag) => void; poster: string; onThumb?: () => void }) {
+function ShelfPicker({ detected, shelf, onShelf }: { detected: boolean; shelf: string; onShelf?: (name: string) => void }) {
+  const choices = SHELVES.filter((name) => name !== "AV");
+  return (
+    <div>
+      <p className="text-xs text-mist">類型</p>
+      {detected ? <p className="mt-1 text-sm text-ivory">AV</p> : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {choices.map((name) => (
+            <button key={name} type="button" className={`h-8 rounded-full border px-3 text-xs ${shelf === name ? "glass-select text-brass" : "border-line text-ivory"}`} aria-pressed={shelf === name} onClick={() => onShelf?.(name)}>{name}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb, detected, shelf, onShelf }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; onPickTag?: (tag: SheetTag) => void; poster: string; onThumb?: () => void; detected: boolean; shelf: string; onShelf?: (name: string) => void }) {
   const rows = [
     ["位置", file.local ? "本地" : "雲端"],
     ["大小", sizeText(file.size)],
@@ -639,6 +667,7 @@ function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb }: { file:
         <p className="text-xs text-mist">標題</p>
         <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{file.name}</p>
       </div>
+      <ShelfPicker detected={detected} shelf={shelf} onShelf={onShelf} />
       <div className="grid gap-3 sm:grid-cols-2">
         {rows.map(([label, value]) => (
           <div key={label} className="min-w-0">
@@ -688,6 +717,9 @@ function WorkSheet({
   onRate,
   onAddTag,
   onPickTag,
+  onShelf,
+  shelf = "",
+  detected = false,
   onThumb,
   onOpenLibrary,
 }: {
@@ -716,6 +748,9 @@ function WorkSheet({
   onRate: (score: number) => void;
   onAddTag?: () => void;
   onPickTag?: (tag: { id?: string; name: string; type?: string }) => void;
+  onShelf?: (name: string) => void;
+  shelf?: string;
+  detected?: boolean;
   onThumb?: () => void;
   onOpenLibrary?: () => void;
 }) {
@@ -746,7 +781,7 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {file && !work && !busy ? (
-            <FileBrief file={file} tags={tags} onAddTag={onAddTag} onPickTag={onPickTag} poster={poster} onThumb={onThumb} />
+            <FileBrief file={file} tags={tags} onAddTag={onAddTag} onPickTag={onPickTag} poster={poster} onThumb={onThumb} detected={detected} shelf={shelf} onShelf={onShelf} />
           ) : !work ? (
             <div>
               <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
@@ -773,6 +808,7 @@ function WorkSheet({
                 <div className="min-w-0">
                   <p className="text-xs text-mist">標題</p>
                   <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{work.title}</p>
+                  <ShelfPicker detected shelf={shelf} onShelf={onShelf} />
                   <p className="mt-3 text-xs text-mist">番號</p>
                   <p className="mt-1 select-text text-sm text-ivory">{work.code}</p>
                   <p className="mt-3 text-xs text-mist">女優</p>

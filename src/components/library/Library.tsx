@@ -35,7 +35,7 @@ import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, w
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
-import { applyAvTags, createTag, createType, filmHasTag, filmKey, filmsAsFiles, hasAvTags, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { applyAvTags, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, hasAvTags, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
@@ -248,6 +248,7 @@ export function Library() {
 	const [pullingAv, setPullingAv] = useState(false);
 	const [tagTypeId, setTagTypeId] = useState("");
 	const [pickedTags, setPickedTags] = useState([]);
+	const [tagShelf, setTagShelf] = useState("AV");
 	const [focusTag, setFocusTag] = useState("");
 	const [tagPanel, setTagPanel] = useState(null);
 	const [tagDetail, setTagDetail] = useState(null);
@@ -779,7 +780,7 @@ export function Library() {
 		if (view === "tags") {
 			++requestId.current;
 			setError("");
-			setFiles(filmsAsFiles(readTagBook()));
+			setFiles(filmsAsFiles(readTagBook(), tagShelf));
 			setSettled(true);
 			setReadyKey(navKey);
 			return;
@@ -1047,6 +1048,7 @@ export function Library() {
 		pinAt,
 		sort,
 		view,
+		tagShelf,
 		fillHomeLocal
 	]);
 	useEffect(() => {
@@ -1522,7 +1524,7 @@ export function Library() {
 		setTrackKey(navKey);
 		const cached = view === "tags" || view === "pins" && !pinAt ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (view === "tags") {
-			setFiles(filmsAsFiles(readTagBook()));
+			setFiles(filmsAsFiles(readTagBook(), tagShelf));
 			setSettled(true);
 			setReadyKey(navKey);
 			setError("");
@@ -2250,7 +2252,7 @@ export function Library() {
 	function saveTags(next) {
 		writeTagBook(next);
 		setTagBook(next);
-		if (view === "tags") setFiles(filmsAsFiles(next));
+		if (view === "tags") setFiles(filmsAsFiles(next, tagShelf));
 	}
 	function avTagNames(tags) {
 		const seen = new Set();
@@ -2264,6 +2266,12 @@ export function Library() {
 			}
 		}
 		return names;
+	}
+	function rememberShelf(file, shelf) {
+		if (!file || !shelf) return;
+		const book = readTagBook();
+		const next = setFilmShelf(book, file, shelf);
+		if (next !== book) saveTags(next);
 	}
 	function rememberAvTags(file, tags) {
 		const names = avTagNames(tags);
@@ -2281,7 +2289,8 @@ export function Library() {
 			if (!file || file.kind === "drive#folder") continue;
 			const code = codeInName(file.name);
 			const key = filmKey(file);
-			if (!code || !key || seen.has(key) || hasAvTags(book, file)) continue;
+			if (!code || !key || seen.has(key)) continue;
+			if (filmShelf(book, file) === "AV" && hasAvTags(book, file)) continue;
 			seen.add(key);
 			jobs.push({ file, code });
 			if (jobs.length >= 60) break;
@@ -2297,7 +2306,9 @@ export function Library() {
 			for (let index = 0; index < jobs.length; index += 2) {
 				const slice = jobs.slice(index, index + 2);
 				setNote(`正在讀取 AV 標籤 ${Math.min(index + slice.length, jobs.length)}/${jobs.length}`);
-				const done = await Promise.all(slice.map(async (job) => {
+				for (const job of slice) rememberShelf(job.file, "AV");
+				const pending = slice.filter((job) => !hasAvTags(readTagBook(), job.file));
+				const done = await Promise.all(pending.map(async (job) => {
 					try {
 						const loaded = await discoverLookup({ data: { query: job.code } });
 						return { file: job.file, tags: loaded?.work?.tags };
@@ -2640,6 +2651,7 @@ export function Library() {
 		setQuery("");
 		showPanel("");
 		setPickedTags([id]);
+		setTagShelf(filmShelf(readTagBook(), detailFile) || tag?.type || "AV");
 		setView("tags");
 	}
 	function doubleCard(file) {
@@ -3561,7 +3573,12 @@ export function Library() {
 							onPullAv: () => {
 								void pullSavedAv();
 							},
-							pullingAv
+							pullingAv,
+							shelf: tagShelf,
+							onShelf: (name) => {
+								setTagShelf(name);
+								setPickedTags([]);
+							}
 						}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
@@ -4009,6 +4026,8 @@ export function Library() {
 				tags: tagsOn(detailFile),
 				onAddTag: () => setTagPanel([detailFile]),
 				onPickTag: (tag) => openTagFilter(tag),
+				onShelf: (name) => rememberShelf(detailFile, name),
+				shelf: filmShelf(tagBook, detailFile),
 				onAvTags: (names) => rememberAvTags(detailFile, names),
 				onClose: () => {
 					setWorkQuery("");

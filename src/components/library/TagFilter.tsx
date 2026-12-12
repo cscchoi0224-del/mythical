@@ -1,4 +1,5 @@
 import type { FilmTag, TagBook, TagType } from "@/lib/tags";
+import { SHELVES } from "@/lib/tags";
 
 type TagFilterProps = {
   tagBook: TagBook;
@@ -14,6 +15,8 @@ type TagFilterProps = {
   onAddTag: (typeId: string, name: string) => boolean;
   onPullAv?: () => void;
   pullingAv?: boolean;
+  shelf?: string;
+  onShelf?: (name: string) => void;
 };
 
 export function TagFilter({
@@ -30,7 +33,10 @@ export function TagFilter({
   onAddTag,
   onPullAv,
   pullingAv,
+  shelf = "AV",
+  onShelf,
 }: TagFilterProps) {
+  const used = new Set(tagBook.films.filter((film) => film.shelf === shelf).flatMap((film) => film.tagIds));
   return (
     <div data-tag-browser="" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -68,14 +74,22 @@ export function TagFilter({
           </button>
         ) : null}
         <span className="text-xs text-mist">可同時選不同類型的標籤，影片要全部符合。</span>
-        {onPullAv ? (
+        {onPullAv && shelf === "AV" ? (
           <button type="button" className="h-9 rounded-lg border border-line px-3 text-sm" disabled={pullingAv} onClick={onPullAv}>
             {pullingAv ? "正在讀取 AV 標籤…" : "讀取已保存 AV"}
           </button>
         ) : null}
       </div>
+      <div className="flex flex-wrap gap-2">
+        {SHELVES.map((name) => (
+          <button key={name} type="button" className={`h-9 rounded-full border px-3 text-sm ${shelf === name ? "glass-select text-brass" : "border-line"}`} aria-pressed={shelf === name} onClick={() => onShelf?.(name)}>
+            {name}
+          </button>
+        ))}
+      </div>
       {tagBook.types.map((type) => {
-        const tags = tagBook.tags.filter((tag) => tag.typeId === type.id);
+        const tags = tagBook.tags.filter((tag) => tag.typeId === type.id && used.has(tag.id));
+        if (!tags.length) return null;
         return (
           <div key={type.id} className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
