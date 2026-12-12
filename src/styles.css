@@ -484,9 +484,20 @@ html:not([data-theme="light"]) .shelf-app::before {
   background: transparent;
   color: var(--color-ivory);
 }
+@keyframes myth-pop {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+.shelf-rail-item:hover,
+.home-lane:hover {
+  animation: myth-pop 260ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
 @media (prefers-reduced-motion: reduce) {
   .home-lane-glider, .shelf-rail-glider { transition: none; }
+  .shelf-rail-item:hover, .home-lane:hover { animation: none; }
 }
+.lane { scroll-behavior: auto; }
 .icon-tip {
   position: relative;
 }
