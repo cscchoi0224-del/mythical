@@ -1,5 +1,6 @@
 import { isImage, isVideo } from "@/lib/files";
-import { labelFor, namesFor, type TagBook } from "@/lib/tags";
+import { labelFor, namesFor, filmKey, type TagBook } from "@/lib/tags";
+import { readRating } from "@/lib/library/prefs";
 import type { ListedFile } from "@/lib/library/types";
 
 export type CachedPage<T> = { files: T[]; done: boolean };
@@ -31,10 +32,15 @@ function decorate<T extends ListedFile>(file: T, book: TagBook) {
 }
 
 
-function matches(file: ListedFile & { tagNames?: string }, book: TagBook, view: string, wanted: string[], needle: string) {
+function rated(file: ListedFile) {
+  return readRating(String(file.key || filmKey(file) || ""));
+}
+
+function matches(file: ListedFile & { tagNames?: string }, book: TagBook, view: string, wanted: string[], needle: string, score: number | null) {
   if (view === "tags") {
     const ids = file.tagIds || [];
     if (wanted.length && !wanted.every((id) => ids.includes(id))) return false;
+    if (score != null && rated(file) !== score) return false;
   }
   if (!needle) return true;
   if (file.name.toLowerCase().includes(needle)) return true;
@@ -178,6 +184,7 @@ export function presentFiles<T extends ListedFile>(
   pickedTags: string[] | null | undefined,
   query: string,
   sort: string,
+  score: number | null = null,
 ): Array<T & { tagLabel: string; tagNames: string }> {
   const needle = query.trim().toLowerCase();
   const decorated = list.map((file) => ({
@@ -192,7 +199,7 @@ export function presentFiles<T extends ListedFile>(
     if (needle && !file.name.toLowerCase().includes(needle) && !names.includes(needle)) return false;
     const ids = file.tagIds || [];
     return !wanted.length || wanted.every((id) => ids.includes(id));
-  });
+  }).filter((file) => score == null || rated(file) === score);
   return arrange(matched, "", sort);
 }
 
@@ -223,13 +230,14 @@ export function presentScreen<T extends ListedFile>(
   hand: string[] | undefined,
   fileKind: string,
   limit: number,
+  score: number | null = null,
 ) {
   const needle = query.trim().toLowerCase();
   const wanted = view === "tags" ? (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id)) : [];
   const filtered: T[] = [];
   for (const file of list) {
     if (!keepKind(file, fileKind)) continue;
-    if (!matches(file, book, view, wanted, needle)) continue;
+    if (!matches(file, book, view, wanted, needle, view === "tags" ? score : null)) continue;
     filtered.push(file);
   }
   const compare = compareListed(sort);

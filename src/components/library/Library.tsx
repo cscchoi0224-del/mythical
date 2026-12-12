@@ -249,6 +249,7 @@ export function Library() {
 	const [tagTypeId, setTagTypeId] = useState("");
 	const [pickedTags, setPickedTags] = useState([]);
 	const [tagShelf, setTagShelf] = useState("AV");
+	const [scoreFilter, setScoreFilter] = useState(null);
 	const [focusTag, setFocusTag] = useState("");
 	const [tagPanel, setTagPanel] = useState(null);
 	const [tagDetail, setTagDetail] = useState(null);
@@ -1376,7 +1377,7 @@ export function Library() {
 	const contentLane = homeLane;
 	const orderKey = cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
-	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind);
+	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
 	const shownGrid = useRef(visible);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
@@ -3584,7 +3585,9 @@ export function Library() {
 							onShelf: (name) => {
 								setTagShelf(name);
 								setPickedTags([]);
-							}
+							},
+							score: scoreFilter,
+							onScore: setScoreFilter
 						}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
