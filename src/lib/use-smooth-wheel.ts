@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 
 /** 滑鼠滾輪的一格改成靠近目標，不改元素自己的 scroll 事件。觸控板的小幅度仍交給系統。 */
-export function useSmoothWheel(smooth = 0.18) {
+export function useSmoothWheel(smooth = 0.62) {
   const clean = useRef<(() => void) | null>(null);
   const factor = useRef(smooth);
   factor.current = smooth;
@@ -20,15 +20,17 @@ export function useSmoothWheel(smooth = 0.18) {
     };
     const tick = () => {
       const gap = target - node.scrollTop;
-      if (Math.abs(gap) < 0.6) {
+      const distance = Math.abs(gap);
+      if (distance < 0.6) {
         writing = true;
         node.scrollTop = target;
         writing = false;
         frame = 0;
         return;
       }
+      const gain = Math.min(0.94, factor.current + distance / 700);
       writing = true;
-      node.scrollTop += gap * factor.current;
+      node.scrollTop += gap * gain;
       writing = false;
       frame = requestAnimationFrame(tick);
     };
