@@ -2,9 +2,13 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Electron keeps the window. This process is optional: if the Rust binary is
-// not next to the shell, downloads stay on download.cjs. The page still calls
-// window.pianxia.download; only the transfer moves.
+// Optional mythical-bridge.exe. One JSON object per line.
+// request: {"id","method","params"}
+// event:   {"rpc","event","..."}  progress stays open
+// result:  {"rpc","ok",...} or {"rpc","ok":false,"message"}
+// methods: download, cancel, list, gcid, thumbs, frame
+// Missing binary returns null and the caller keeps the Node path.
+// MPV stays in mpv.cjs. This process does not play video.
 
 function binary() {
   const env = process.env.MYTHICAL_BRIDGE;
@@ -46,13 +50,13 @@ function takeLine(line) {
   const id = msg.rpc || msg.id;
   const job = id ? pending.get(id) : null;
   if (!job) return;
-  if (msg.event === "progress") {
-    job.onProgress?.({ loaded: msg.loaded, total: msg.total, threads: msg.threads });
+  if (msg.event) {
+    job.onEvent?.(msg);
     return;
   }
   pending.delete(id);
   if (msg.ok) job.resolve(msg);
-  else job.reject(new Error(msg.message || "下載沒有完成。"));
+  else job.reject(new Error(msg.message || "原生工作沒有完成。"));
 }
 
 function ensure() {
@@ -82,18 +86,24 @@ function ensure() {
   return child;
 }
 
-function request(method, params, onProgress) {
+function request(method, params, onEvent) {
   const proc = ensure();
   if (!proc) return null;
   const id = `r${++seq}`;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress });
+    pending.set(id, { resolve, reject, onEvent });
     proc.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
   });
 }
 
 function download(body, onProgress) {
-  return request("download", body, onProgress);
+  return request("download", body, (msg) => {
+    if (msg.event === "progress") onProgress?.({ loaded: msg.loaded, total: msg.total, threads: msg.threads });
+  });
+}
+
+function call(method, params, onEvent) {
+  return request(method, params, onEvent);
 }
 
 function cancel(id) {
@@ -105,4 +115,4 @@ function cancel(id) {
   return true;
 }
 
-module.exports = { binary, download, cancel };
+module.exports = { binary, download, cancel, call };

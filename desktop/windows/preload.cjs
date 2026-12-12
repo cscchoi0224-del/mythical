@@ -78,6 +78,8 @@ contextBridge.exposeInMainWorld("pianxia", {
   download: (body) => ipcRenderer.invoke("pianxia:download", body),
   cancelDownload: (id) => ipcRenderer.invoke("pianxia:download-cancel", id),
   listDir: (body) => ipcRenderer.invoke("pianxia:list-dir", body),
+  gcid: (body) => ipcRenderer.invoke("pianxia:gcid", body),
+  cancelGcid: (id) => ipcRenderer.invoke("pianxia:gcid-cancel", id),
   onlineCatalog: () => ipcRenderer.invoke("pianxia:online"),
   onlineMore: () => ipcRenderer.invoke("pianxia:online-more"),
   onlineResolve: (href) => ipcRenderer.invoke("pianxia:online-resolve", href),
@@ -101,5 +103,10 @@ contextBridge.exposeInMainWorld("pianxia", {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("pianxia:download-progress", listener);
     return () => ipcRenderer.removeListener("pianxia:download-progress", listener);
+  },
+  onGcid: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("pianxia:gcid-progress", listener);
+    return () => ipcRenderer.removeListener("pianxia:gcid-progress", listener);
   },
 });

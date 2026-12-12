@@ -83,6 +83,8 @@ type DesktopBridge = {
   download?: (body: { id: string; url: string; directory: string; name: string; threads?: number }) => Promise<{ ok?: boolean; message?: string }>;
   cancelDownload?: (id: string) => Promise<{ ok?: boolean }>;
   listDir?: (body: { directory: string; relative?: string; limit?: number; offset?: number; sort?: string }) => Promise<{ name: string; path?: string; kind: "drive#file" | "drive#folder"; size: number; modifiedTime: string }[] | { items: { name: string; path?: string; kind: "drive#file" | "drive#folder"; size: number; modifiedTime: string }[]; total: number; done: boolean }>;
+  gcid?: (body: { id: string; path: string; size?: number }) => Promise<{ ok?: boolean; gcid?: string; message?: string }>;
+  cancelGcid?: (id: string) => Promise<{ ok?: boolean }>;
   onlineCatalog?: () => Promise<{ ok?: boolean; files?: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[] }>;
   onlineMore?: () => Promise<{ ok?: boolean; files?: { title: string; href: string; cover: string; stream?: string; source: "missav" | "jable" }[] }>;
   onlineResolve?: (href: string) => Promise<{ ok?: boolean; stream?: string; cover?: string }>;
@@ -96,6 +98,7 @@ type DesktopBridge = {
   preview?: (body: { path: string; size?: number; modifiedTime?: string }) => Promise<{ ok?: boolean; frames?: string[] }>;
   onThumb?: (callback: (payload: { path: string; thumbnail: string }) => void) => () => void;
   onDownload?: (callback: (payload: DesktopDownloadProgress) => void) => () => void;
+  onGcid?: (callback: (payload: { id: string; ratio: number }) => void) => () => void;
 };
 
 export function desktopBridge(): DesktopBridge | null {
@@ -104,8 +107,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.16/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.16/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.17/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.17/windows-web.zip";
 
 function isLoopback(url: string) {
   try {

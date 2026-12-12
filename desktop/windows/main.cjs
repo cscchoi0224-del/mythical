@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 const { play, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
+const { gcidFile } = require("./gcid.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
 const embedHost = require("./embed-host.cjs");
 const { thumbs, frameOf } = require("./thumb.cjs");
@@ -549,6 +550,20 @@ const directJobs = new Map();
 
 ipcMain.handle("pianxia:thumbs", async (event, body) => {
   const cache = path.join(app.getPath("userData"), "thumbs");
+  const native = rustBridge.call("thumbs", {
+    directory: body?.directory,
+    files: body?.files,
+    cache,
+  }, (msg) => {
+    if (msg.event !== "thumb" || event.sender.isDestroyed()) return;
+    event.sender.send("pianxia:thumb", { path: msg.path, thumbnail: msg.thumbnail });
+  });
+  if (native) {
+    try {
+      const result = await native;
+      if (result?.ok && Array.isArray(result.items)) return { ok: true, items: result.items };
+    } catch { /* the Node extractor still runs */ }
+  }
   const items = await thumbs(cache, body?.directory, body?.files, (item) => {
     if (event.sender.isDestroyed()) return;
     event.sender.send("pianxia:thumb", item);
@@ -574,6 +589,13 @@ ipcMain.handle("pianxia:frame", async (_event, body) => {
   const id = String(body?.id || "");
   const url = String(body?.url || "");
   if (!id || !/^https:\/\//.test(url)) return { ok: false };
+  const native = rustBridge.call("frame", { id, url, cache: path.join(app.getPath("userData"), "thumbs") });
+  if (native) {
+    try {
+      const result = await native;
+      if (result?.ok && result.thumbnail) return { ok: true, thumbnail: result.thumbnail };
+    } catch { /* keep the FFmpeg limit below */ }
+  }
   await takeFrame();
   try {
     const cache = path.join(app.getPath("userData"), "thumbs");
@@ -597,7 +619,22 @@ ipcMain.handle("pianxia:pick-folder", async () => {
   return { ok: true, path: folder, name: path.basename(folder) };
 });
 
-ipcMain.handle("pianxia:list-dir", (_event, body) => listDirectory(body?.directory, body?.relative, body || {}));
+ipcMain.handle("pianxia:list-dir", async (_event, body) => {
+  const native = rustBridge.call("list", {
+    directory: body?.directory,
+    relative: body?.relative || "",
+    limit: body?.limit,
+    offset: body?.offset,
+    sort: body?.sort,
+  });
+  if (native) {
+    try {
+      const result = await native;
+      if (result?.ok && Array.isArray(result.items)) return { items: result.items, total: Number(result.total) || result.items.length, done: result.done !== false };
+    } catch { /* paged Node scan remains */ }
+  }
+  return listDirectory(body?.directory, body?.relative, body || {});
+});
 ipcMain.handle("pianxia:online", (event) => readOnline(event.sender).then((files) => ({ ok: files.length > 0, files })).catch(() => ({ ok: false, files: [] })));
 ipcMain.handle("pianxia:online-more", (event) => readMore(event.sender).then((files) => ({ ok: files.length > 0, files })).catch(() => ({ ok: false, files: [] })));
 ipcMain.handle("pianxia:online-resolve", (_event, href) => {
@@ -621,6 +658,51 @@ ipcMain.handle("pianxia:mkdir", (_event, body) => {
     return makeDirectory(body?.directory, body?.relative);
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "沒有建立資料夾。" };
+  }
+});
+
+const gcidJobs = new Map();
+
+ipcMain.handle("pianxia:gcid-cancel", (_event, id) => {
+  const key = String(id || "");
+  rustBridge.cancel(key);
+  gcidJobs.get(key)?.abort();
+  return { ok: true };
+});
+
+ipcMain.handle("pianxia:gcid", async (event, body) => {
+  const id = String(body?.id || "");
+  const filePath = path.resolve(String(body?.path || ""));
+  if (!filePath) return { ok: false, message: "沒有檔案路徑。" };
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return { ok: false, message: "找不到檔案。" };
+  }
+  if (!stat.isFile()) return { ok: false, message: "不是檔案。" };
+  const signal = new AbortController();
+  if (id) gcidJobs.set(id, signal);
+  const report = (ratio) => {
+    if (!event.sender.isDestroyed()) event.sender.send("pianxia:gcid-progress", { id, ratio });
+  };
+  try {
+    const native = rustBridge.call("gcid", { id, path: filePath, size: stat.size }, (msg) => {
+      if (msg.event === "progress") report(Number(msg.ratio) || 0);
+    });
+    if (native) {
+      const result = await native;
+      if (signal.signal.aborted) return { ok: false, message: "已取消" };
+      const gcid = String(result.gcid || "").toLowerCase();
+      if (!/^[a-f0-9]{40}$/.test(gcid)) return { ok: false, message: "GCID 不正確。" };
+      return { ok: true, gcid };
+    }
+    const gcid = await gcidFile(filePath, { signal: signal.signal, onProgress: report });
+    return { ok: true, gcid };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error && error.message !== "canceled" ? error.message : "已取消" };
+  } finally {
+    if (id) gcidJobs.delete(id);
   }
 });
 

@@ -1,3 +1,5 @@
+import { desktopBridge } from "@/lib/desktop";
+
 export function gcidBlockSize(size: number) {
   let block = 0x40000;
   while (size / block > 0x200 && block < 0x200000) block <<= 1;
@@ -14,7 +16,23 @@ function hex(bytes: Uint8Array) {
   return out;
 }
 
-export async function gcidOf(file: Blob, onProgress?: (ratio: number) => void) {
+export async function gcidOf(file: Blob & { path?: string }, onProgress?: (ratio: number) => void) {
+  const filePath = typeof file.path === "string" ? file.path : "";
+  const bridge = desktopBridge();
+  if (filePath && bridge?.gcid) {
+    const id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const off = bridge.onGcid?.((payload) => {
+      if (payload.id === id) onProgress?.(payload.ratio);
+    });
+    try {
+      const result = await bridge.gcid({ id, path: filePath, size: file.size });
+      if (result?.ok && result.gcid) return result.gcid.toLowerCase();
+    } catch {
+      /* the page hash below still works */
+    } finally {
+      off?.();
+    }
+  }
   const size = file.size;
   if (!size) return hex(await sha1(new Uint8Array()));
   const block = gcidBlockSize(size);
