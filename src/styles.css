@@ -391,14 +391,12 @@ html:not([data-theme="light"]) .settings-shell::before {
   z-index: -1;
   left: 0;
   top: calc(var(--myth-chrome, 0px) * -1);
-  width: 150vw;
-  height: calc(1.5 * (100vh + var(--myth-chrome, 0px)));
+  width: calc(var(--win-w, 100vw) * 1.5);
+  height: calc(var(--win-h, 100vh) * 1.5);
   pointer-events: none;
   background-image: image-set(
-    url("./assets/tyndall-sm.avif") type("image/avif") 1x,
-    url("./assets/tyndall.avif") type("image/avif") 2x,
-    url("./assets/tyndall-sm.webp") type("image/webp") 1x,
-    url("./assets/tyndall.webp") type("image/webp") 2x,
+    url("./assets/tyndall.avif") type("image/avif"),
+    url("./assets/tyndall.webp") type("image/webp"),
     url("./assets/tyndall.png") type("image/png")
   );
   background-repeat: no-repeat;

@@ -566,13 +566,22 @@ function installBrowser(win, readHome) {
       settingsView.setBounds(bounds);
     }
     placeDock();
+    if (win.webContents.isDestroyed()) return;
     const top = bounds.y;
-    const js = `document.documentElement.style.setProperty("--myth-chrome","${top}px")`;
+    const [width, height] = win.getContentSize();
+    const w = Math.round(width);
+    const h = Math.round(height);
+    const page = `document.documentElement.style.setProperty("--myth-chrome","${top}px");document.documentElement.style.setProperty("--win-w","${w}px");document.documentElement.style.setProperty("--win-h","${h}px")`;
+    const chrome = `document.documentElement.style.setProperty("--win-w","${w}px");document.documentElement.style.setProperty("--win-h","${h}px")`;
+    const run = (contents, code) => {
+      if (!contents || contents.isDestroyed()) return;
+      void contents.executeJavaScript(code).catch(() => undefined);
+    };
+    run(win.webContents, chrome);
     for (const tab of tabs.values()) {
-      const contents = tab.view && tab.view.webContents;
-      if (!contents || contents.isDestroyed() || !win.getBrowserViews().includes(tab.view)) continue;
-      void contents.executeJavaScript(js).catch(() => undefined);
+      if (win.getBrowserViews().includes(tab.view)) run(tab.view.webContents, page);
     }
+    if (settingsView && win.getBrowserViews().includes(settingsView)) run(settingsView.webContents, page);
   }
 
   function hideSettings() {
@@ -1460,6 +1469,7 @@ function installBrowser(win, readHome) {
           watchZoom(settingsView.webContents);
           watchFade(settingsView.webContents, () => settingsView && win.getBrowserViews().includes(settingsView));
           paint(settingsView);
+          settingsView.webContents.on("did-finish-load", () => layout());
           void settingsView.webContents.loadURL(target.href);
         }
         if (epoch !== shellEpoch) return { ok: true };
