@@ -356,23 +356,19 @@ html[data-theme="light"] {
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-line);
+  border: 1px solid color-mix(in srgb, var(--color-brass) 28%, transparent);
   border-radius: 1.35rem;
-  background: color-mix(in srgb, var(--color-panel) 92%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 9%, transparent), transparent 32%),
+    color-mix(in srgb, var(--color-panel) 82%, transparent);
   padding: 0.7rem 0.45rem 0.55rem;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 7%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 30%, transparent),
+    inset 0 -1px 0 rgb(8 5 2 / 0.28),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-brass) 16%, transparent);
 }
-.shelf-rail-wash {
-  position: absolute;
-  z-index: 0;
-  left: -35%;
-  width: 170%;
-  height: 62%;
-  top: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, rgb(255 252 246 / 0.2) 0%, rgb(232 224 210 / 0.08) 38%, transparent 70%);
-  animation: rail-wash 16s ease-in-out infinite;
-  will-change: transform;
+html:not([data-theme="light"]) .shelf-app {
+  background: var(--color-ink) url("./assets/tyndall.png") left top / cover no-repeat;
 }
 .shelf-pane.is-discover {
   display: grid;
@@ -521,11 +517,6 @@ html[data-theme="light"] {
     inset 0 1px 0 rgb(255 226 176 / 0.46),
     inset 0 -1px 0 rgb(8 5 2 / 0.28),
     inset 0 0 0 1px rgb(212 161 90 / 0.4);
-}
-@keyframes rail-wash {
-  0% { transform: translate3d(0, -55%, 0); }
-  50% { transform: translate3d(0, 145%, 0); }
-  100% { transform: translate3d(0, -55%, 0); }
 }
 .shelf-rail-head {
   position: relative;
@@ -685,11 +676,10 @@ html[data-theme="light"] {
 
 @media (prefers-reduced-motion: reduce) {
   .rise-in, .film-card, .folder-card, .card-lift, .cover-in, button, [role="button"], select,
-  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .shelf-rail-wash, .link-chip, .realm-stage, .realm-enter {
+  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .link-chip, .realm-stage, .realm-enter {
     animation: none;
     transition: none;
   }
-  .shelf-rail-wash { will-change: auto; }
 }
 
 .realm-stage {
