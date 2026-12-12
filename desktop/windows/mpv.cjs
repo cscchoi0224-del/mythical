@@ -1101,43 +1101,97 @@ function pipeOf(args) {
 let dock = null;
 let dockSock = null;
 let dockEnded = () => {};
+let dockBuf = "";
+let dockReady = false;
+let dockReq = 10;
+const dockPending = new Map();
+const dockOut = [];
 
 function closeDockSock() {
   const sock = dockSock;
   dockSock = null;
+  dockReady = false;
+  dockBuf = "";
+  dockOut.length = 0;
+  for (const waiter of dockPending.values()) {
+    clearTimeout(waiter.timer);
+    waiter.resolve(null);
+  }
+  dockPending.clear();
   if (!sock) return;
   try { sock.destroy(); } catch { /* already closed */ }
+}
+
+function dockSend(command, timeout = 900) {
+  return new Promise((resolve) => {
+    if (!dockSock) {
+      resolve(null);
+      return;
+    }
+    const id = ++dockReq;
+    const timer = setTimeout(() => {
+      dockPending.delete(id);
+      resolve(null);
+    }, timeout);
+    dockPending.set(id, { resolve, timer });
+    const line = `${JSON.stringify({ command, request_id: id })}\n`;
+    if (!dockReady) {
+      dockOut.push(line);
+      return;
+    }
+    try { dockSock.write(line); } catch {
+      clearTimeout(timer);
+      dockPending.delete(id);
+      resolve(null);
+    }
+  });
+}
+
+function takeDockLine(line, seen) {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+  if (msg.request_id && dockPending.has(msg.request_id)) {
+    const waiter = dockPending.get(msg.request_id);
+    dockPending.delete(msg.request_id);
+    clearTimeout(waiter.timer);
+    waiter.resolve(msg.error && msg.error !== "success" ? null : (msg.data ?? true));
+    return;
+  }
+  if (msg.event === "property-change" && msg.name === "eof-reached") {
+    if (msg.data === false) seen.play = true;
+    else if (seen.play) dockEnded();
+  }
 }
 
 function watchDock(pipe) {
   closeDockSock();
   const sock = net.connect(pipe);
   dockSock = sock;
-  let buf = "";
-  let seenPlay = false;
+  const seen = { play: false };
   sock.once("connect", () => {
+    if (dockSock !== sock) return;
+    dockReady = true;
+    const queued = dockOut.splice(0);
     try {
       sock.write(`${JSON.stringify({ command: ["observe_property", 1, "eof-reached"], request_id: 1 })}\n`);
       sock.write(`${JSON.stringify({ command: ["script-message", "phoenix-embed"], request_id: 2 })}\n`);
+      for (const line of queued) sock.write(line);
     } catch { /* pipe closed */ }
   });
   sock.on("data", (chunk) => {
-    buf += chunk.toString();
-    let index = buf.indexOf("\n");
+    dockBuf += chunk.toString();
+    let index = dockBuf.indexOf("\n");
     while (index >= 0) {
-      const line = buf.slice(0, index).trim();
-      buf = buf.slice(index + 1);
-      index = buf.indexOf("\n");
-      if (!line) continue;
-      try {
-        const msg = JSON.parse(line);
-        if (msg.event !== "property-change" || msg.name !== "eof-reached") continue;
-        if (msg.data === false) seenPlay = true;
-        else if (seenPlay) dockEnded();
-      } catch { /* not our line */ }
+      const line = dockBuf.slice(0, index).trim();
+      dockBuf = dockBuf.slice(index + 1);
+      index = dockBuf.indexOf("\n");
+      if (line) takeDockLine(line, seen);
     }
   });
   sock.on("error", () => {});
+  sock.on("close", () => {
+    if (dockSock === sock) dockReady = false;
+  });
 }
 
 function onDockEnded(fn) {
@@ -1231,36 +1285,49 @@ function playEmbedded(body, wid) {
   return run;
 }
 
-async function dockCall(command, timeout = 800) {
+async function dockCall(command, timeout = 900) {
   if (!dock?.pipe) return null;
-  try { return await ipc(command, timeout, dock.pipe); } catch { return null; }
+  return dockSend(command, timeout);
 }
 
 async function dockStatus() {
   if (!dock?.pipe) return { ok: false };
-  const [time, duration, paused] = await Promise.all([
-    dockCall(["get_property", "time-pos"]),
-    dockCall(["get_property", "duration"]),
-    dockCall(["get_property", "pause"]),
-  ]);
+  const time = await dockCall(["get_property", "time-pos"]);
+  const duration = await dockCall(["get_property", "duration"]);
+  const paused = await dockCall(["get_property", "pause"]);
   return {
-    ok: true,
+    ok: time != null || duration != null,
     time: Number(time) || 0,
     duration: Number(duration) || 0,
     paused: paused === true || paused === "yes",
   };
 }
 
-function dockKey(name) {
+async function dockKey(name) {
   const key = String(name || "");
-  if (!/^[A-Za-z0-9+]{1,40}$/.test(key)) return Promise.resolve({ ok: false });
-  return dockCall(["keypress", key], 400).then(() => ({ ok: true }));
+  const seek = {
+    LEFT: "-5",
+    RIGHT: "5",
+    j: "-5",
+    l: "5",
+    J: "-1",
+    L: "1",
+    "Shift+LEFT": "-1",
+    "Shift+RIGHT": "1",
+    DOWN: "-60",
+    UP: "60",
+  };
+  let result = null;
+  if (key === "SPACE" || key === "k" || key === "K") result = await dockCall(["cycle", "pause"]);
+  else if (seek[key]) result = await dockCall(["seek", seek[key], "relative"]);
+  else if (/^[A-Za-z0-9+]{1,40}$/.test(key)) result = await dockCall(["keypress", key]);
+  return { ok: result != null };
 }
 
 function dockSeek(seconds) {
   const at = Number(seconds);
   if (!Number.isFinite(at) || at < 0) return Promise.resolve({ ok: false });
-  return dockCall(["seek", String(at), "absolute", "exact"], 800).then(() => ({ ok: true }));
+  return dockCall(["seek", String(at), "absolute", "exact"], 800).then((result) => ({ ok: result != null }));
 }
 
 function playOnce(body) {

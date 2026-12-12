@@ -637,7 +637,7 @@ function EmbedBar() {
   }
   const ratio = duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0;
   return (
-    <div className="flex items-center gap-3 px-3 py-2">
+    <div className="relative z-10 flex items-center gap-3 border-t border-white/10 bg-ink px-3 py-2">
       <button type="button" className="grid size-8 shrink-0 place-items-center rounded-lg text-sm text-ivory" aria-label={paused ? "播放" : "暫停"} onClick={() => { setPaused((on) => !on); void desktopBridge()?.embedKey?.("SPACE"); }}>{paused ? "▶" : "Ⅱ"}</button>
       <div
         className="relative h-3 min-w-0 flex-1 cursor-pointer rounded-full bg-white/15"
