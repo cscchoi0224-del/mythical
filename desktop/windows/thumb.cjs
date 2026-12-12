@@ -63,10 +63,16 @@ foreach ($job in $jobs) {
 }
 `;
 
-function mpvBin() {
+function playerBins() {
+  const list = [];
+  try {
+    const picked = require("./mpv.cjs").findMpv({});
+    if (picked && (picked === "mpv.exe" || fs.existsSync(picked))) list.push(picked);
+  } catch { /* playback lookup is optional */ }
   const bundled = path.join(__dirname, "mpv", "mpv.exe");
-  if (fs.existsSync(bundled)) return bundled;
-  return "mpv.exe";
+  if (fs.existsSync(bundled)) list.push(bundled);
+  list.push("mpv.exe");
+  return list.filter((file, index) => file && list.indexOf(file) === index);
 }
 
 function inside(root, file) {
@@ -120,22 +126,19 @@ async function shellThumbs(jobs) {
 }
 
 function grab(video, dest, low) {
-  const mpv = mpvBin();
-  const cwd = path.dirname(mpv);
+  const bins = playerBins();
   const remote = /^https?:\/\//i.test(String(video || ""));
   const net = remote ? ["--user-agent=Mozilla/5.0", "--referrer=https://mypikpak.com/"] : [];
-  const small = ["--vf=scale=320:-2", "--vd-lavc-fast", "--vd-lavc-skiploopfilter=all"];
-  const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", ...small, ...net];
-  const attempts = [
-    [...base, "--start=1", "--of=mjpeg", video],
-    ["--vo=null", ...base, "--start=0.2", "--of=mjpeg", video],
-    [...base, "--start=0", "--of=image2", "--ofopts=update=1", video],
-  ];
+  const scale = [`--vf=scale=${low ? 320 : 480}:-2`];
+  const quiet = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--vo=null", "--force-window=no", "--hwdec=no", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", "--of=mjpeg", ...scale, ...net];
   return (async () => {
-    for (const args of attempts) {
-      await fs.promises.rm(dest, { force: true }).catch(() => undefined);
-      await run(mpv, args, 45000, null, cwd);
-      if (await jpegFile(dest)) return true;
+    for (const mpv of bins) {
+      const cwd = mpv.includes("\\") || mpv.includes("/") ? path.dirname(mpv) : undefined;
+      for (const start of ["3", "0"]) {
+        await fs.promises.rm(dest, { force: true }).catch(() => undefined);
+        await run(mpv, [...quiet, `--start=${start}`, video], 20000, null, cwd);
+        if (await jpegFile(dest)) return true;
+      }
     }
     return false;
   })();

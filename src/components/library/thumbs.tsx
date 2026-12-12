@@ -59,26 +59,35 @@ function thumbDone() {
 function whenShown(node, run) {
   let stopLater = () => {};
   let dead = false;
+  let obs = null;
+  let timer = 0;
   const start = () => {
     if (dead) return;
+    dead = true;
+    obs?.disconnect();
+    window.clearTimeout(timer);
+    window.removeEventListener("scroll", look, true);
     stopLater = whenGridSettled(run);
   };
-  if (typeof IntersectionObserver !== "function") {
-    start();
-    return () => {
-      dead = true;
-      stopLater();
-    };
+  const look = () => {
+    if (dead) return;
+    const box = node.getBoundingClientRect();
+    if (box.width > 0 && box.bottom > -120 && box.top < window.innerHeight + 120) start();
+  };
+  if (typeof IntersectionObserver === "function") {
+    obs = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting || entry.intersectionRatio > 0)) return;
+      start();
+    }, { rootMargin: "120px" });
+    obs.observe(node);
   }
-  const obs = new IntersectionObserver((entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return;
-    obs.disconnect();
-    start();
-  }, { rootMargin: "80px" });
-  obs.observe(node);
+  timer = window.setTimeout(look, 200);
+  window.addEventListener("scroll", look, true);
   return () => {
     dead = true;
-    obs.disconnect();
+    obs?.disconnect();
+    window.clearTimeout(timer);
+    window.removeEventListener("scroll", look, true);
     stopLater();
   };
 }

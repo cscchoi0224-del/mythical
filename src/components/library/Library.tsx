@@ -820,6 +820,12 @@ export function Library() {
 						done: page.done,
 						at: Date.now()
 					});
+					window.setTimeout(() => {
+						if (id !== requestId.current) return;
+						for (const file of mapped) {
+							if (isImage(file) || isVideo(file)) cardBridge.current?.onLocalThumb?.(file);
+						}
+					}, 80);
 					thumbStop.current?.();
 					if (desktopBridge()?.thumbs) {
 						thumbStop.current = desktopBridge()?.onThumb?.((payload) => {
