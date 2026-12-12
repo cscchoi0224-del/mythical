@@ -1,41 +1,39 @@
 import { useCallback, useEffect, useRef } from "react";
 
-/** 滑鼠滾輪的一格改成靠近目標，不改元素自己的 scroll 事件。觸控板的小幅度仍交給系統。 */
-export function useSmoothWheel(smooth = 0.62) {
+/** 滾輪距離用滑鼠原本的量，畫面用一段時間滑過去，而不是跳到終點。觸控板的小幅度仍交給系統。 */
+export function useSmoothWheel() {
   const clean = useRef<(() => void) | null>(null);
-  const factor = useRef(smooth);
-  factor.current = smooth;
   const bind = useCallback((node: HTMLElement | null) => {
     clean.current?.();
     clean.current = null;
     if (!node) return;
     let target = node.scrollTop;
+    let from = node.scrollTop;
     let frame = 0;
     let writing = false;
+    let started = 0;
+    let duration = 180;
     const limit = () => Math.max(0, node.scrollHeight - node.clientHeight);
     const stop = () => {
       if (!frame) return;
       cancelAnimationFrame(frame);
       frame = 0;
     };
-    const tick = () => {
-      const gap = target - node.scrollTop;
-      const distance = Math.abs(gap);
-      if (distance < 0.6) {
-        writing = true;
-        node.scrollTop = target;
-        writing = false;
-        frame = 0;
-        return;
-      }
-      const gain = Math.min(0.94, factor.current + distance / 700);
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - started) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      const next = from + (target - from) * eased;
       writing = true;
-      node.scrollTop += gap * gain;
+      node.scrollTop = t === 1 ? target : next;
       writing = false;
-      frame = requestAnimationFrame(tick);
+      if (t < 1) frame = requestAnimationFrame(tick);
+      else frame = 0;
     };
     const onScroll = () => {
-      if (!writing) target = node.scrollTop;
+      if (writing) return;
+      stop();
+      target = node.scrollTop;
+      from = target;
     };
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -48,6 +46,10 @@ export function useSmoothWheel(smooth = 0.62) {
       if (next === target && (next === 0 || next === limit())) return;
       event.preventDefault();
       target = next;
+      from = node.scrollTop;
+      const span = Math.abs(target - from);
+      duration = Math.min(420, Math.max(160, span * 0.16));
+      started = performance.now();
       if (!frame) frame = requestAnimationFrame(tick);
     };
     node.addEventListener("wheel", onWheel, { passive: false });
