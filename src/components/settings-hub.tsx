@@ -6,7 +6,7 @@ import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.28/Mythical-Windows-7.28.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.29/Mythical-Windows-7.29.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -96,7 +96,7 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
   if (!open || typeof document === "undefined") return null;
   const tabIndex = Math.max(0, TABS.findIndex((item) => item.id === tab));
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex bg-ink text-ivory" style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}>
+    <div className="settings-shell fixed inset-0 z-[200] flex bg-ink text-ivory" style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}>
       <style>{"@keyframes mythical-settings-in{from{opacity:0}to{opacity:1}}"}</style>
       <aside className="shelf-rail is-open h-full">
         <div className="shelf-rail-panel">

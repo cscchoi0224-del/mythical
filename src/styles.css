@@ -379,11 +379,13 @@ html[data-theme="light"] .shelf-rail-panel {
     color-mix(in srgb, var(--color-panel) 92%, var(--color-line));
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
 }
-html:not([data-theme="light"]) .shelf-app {
+html:not([data-theme="light"]) .shelf-app,
+html:not([data-theme="light"]) .settings-shell {
   background-color: var(--color-ink);
   isolation: isolate;
 }
-html:not([data-theme="light"]) .shelf-app::before {
+html:not([data-theme="light"]) .shelf-app::before,
+html:not([data-theme="light"]) .settings-shell::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -406,7 +408,8 @@ html:not([data-theme="light"]) .shelf-app::before {
   contain: layout style paint;
 }
 @media (max-width: 768px), (prefers-reduced-motion: reduce) {
-  html:not([data-theme="light"]) .shelf-app::before {
+  html:not([data-theme="light"]) .shelf-app::before,
+  html:not([data-theme="light"]) .settings-shell::before {
     display: none;
     animation: none;
     content: none;
