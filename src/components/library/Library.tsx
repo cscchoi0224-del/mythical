@@ -3376,7 +3376,7 @@ export function Library() {
 				className: "shelf-stage flex min-h-0 min-w-0 flex-1 flex-col",
 				children: [
 			/* @__PURE__ */ jsx("div", {
-				className: "z-10 shrink-0 border-b border-line bg-ink/95 backdrop-blur",
+				className: "relative z-10 shrink-0 bg-transparent",
 				children: /* @__PURE__ */ jsxs("div", {
 					className: "flex w-full flex-col gap-3 px-3 py-3 sm:px-4",
 					children: [
