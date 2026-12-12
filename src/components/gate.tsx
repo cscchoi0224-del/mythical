@@ -5,7 +5,7 @@ import { pikpakLogin } from "@/lib/pikpak/fns";
 import { clearLogin, readLogin, useShelf, writeLogin } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.62/Mythical-Windows-6.62.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.63/Mythical-Windows-6.63.zip";
 
 function makeDeviceId() {
   const bytes = new Uint8Array(16);

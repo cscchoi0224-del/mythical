@@ -196,7 +196,7 @@ export function presentFiles<T extends ListedFile>(
   return arrange(matched, "", sort);
 }
 
-export function reusePrefix<T extends { id: string; name?: string; tagLabel?: string }>(head: T[], full: T[]) {
+export function reusePrefix<T extends { id: string; name?: string; tagLabel?: string; thumbnailLink?: string }>(head: T[], full: T[]) {
   let same = 0;
   const limit = Math.min(head.length, full.length);
   while (
@@ -204,6 +204,7 @@ export function reusePrefix<T extends { id: string; name?: string; tagLabel?: st
     && head[same].id === full[same].id
     && head[same].name === full[same].name
     && (head[same].tagLabel || "") === (full[same].tagLabel || "")
+    && (head[same].thumbnailLink || "") === (full[same].thumbnailLink || "")
   ) same += 1;
   if (!same) return full;
   const next = full.slice();

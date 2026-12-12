@@ -317,6 +317,7 @@ export function Library() {
 	const moveIds = useRef([]);
 	const scrollerRef = useRef(null);
 	const localPage = useRef(null);
+	const localRootPath = useRef("");
 	const localThumbQueue = useRef([]);
 	const localThumbActive = useRef(0);
 	const localThumbFlight = useRef(new Set());
@@ -407,6 +408,7 @@ export function Library() {
 		try {
 			const downloads = await loadDownloads();
 			const saved = downloads.readDownloadPath();
+			if (saved?.path) localRootPath.current = saved.path;
 			const listDir = desktopBridge()?.listDir;
 			if (saved && listDir) {
 				const queue = [""];
@@ -753,6 +755,7 @@ export function Library() {
 			setError("");
 			const downloads = await loadDownloads();
 			const saved = downloads.readDownloadPath();
+			if (saved?.path) localRootPath.current = saved.path;
 			const listDir = desktopBridge()?.listDir;
 			if (saved && listDir) {
 				const relative = localAt === "local-root" ? "" : localAt.slice("local-root/".length);
@@ -800,7 +803,9 @@ export function Library() {
 					if (desktopBridge()?.thumbs) {
 						thumbStop.current = desktopBridge()?.onThumb?.((payload) => {
 							if (id !== requestId.current || !payload?.thumbnail) return;
-							setFiles((current) => mergeThumbs(current, [{ path: payload.path, thumbnail: payload.thumbnail }]));
+							const items = [{ path: payload.path, thumbnail: payload.thumbnail }];
+							setFiles((current) => mergeThumbs(current, items));
+							setHomeLocal((current) => mergeThumbs(current, items));
 						}) ?? null;
 					}
 				} catch {
@@ -2874,17 +2879,20 @@ export function Library() {
 						let ok = false;
 						try {
 							const bridge = desktopBridge();
-							const directory = localPage.current?.directory;
-							if (!bridge || !directory || !next?.localPath) return;
+							const directory = localPage.current?.directory || localRootPath.current;
+							if (!bridge || !next?.localPath) return;
 							if (isImage(next)) {
 								if ((next.size || 0) > 8 * 1024 * 1024) return;
 								const result = await bridge.image?.({ path: next.localPath });
 								if (result?.ok && result.url) {
 									ok = true;
-									setFiles((current) => mergeThumbs(current, [{ path: next.localPath, thumbnail: result.url }]));
+									const items = [{ path: next.localPath, thumbnail: result.url }];
+									setFiles((current) => mergeThumbs(current, items));
+									setHomeLocal((current) => mergeThumbs(current, items));
 								}
 								return;
 							}
+							if (!directory) return;
 							const done = await bridge.thumbs?.({
 								directory,
 								files: [{ path: next.localPath, size: next.size, modifiedTime: next.modifiedTime }]
@@ -2892,6 +2900,7 @@ export function Library() {
 							if (done?.items?.length) {
 								ok = true;
 								setFiles((current) => mergeThumbs(current, done.items));
+								setHomeLocal((current) => mergeThumbs(current, done.items));
 							}
 						} catch {
 							ok = false;
