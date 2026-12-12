@@ -35,7 +35,7 @@ import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, w
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
-import { createTag, createType, filmHasTag, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { createTag, createType, filmHasTag, filmKey, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
@@ -205,6 +205,7 @@ export function Library() {
 	const [searchHistory, setSearchHistory] = useState([]);
 	const [view, setView] = useState("home");
 	const [workQuery, setWorkQuery] = useState("");
+	const [workFile, setWorkFile] = useState(null);
 	const [settled, setSettled] = useState(false);
 	const [error, setError] = useState("");
 	const [captchaUrl, setCaptchaUrl] = useState("");
@@ -1953,8 +1954,8 @@ export function Library() {
 			[file.id]: next
 		}));
 		rememberStars([file.id], next);
+		if (file.local || !useShelf.getState().creds) return;
 		const creds = useShelf.getState().creds;
-		if (!creds) return;
 		const undo = () => {
 			setStarredOverride((current) => {
 				const copy = { ...current };
@@ -2525,11 +2526,20 @@ export function Library() {
 			else openItem(file);
 		}, 220);
 	}
+	function tagsOn(file) {
+		const key = filmKey(file);
+		const film = tagBook.films.find((item) => item.key === key);
+		if (!film) return [];
+		return film.tagIds.map((id) => {
+			const tag = tagBook.tags.find((item) => item.id === id);
+			if (!tag) return null;
+			const type = tagBook.types.find((item) => item.id === tag.typeId);
+			return { id, name: tag.name, type: type?.name || "" };
+		}).filter(Boolean);
+	}
 	function openLibraryDetail(file) {
-		const name = String(file?.name || "");
-		const code = codeInName(name);
-		const stem = name.replace(/\.[a-z0-9]{2,8}$/i, "").trim();
-		setWorkQuery(code || stem || name);
+		setWorkFile(file);
+		setWorkQuery(codeInName(String(file?.name || "")));
 	}
 	function doubleCard(file) {
 		if (clickTimer.current) {
@@ -2731,7 +2741,7 @@ export function Library() {
 		ask: deleteAsk,
 		photo: Boolean(photo),
 		film: Boolean(open),
-		work: Boolean(workQuery),
+		work: Boolean(workFile),
 		panel: Boolean(menu)
 	};
 	actionRef.current = {
@@ -2771,6 +2781,7 @@ export function Library() {
 			}
 			if (layer.work) {
 				setWorkQuery("");
+				setWorkFile(null);
 				return;
 			}
 			if (layer.panel) {
@@ -3870,11 +3881,19 @@ export function Library() {
 				onAuthLost: expire,
 				onCaptcha: setCaptchaUrl
 			}) }) : null,
-			workQuery ? /* @__PURE__ */ jsx(WorkLookupSheet, {
+			workFile ? /* @__PURE__ */ jsx(WorkLookupSheet, {
 				query: workQuery,
+				file: workFile,
 				owned: true,
 				status: "已入庫",
-				onClose: () => setWorkQuery("")
+				starred: isStarred(workFile),
+				onStar: () => toggleStar(workFile),
+				tags: tagsOn(workFile),
+				onAddTag: () => setTagPanel([workFile]),
+				onClose: () => {
+					setWorkQuery("");
+					setWorkFile(null);
+				}
 			}) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,
@@ -3958,7 +3977,7 @@ export function Library() {
 				})()
 			}) : null,
 			tagPanel ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
+				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4",
 				role: "dialog",
 				"aria-modal": "true",
 				children: /* @__PURE__ */ jsxs("div", {

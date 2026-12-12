@@ -142,3 +142,38 @@ export function writeHand(next: HandOrder): HandOrder {
   handCache = slim;
   return slim;
 }
+
+const RATE_KEY = "phoenix-ratings";
+let rateCache: Record<string, number> | null = null;
+
+export function readRatings(): Record<string, number> {
+  if (rateCache) return rateCache;
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(RATE_KEY) || "{}");
+    const next: Record<string, number> = {};
+    if (parsed && typeof parsed === "object") {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const score = Number(value);
+        if (key && score >= 1 && score <= 5) next[key] = score;
+      }
+    }
+    rateCache = next;
+  } catch {
+    rateCache = {};
+  }
+  return rateCache;
+}
+
+export function readRating(key: string) {
+  return readRatings()[key] || 0;
+}
+
+export function writeRating(key: string, score: number) {
+  if (!key) return;
+  const all = { ...readRatings() };
+  const next = Math.round(Number(score));
+  if (next >= 1 && next <= 5) all[key] = next;
+  else delete all[key];
+  rateCache = all;
+  localStorage.setItem(RATE_KEY, JSON.stringify(all));
+}

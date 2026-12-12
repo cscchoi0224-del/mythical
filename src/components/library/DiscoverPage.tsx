@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal, Star } from "lucide-react";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
 import type { KiteLink } from "@/lib/discover/kite";
 import { genreLabel, type CatalogChip, type CatalogPage, type CatalogRelease } from "@/lib/discover/catalog";
@@ -8,6 +8,8 @@ import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
 import { classifyCode } from "@/lib/discover/kind";
+import { filmKey } from "@/lib/tags";
+import { readRating, readStars, writeRating, writeStars } from "@/lib/library/prefs";
 import { desktopBridge } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 import { useMagnetQueue } from "@/lib/magnet-queue";
@@ -386,19 +388,41 @@ export function DiscoverPage({
   );
 }
 
+type SheetFile = {
+  id?: string;
+  name?: string;
+  size?: number;
+  modifiedTime?: string;
+  local?: boolean;
+  localPath?: string;
+  extension?: string;
+};
+
+type SheetTag = { id: string; name: string; type?: string };
+
 export function WorkLookupSheet({
   query,
+  file,
   onClose,
   onSearch,
   owned = false,
   status = "",
+  starred,
+  onStar,
+  tags = [],
+  onAddTag,
   onOpenLibrary,
 }: {
   query: string;
+  file?: SheetFile | null;
   onClose: () => void;
   onSearch?: (name: string) => void;
   owned?: boolean;
   status?: string;
+  starred?: boolean;
+  onStar?: () => void;
+  tags?: SheetTag[];
+  onAddTag?: () => void;
   onOpenLibrary?: (code: string) => void;
 }) {
   const [code, setCode] = useState(query);
@@ -418,6 +442,13 @@ export function WorkLookupSheet({
   useEffect(() => {
     let cancel = false;
     const classified = classifyCode(code);
+    if (!code.trim()) {
+      setBusy(false);
+      setResult(null);
+      setNote("");
+      setMagnets([]);
+      return;
+    }
     setBusy(true);
     setResult(null);
     setNote("");
@@ -456,11 +487,41 @@ export function WorkLookupSheet({
   }, [code]);
 
   const work = result?.work ?? null;
+  const rateKey = file ? filmKey(file) : code ? `code:${code}` : "";
+  const starKey = file?.id || (code ? `code:${code}` : "");
+  const [score, setScore] = useState(0);
+  const [kept, setKept] = useState(false);
+  useEffect(() => {
+    setScore(rateKey ? readRating(rateKey) : 0);
+  }, [rateKey]);
+  useEffect(() => {
+    if (onStar) return;
+    setKept(Boolean(starKey && readStars()[starKey]));
+  }, [onStar, starKey]);
+  function rate(next: number) {
+    const value = next === score ? 0 : next;
+    setScore(value);
+    if (rateKey) writeRating(rateKey, value);
+  }
+  function keep() {
+    if (onStar) {
+      onStar();
+      return;
+    }
+    const next = !kept;
+    setKept(next);
+    if (!starKey) return;
+    const all = { ...readStars() };
+    if (next) all[starKey] = true;
+    else delete all[starKey];
+    writeStars(all);
+  }
   if (typeof document === "undefined") return null;
   return createPortal(
     <WorkSheet
       code={work?.code || code}
       work={work}
+      file={file}
       hits={result?.hits ?? []}
       results={result?.results ?? []}
       kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
@@ -470,6 +531,9 @@ export function WorkLookupSheet({
       magnets={magnets}
       magnetNote={magnetNote}
       owned={owned}
+      starred={onStar ? Boolean(starred) : kept}
+      score={score}
+      tags={tags}
       onClose={onClose}
       onCopy={(magnet) => {
         askMagnet(magnet);
@@ -478,6 +542,9 @@ export function WorkLookupSheet({
       onSave={pushMagnet}
       onSearch={(name) => { if (onSearch) onSearch(name); else setCode(name); }}
       onPick={setCode}
+      onStar={keep}
+      onRate={rate}
+      onAddTag={onAddTag}
       onOpenLibrary={work && onOpenLibrary ? () => onOpenLibrary(work.code) : undefined}
     />,
     document.body,
@@ -498,9 +565,70 @@ function tagNames(tags: string[]) {
   return names;
 }
 
+function sizeText(bytes?: number) {
+  const amount = Number(bytes) || 0;
+  if (amount <= 0) return "";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = amount;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  const shown = value >= 10 || index === 0 ? value.toFixed(0) : value.toFixed(1);
+  return `${shown} ${units[index]}`;
+}
+
+function whenText(value?: string) {
+  const text = String(value || "");
+  if (!text) return "";
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return text;
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function FileBrief({ file, tags, onAddTag }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void }) {
+  const rows = [
+    ["位置", file.local ? "本地" : "雲端"],
+    ["大小", sizeText(file.size)],
+    ["修改", whenText(file.modifiedTime)],
+    ["路徑", file.local ? file.localPath || "" : ""],
+  ].filter((row) => row[1]);
+  return (
+    <div className="grid min-w-0 gap-4">
+      <div>
+        <p className="text-xs text-mist">標題</p>
+        <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{file.name}</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <p className="text-xs text-mist">{label}</p>
+            <p className="mt-1 select-text break-all text-sm text-ivory">{value}</p>
+          </div>
+        ))}
+      </div>
+      <div>
+        <p className="text-xs text-mist">標籤</p>
+        {tags.length ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {tags.map((tag) => (
+              <span key={tag.id} className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory">{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</span>
+            ))}
+          </div>
+        ) : <p className="mt-1 text-sm text-mist">還沒有標籤。</p>}
+        {onAddTag ? <button type="button" className="mt-3 h-9 rounded-lg border border-line px-3 text-sm text-ivory" onClick={onAddTag}>添加標籤</button> : null}
+      </div>
+    </div>
+  );
+}
+
 function WorkSheet({
   code,
   work,
+  file,
   hits,
   results,
   kind,
@@ -510,15 +638,22 @@ function WorkSheet({
   magnets,
   magnetNote,
   owned,
+  starred,
+  score,
+  tags,
   onClose,
   onCopy,
   onSave,
   onSearch,
   onPick,
+  onStar,
+  onRate,
+  onAddTag,
   onOpenLibrary,
 }: {
   code: string;
   work: WorkCard | null;
+  file?: SheetFile | null;
   hits: SourceHit[];
   results: { code: string; title: string; cover: string; href: string }[];
   kind: string;
@@ -528,27 +663,48 @@ function WorkSheet({
   magnets: KiteLink[] | null;
   magnetNote: string;
   owned: boolean;
+  starred: boolean;
+  score: number;
+  tags: SheetTag[];
   onClose: () => void;
   onCopy: (magnet: string) => void;
   onSave: (magnet: string) => void;
   onSearch: (name: string) => void;
   onPick: (code: string) => void;
+  onStar: () => void;
+  onRate: (score: number) => void;
+  onAddTag?: () => void;
   onOpenLibrary?: () => void;
 }) {
-  const tags = work ? tagNames(work.tags) : [];
+  const genreTags = work ? tagNames(work.tags) : [];
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
       <div className="rise-in max-h-full w-[min(64rem,calc(100vw-1.5rem))] min-w-0 max-w-full overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
-          <p className="text-sm text-brass">{code}</p>
+          <p className="min-w-0 truncate text-sm text-brass">{code || file?.name || "檔案"}</p>
           {status ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{status}</span> : null}
           {kind ? <span className="text-xs text-mist">{kind}</span> : null}
           {work?.verified ? <span className="text-xs text-mist">已印證</span> : null}
           {busy ? <span className="text-xs text-mist">查詢中</span> : null}
           <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
         </div>
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <div className="flex items-center gap-1" role="group" aria-label="評分">
+            {[1, 2, 3, 4, 5].map((mark) => (
+              <button key={mark} type="button" className="grid size-8 place-items-center" aria-label={`${mark} 星`} aria-pressed={score >= mark} onClick={() => onRate(mark)}>
+                <Star className={`size-4 ${score >= mark ? "fill-brass text-brass" : "text-mist"}`} strokeWidth={1.75} />
+              </button>
+            ))}
+          </div>
+          <button type="button" className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs ${starred ? "border-brass text-brass" : "border-line text-ivory"}`} aria-pressed={starred} onClick={onStar}>
+            <Star className={`size-3.5 ${starred ? "fill-brass text-brass" : ""}`} strokeWidth={1.75} />
+            {starred ? "已收藏" : "收藏"}
+          </button>
+        </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
-          {!work ? (
+          {file && !work && !busy ? (
+            <FileBrief file={file} tags={tags} onAddTag={onAddTag} />
+          ) : !work ? (
             <div>
               <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
               {results.length ? (
@@ -600,9 +756,9 @@ function WorkSheet({
                       <p className="mt-1 select-text text-sm text-ivory">{work.date}</p>
                     </div>
                   </div>
-                  {tags.length ? (
+                  {genreTags.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {tags.map((name) => (
+                      {genreTags.map((name) => (
                         <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
                       ))}
                     </div>
