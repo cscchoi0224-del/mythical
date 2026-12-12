@@ -85,6 +85,7 @@ type DesktopBridge = {
   mkdir?: (body: { directory: string; relative: string }) => Promise<{ ok?: boolean; message?: string }>;
   thumbs?: (body: { directory: string; files: { path: string; size?: number; modifiedTime?: string }[] }) => Promise<{ ok?: boolean; items?: { path: string; thumbnail: string }[] }>;
   frame?: (body: { id: string; url: string }) => Promise<{ ok?: boolean; thumbnail?: string }>;
+  preview?: (body: { path: string; size?: number; modifiedTime?: string }) => Promise<{ ok?: boolean; frames?: string[] }>;
   onThumb?: (callback: (payload: { path: string; thumbnail: string }) => void) => () => void;
   onDownload?: (callback: (payload: DesktopDownloadProgress) => void) => () => void;
 };
@@ -95,8 +96,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.80/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.80/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.81/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.81/windows-web.zip";
 
 function isLoopback(url: string) {
   try {

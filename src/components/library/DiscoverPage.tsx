@@ -646,6 +646,44 @@ function ShelfPicker({ detected, shelf, onShelf }: { detected: boolean; shelf: s
   );
 }
 
+const PREVIEW_VIDEO = new Set(["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "ts", "m2ts", "rmvb", "rm", "mpg", "mpeg", "3gp", "ogv", "m2v", "vob"]);
+
+function PreviewStrip({ file }: { file?: SheetFile | null }) {
+  const path = file?.local ? file.localPath || "" : "";
+  const ext = path.split(".").pop()?.toLowerCase() || "";
+  const video = PREVIEW_VIDEO.has(ext);
+  const [frames, setFrames] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    const preview = desktopBridge()?.preview;
+    if (!video || !preview) return;
+    let stop = false;
+    setFrames([]);
+    setNote("正在抽出預覽…");
+    preview({ path, size: file?.size, modifiedTime: file?.modifiedTime }).then((res) => {
+      if (stop) return;
+      const next = res?.frames || [];
+      setFrames(next);
+      setNote(next.length ? "" : "沒有抽出預覽。");
+    }).catch(() => {
+      if (!stop) setNote("沒有抽出預覽。");
+    });
+    return () => { stop = true; };
+  }, [video, path, file?.size, file?.modifiedTime]);
+  if (!video) return null;
+  return (
+    <div>
+      <p className="text-xs text-mist">預覽</p>
+      {note ? <p className="mt-1 text-xs text-mist">{note}</p> : null}
+      {frames.length ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {frames.map((src, index) => <img key={index} src={src} alt="" className="h-16 w-24 rounded-lg object-cover" />)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb, detected, shelf, onShelf }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; onPickTag?: (tag: SheetTag) => void; poster: string; onThumb?: () => void; detected: boolean; shelf: string; onShelf?: (name: string) => void }) {
   const rows = [
     ["位置", file.local ? "本地" : "雲端"],
@@ -654,40 +692,43 @@ function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb, detected,
     ["路徑", file.local ? file.localPath || "" : ""],
   ].filter((row) => row[1]);
   return (
-    <div className="grid min-w-0 gap-4">
-      <div className="overflow-hidden rounded-xl bg-panel-2">
-        <div className="aspect-video">
-          {file.local && !poster ? (
-            <LocalPlaceholder onAsk={() => onThumb?.()} />
-          ) : (
-            <FilmThumb id={file.id || "file"} remote={poster} raw={file.thumbnailLink || ""} alt="" cloud={!file.local} fade={false} />
-          )}
-        </div>
-      </div>
-      <div>
-        <p className="text-xs text-mist">標題</p>
-        <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{file.name}</p>
-      </div>
-      <ShelfPicker detected={detected} shelf={shelf} onShelf={onShelf} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {rows.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <p className="text-xs text-mist">{label}</p>
-            <p className="mt-1 select-text break-all text-sm text-ivory">{value}</p>
+    <div className="grid min-w-0 max-w-full gap-4">
+      <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
+        <div className="overflow-hidden rounded-xl bg-ink">
+          <div className="aspect-[2/3]">
+            {file.local && !poster ? (
+              <LocalPlaceholder onAsk={() => onThumb?.()} />
+            ) : (
+              <FilmThumb id={file.id || "file"} remote={poster} raw={file.thumbnailLink || ""} alt="" cloud={!file.local} fade={false} />
+            )}
           </div>
-        ))}
-      </div>
-      <div>
-        <p className="text-xs text-mist">標籤</p>
-        {tags.length ? (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {tags.map((tag) => (
-              <button key={tag.id} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag?.(tag)}>{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</button>
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs text-mist">標題</p>
+          <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{file.name}</p>
+          <ShelfPicker detected={detected} shelf={shelf} onShelf={onShelf} />
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {rows.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <p className="text-xs text-mist">{label}</p>
+                <p className="mt-1 select-text break-all text-sm text-ivory">{value}</p>
+              </div>
             ))}
           </div>
-        ) : <p className="mt-1 text-sm text-mist">還沒有標籤。</p>}
-        {onAddTag ? <button type="button" className="mt-3 h-9 rounded-lg border border-line px-3 text-sm text-ivory" onClick={onAddTag}>添加標籤</button> : null}
+          <div className="mt-3">
+            <p className="text-xs text-mist">標籤</p>
+            {tags.length ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {tags.map((tag) => (
+                  <button key={tag.id} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag?.(tag)}>{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</button>
+                ))}
+              </div>
+            ) : <p className="mt-1 text-sm text-mist">還沒有標籤。</p>}
+            {onAddTag ? <button type="button" className="mt-3 h-9 rounded-lg border border-line px-3 text-sm text-ivory" onClick={onAddTag}>添加標籤</button> : null}
+          </div>
+        </div>
       </div>
+      <PreviewStrip file={file} />
     </div>
   );
 }
@@ -804,7 +845,7 @@ function WorkSheet({
             <div className="grid min-w-0 max-w-full gap-4">
               <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
                 <div className="overflow-hidden rounded-xl bg-ink">
-                  {work.cover ? <img src={thumb(work.cover)} alt="" className="block h-auto w-full" /> : <div className="grid aspect-[2/3] place-items-center text-xs text-mist">沒有封面</div>}
+                  {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-[2/3] w-full object-cover" /> : <div className="grid aspect-[2/3] place-items-center text-xs text-mist">沒有封面</div>}
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs text-mist">標題</p>
@@ -854,7 +895,7 @@ function WorkSheet({
                 <div className="flex flex-wrap gap-2">
                   {work.samples.slice(0, 10).map((src) => <img key={src} src={thumb(src)} alt="" className="h-16 w-24 rounded-lg object-cover" />)}
                 </div>
-              ) : null}
+              ) : <PreviewStrip file={file} />}
               {work.preview ? <p className="break-all text-xs text-mist">{work.preview}</p> : null}
               {work.comments.length ? (
                 <div className="space-y-2">

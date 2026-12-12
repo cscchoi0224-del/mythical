@@ -27,7 +27,7 @@ public class PhoenixThumb {
   static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr ho);
   static bool Take(IShellItemImageFactory factory, int flags, out IntPtr hbmp) {
-    int hr = factory.GetImage(new SIZE { cx = 320, cy = 180 }, flags, out hbmp);
+    int hr = factory.GetImage(new SIZE { cx = 160, cy = 90 }, flags, out hbmp);
     return hr == 0 && hbmp != IntPtr.Zero;
   }
   public static void Save(string file, string dest) {
@@ -38,7 +38,7 @@ public class PhoenixThumb {
     try {
       using (var bmp = Image.FromHbitmap(hbmp)) {
         if (bmp.Width < 1 || bmp.Height < 1) return;
-        float scale = Math.Min(320f / bmp.Width, 180f / bmp.Height);
+        float scale = Math.Min(160f / bmp.Width, 90f / bmp.Height);
         int w = Math.Max(1, (int)(bmp.Width * scale));
         int h = Math.Max(1, (int)(bmp.Height * scale));
         using (var small = new Bitmap(w, h))
@@ -82,7 +82,7 @@ function inside(root, file) {
 }
 
 function destFor(cacheDir, file) {
-  const key = crypto.createHash("sha1").update(`${file.path}|${file.size}|${file.modifiedTime}`).digest("hex");
+  const key = crypto.createHash("sha1").update(`${file.path}|${file.size}|${file.modifiedTime}|160`).digest("hex");
   return path.join(cacheDir, `${key}.jpg`);
 }
 
@@ -129,7 +129,7 @@ function grab(video, dest, low) {
   const bins = playerBins();
   const remote = /^https?:\/\//i.test(String(video || ""));
   const net = remote ? ["--user-agent=Mozilla/5.0", "--referrer=https://mypikpak.com/"] : [];
-  const scale = [`--vf=scale=${low ? 320 : 480}:-2`];
+  const scale = [`--vf=scale=${low ? 160 : 240}:-2`];
   const quiet = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--vo=null", "--force-window=no", "--hwdec=no", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", "--of=mjpeg", ...scale, ...net];
   return (async () => {
     for (const mpv of bins) {
@@ -228,7 +228,7 @@ async function frameOf(cacheDir, id, url) {
   if (!cacheDir || !id || !/^https?:\/\//i.test(String(url || ""))) return "";
   await fs.promises.mkdir(cacheDir, { recursive: true });
   const key = crypto.createHash("sha1").update(String(id)).digest("hex");
-  return asData(path.join(cacheDir, `cloud-sm-${key}.jpg`), url, true);
+  return asData(path.join(cacheDir, `cloud-160-${key}.jpg`), url, true);
 }
 
 module.exports = { thumbs, frameOf };

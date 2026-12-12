@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   mkdir: (body) => ipcRenderer.invoke("pianxia:mkdir", body),
   thumbs: (body) => ipcRenderer.invoke("pianxia:thumbs", body),
   frame: (body) => ipcRenderer.invoke("pianxia:frame", body),
+  preview: (body) => ipcRenderer.invoke("pianxia:preview", body),
   onThumb: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("pianxia:thumb", listener);

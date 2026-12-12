@@ -10,6 +10,7 @@ const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs")
 const rustBridge = require("./rust-bridge.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
 const { thumbs, frameOf } = require("./thumb.cjs");
+const { previewFrames } = require("./preview.cjs");
 const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
@@ -453,6 +454,12 @@ ipcMain.handle("pianxia:frame", async (_event, body) => {
   } finally {
     releaseFrame();
   }
+});
+
+ipcMain.handle("pianxia:preview", async (_event, body) => {
+  const cache = path.join(app.getPath("userData"), "previews");
+  const frames = await previewFrames(cache, { path: body?.path, size: body?.size, modifiedTime: body?.modifiedTime });
+  return { ok: frames.length > 0, frames };
 });
 
 ipcMain.handle("pianxia:pick-folder", async () => {
