@@ -25,6 +25,8 @@ public static class DockWin {
   }
   [DllImport("user32.dll", SetLastError = true)]
   public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")]
+  public static extern bool ShowWindow(IntPtr hWnd, int command);
   [DllImport("gdi32.dll")]
   public static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
   [DllImport("user32.dll")]
@@ -105,6 +107,7 @@ while (-not $quit) {
         [DockWin]::Width = $w
         [DockWin]::Height = $h
         [void][DockWin]::SetWindowPos($form.Handle, [IntPtr]::Zero, $x, $y, $w, $h, 0x0010 -bor 0x0040)
+        [void][DockWin]::ShowWindow($form.Handle, 4)
         [DockWin]::NoActivate($form.Handle)
         try { [DockWin]::RoundAll($form.Handle) } catch {}
       }

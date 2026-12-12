@@ -1085,9 +1085,11 @@ function embedArgs(args, wid) {
     if (arg === "--fs") return "--no-fs";
     if (arg === "--ontop=yes") return "--ontop=no";
     if (arg === "--focus-on=open") return "--focus-on=never";
+    if (arg.startsWith("--input-ipc-server=")) return "--input-ipc-server=phoenix-dock";
     if (arg.includes("phoenix-osc-fullscreen=yes")) return arg.split("phoenix-osc-fullscreen=yes").join("phoenix-osc-fullscreen=no");
     return arg;
   });
+  if (!next.some((arg) => arg.startsWith("--input-ipc-server="))) next.push("--input-ipc-server=phoenix-dock");
   next.push(`--wid=${wid}`, "--no-border", "--no-window-dragging");
   return next;
 }
@@ -1099,100 +1101,9 @@ function pipeOf(args) {
 }
 
 let dock = null;
-let dockSock = null;
 let dockEnded = () => {};
-let dockBuf = "";
-let dockReady = false;
-let dockReq = 10;
-const dockPending = new Map();
-const dockOut = [];
-
-function closeDockSock() {
-  const sock = dockSock;
-  dockSock = null;
-  dockReady = false;
-  dockBuf = "";
-  dockOut.length = 0;
-  for (const waiter of dockPending.values()) {
-    clearTimeout(waiter.timer);
-    waiter.resolve(null);
-  }
-  dockPending.clear();
-  if (!sock) return;
-  try { sock.destroy(); } catch { /* already closed */ }
-}
-
-function dockSend(command, timeout = 900) {
-  return new Promise((resolve) => {
-    if (!dockSock) {
-      resolve(null);
-      return;
-    }
-    const id = ++dockReq;
-    const timer = setTimeout(() => {
-      dockPending.delete(id);
-      resolve(null);
-    }, timeout);
-    dockPending.set(id, { resolve, timer });
-    const line = `${JSON.stringify({ command, request_id: id })}\n`;
-    if (!dockReady) {
-      dockOut.push(line);
-      return;
-    }
-    try { dockSock.write(line); } catch {
-      clearTimeout(timer);
-      dockPending.delete(id);
-      resolve(null);
-    }
-  });
-}
-
-function takeDockLine(line, seen) {
-  let msg;
-  try { msg = JSON.parse(line); } catch { return; }
-  if (msg.request_id && dockPending.has(msg.request_id)) {
-    const waiter = dockPending.get(msg.request_id);
-    dockPending.delete(msg.request_id);
-    clearTimeout(waiter.timer);
-    waiter.resolve(msg.error && msg.error !== "success" ? null : (msg.data ?? true));
-    return;
-  }
-  if (msg.event === "property-change" && msg.name === "eof-reached") {
-    if (msg.data === false) seen.play = true;
-    else if (seen.play) dockEnded();
-  }
-}
-
-function watchDock(pipe) {
-  closeDockSock();
-  const sock = net.connect(pipe);
-  dockSock = sock;
-  const seen = { play: false };
-  sock.once("connect", () => {
-    if (dockSock !== sock) return;
-    dockReady = true;
-    const queued = dockOut.splice(0);
-    try {
-      sock.write(`${JSON.stringify({ command: ["observe_property", 1, "eof-reached"], request_id: 1 })}\n`);
-      sock.write(`${JSON.stringify({ command: ["script-message", "phoenix-embed"], request_id: 2 })}\n`);
-      for (const line of queued) sock.write(line);
-    } catch { /* pipe closed */ }
-  });
-  sock.on("data", (chunk) => {
-    dockBuf += chunk.toString();
-    let index = dockBuf.indexOf("\n");
-    while (index >= 0) {
-      const line = dockBuf.slice(0, index).trim();
-      dockBuf = dockBuf.slice(index + 1);
-      index = dockBuf.indexOf("\n");
-      if (line) takeDockLine(line, seen);
-    }
-  });
-  sock.on("error", () => {});
-  sock.on("close", () => {
-    if (dockSock === sock) dockReady = false;
-  });
-}
+let dockSawMedia = false;
+let statusFlight = null;
 
 function onDockEnded(fn) {
   dockEnded = typeof fn === "function" ? fn : () => {};
@@ -1201,7 +1112,7 @@ function onDockEnded(fn) {
 async function stopDock() {
   const current = dock;
   dock = null;
-  closeDockSock();
+  dockSawMedia = false;
   if (!current?.proc) return;
   const pipe = current.pipe;
   const proc = current.proc;
@@ -1227,7 +1138,7 @@ async function playEmbeddedNow(body, wid) {
     try {
       await ipc(["loadlist", playlist, "replace"], 2500, dock.pipe);
       await ipc(["set", "pause", body.autoplay === false ? "yes" : "no"], 2500, dock.pipe);
-      watchDock(dock.pipe);
+      dockSawMedia = false;
       const hdrState = await armDisplayHdr(body);
       return embeddedResult(body, false, hdrState);
     } catch { /* 這支播放器接不住，改重新打開 */ }
@@ -1259,7 +1170,13 @@ async function playEmbeddedNow(body, wid) {
   }
   const pipe = pipeOf(fellBack ? embedArgs(buildArgs(body, playlist, true), wid) : full);
   dock = { proc: attempt.proc, key, pipe };
-  watchDock(pipe);
+  dockSawMedia = false;
+  for (let attemptNo = 0; attemptNo < 20 && alive(attempt.proc); attemptNo += 1) {
+    const ping = await dockCall(["get_property", "idle-active"], 300);
+    if (ping != null) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  void dockCall(["script-message", "phoenix-embed"], 400);
   attempt.proc.once("exit", () => {
     if (dock?.proc === attempt.proc) dock = null;
   });
@@ -1285,24 +1202,31 @@ function playEmbedded(body, wid) {
   return run;
 }
 
-async function dockCall(command, timeout = 900) {
+async function dockCall(command, timeout = 700) {
   if (!dock?.pipe) return null;
-  const piped = await dockSend(command, timeout);
-  if (piped != null) return piped;
   try { return await ipc(command, timeout, dock.pipe); } catch { return null; }
 }
 
-async function dockStatus() {
+async function readDockStatus() {
   if (!dock?.pipe) return { ok: false };
   const time = await dockCall(["get_property", "time-pos"]);
   const duration = await dockCall(["get_property", "duration"]);
   const paused = await dockCall(["get_property", "pause"]);
+  const eof = await dockCall(["get_property", "eof-reached"]);
+  if (Number(time) > 0.2 || Number(duration) > 0) dockSawMedia = true;
+  if (dockSawMedia && eof === true) dockEnded();
   return {
     ok: time != null || duration != null,
     time: Number(time) || 0,
     duration: Number(duration) || 0,
     paused: paused === true || paused === "yes",
   };
+}
+
+function dockStatus() {
+  if (statusFlight) return statusFlight;
+  statusFlight = readDockStatus().finally(() => { statusFlight = null; });
+  return statusFlight;
 }
 
 async function dockKey(name) {
