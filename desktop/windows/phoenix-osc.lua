@@ -230,7 +230,7 @@ local function render()
   local max_chars = math.max(12, math.floor((list_w - 56) / 16))
   for i, row in ipairs(rows) do
     local y = list_y + 44 + (i - 1) * row_h
-    parts[#parts + 1] = label((row.on and "▸ " or "    ") .. clip(row.text, max_chars), list_x + 18, y, 22, row.on and c.brass or c.text, 7)
+    parts[#parts + 1] = label((row.on and "● " or "    ") .. clip(row.text, max_chars), list_x + 18, y, 22, row.on and c.brass or c.text, 7)
     if row.index >= 0 then
       zones[#zones + 1] = {
         x = list_x + 8, y = y - 2, w = list_w - 16, h = row_h,
@@ -242,21 +242,30 @@ local function render()
   local controls_y = panel_y + 25
   local btn = 36
   local glyph = "8AC4E6"
+  local function paint(paths, x, y, color)
+    if type(paths) ~= "table" then paths = { paths } end
+    for _, path in ipairs(paths) do
+      if path ~= "" then parts[#parts + 1] = draw(path, x, y, color, "00") end
+    end
+  end
   local function button(x, icon, fn)
     parts[#parts + 1] = draw(circle_box(btn + 4), x - 2, controls_y - 2, c.brass, "99")
     parts[#parts + 1] = draw(circle_box(btn), x, controls_y, "0A121C", "22")
     parts[#parts + 1] = draw(circle_box(btn - 4), x + 2, controls_y + 2, "183A5C", "78")
-    parts[#parts + 1] = draw(icon, x, controls_y, glyph, "00")
+    paint(icon, x, controls_y, glyph)
     zones[#zones + 1] = { x = x - 14, y = controls_y - 14, w = btn + 28, h = btn + 28, fn = fn }
   end
-  local x0 = panel_x + 18
-  button(x0, "m 13 9 l 16 9 l 16 27 l 13 27 m 28 9 l 17 18 l 28 27", function() later({ "playlist-prev" }) end)
-  if paused then
-    button(x0 + 46, "m 13 8 l 27 18 l 13 28", toggle_pause)
-  else
-    button(x0 + 46, "m 12 8 l 17 8 l 17 28 l 12 28 m 19 8 l 24 8 l 24 28 l 19 28", toggle_pause)
+  local function stem(cx, y0, y1)
+    return capsule(cx, y0, cx, y1, 2.3)
   end
-  button(x0 + 92, "m 8 9 l 19 18 l 8 27 m 20 9 l 23 9 l 23 27 l 20 27", function() later({ "playlist-next" }) end)
+  local prev_icon = { stem(11, 9, 27), "m 27 8 l 16 18 l 27 28" }
+  local next_icon = { "m 9 8 l 20 18 l 9 28", stem(25, 9, 27) }
+  local play_icon = "m 13 8 l 27 18 l 13 28"
+  local pause_icon = { stem(14.5, 8, 28), stem(21.5, 8, 28) }
+  local x0 = panel_x + 18
+  button(x0, prev_icon, function() later({ "playlist-prev" }) end)
+  button(x0 + 46, paused and play_icon or pause_icon, toggle_pause)
+  button(x0 + 92, next_icon, function() later({ "playlist-next" }) end)
   local size = 72
   local gap = 14
   local edge = 28
@@ -264,18 +273,24 @@ local function render()
   local full_x = full and (close_x - gap - size) or close_x
   local top_y = edge
   local function corner_marks(outward)
-    local stroke = 3.6
-    local outer = outward and 30 or 18
-    local inner = outward and 16 or 34
+    local r = 2.6
+    local arm = 14
     local marks = {}
-    local function corner(cx, cy, hx, hy)
-      marks[#marks + 1] = capsule(cx, cy, hx, cy, stroke)
-      marks[#marks + 1] = capsule(cx, cy, cx, hy, stroke)
+    local function elbow(x, y, sx, sy)
+      marks[#marks + 1] = capsule(x, y, x + sx * arm, y, r)
+      marks[#marks + 1] = capsule(x, y, x, y + sy * arm, r)
     end
-    corner(inner, inner, outer, inner)
-    corner(size - inner, inner, size - outer, inner)
-    corner(inner, size - inner, outer, size - inner)
-    corner(size - inner, size - inner, size - outer, size - inner)
+    if outward then
+      elbow(20, 20, 1, 1)
+      elbow(52, 20, -1, 1)
+      elbow(20, 52, 1, -1)
+      elbow(52, 52, -1, -1)
+    else
+      elbow(30, 30, -1, -1)
+      elbow(42, 30, 1, -1)
+      elbow(30, 42, -1, 1)
+      elbow(42, 42, 1, 1)
+    end
     return marks
   end
   local function chrome_button(x, paths, fn)
@@ -289,8 +304,8 @@ local function render()
   ui.full = { x = full_x, y = top_y, w = size, h = size }
   if full then
     local mid = size / 2
-    local arm = 15
-    local stroke = 3.6
+    local arm = 13
+    local stroke = 2.8
     chrome_button(close_x, {
       capsule(mid - arm, mid - arm, mid + arm, mid + arm, stroke),
       capsule(mid + arm, mid - arm, mid - arm, mid + arm, stroke),
