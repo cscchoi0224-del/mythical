@@ -6,7 +6,7 @@ import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.27/Mythical-Windows-7.27.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.28/Mythical-Windows-7.28.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -94,24 +94,32 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
   }, [open]);
 
   if (!open || typeof document === "undefined") return null;
+  const tabIndex = Math.max(0, TABS.findIndex((item) => item.id === tab));
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex bg-[#110e0b] text-[#f6f1e8]" style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}>
+    <div className="fixed inset-0 z-[200] flex bg-ink text-ivory" style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}>
       <style>{"@keyframes mythical-settings-in{from{opacity:0}to{opacity:1}}"}</style>
-      <aside className="flex w-52 shrink-0 flex-col gap-1 border-r border-[#3c342c] bg-[#1c1814] p-3">
-        <p className="px-2 pb-2 text-xs text-[#b7ab9d]">設定</p>
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={cn("h-10 rounded-lg px-3 text-left text-sm", tab === item.id ? "glass-select font-semibold text-[#d4a15a]" : "text-[#f6f1e8] hover:bg-[#26201b]")}
-          >
-            {item.label}
+      <aside className="shelf-rail is-open h-full">
+        <div className="shelf-rail-panel">
+          <div className="shelf-rail-head">
+            <p className="shelf-rail-label text-sm text-mist">設定</p>
+          </div>
+          <nav className="shelf-rail-nav" aria-label="設定" data-lane={tabIndex}>
+            <span className="shelf-rail-glider" aria-hidden />
+            {TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={cn("shelf-rail-item", tab === item.id && "is-on")}
+              >
+                <span className="shelf-rail-label">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+          <button type="button" onClick={shut} className="shelf-rail-item mt-auto text-mist">
+            <span className="shelf-rail-label">關閉</span>
           </button>
-        ))}
-        <button type="button" onClick={shut} className="mt-auto h-10 rounded-lg px-3 text-left text-sm text-[#b7ab9d] hover:bg-[#26201b]">
-          關閉
-        </button>
+        </div>
       </aside>
       <div key={tab} className="min-w-0 flex-1 overflow-y-auto p-6" style={{ animation: "mythical-settings-in 200ms ease" }}>
         {!ready ? <p className="text-sm text-[#b7ab9d]">正在讀取本機設定…</p> : null}
