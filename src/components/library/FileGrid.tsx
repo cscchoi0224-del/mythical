@@ -4,6 +4,7 @@ import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
 import type { CarryHit, LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
+import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
 
 type FileGridProps = {
@@ -123,7 +124,7 @@ export const FileGrid = memo(function FileGrid({
             {files.slice(row.index * cols, row.index * cols + cols).map((file) => {
               const saved = covers[file.id];
               const cover = saved && saved !== file.thumbnailLink ? saved : "";
-              const link = file.thumbnailLink && !/static\.mypikpak\.com/i.test(file.thumbnailLink) ? file.thumbnailLink : "";
+              const link = nativeThumb(file.thumbnailLink || "") || nativeThumb(file.thumbAlt || "");
               const direct = link.startsWith("data:") || link.startsWith("blob:") || file.local;
               const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
               return (

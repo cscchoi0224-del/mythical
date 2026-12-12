@@ -121,12 +121,18 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
   const box = useRef(null);
   const [src, setSrc] = useState("");
   const tried = useRef(false);
+  const framed = useRef(false);
+  const streamRef = useRef("");
   const usedAlt = useRef(false);
   const played = useRef(false);
   const fadeId = useRef(id);
   if (fadeId.current !== id) {
     fadeId.current = id;
     played.current = false;
+    tried.current = false;
+    framed.current = false;
+    usedAlt.current = false;
+    streamRef.current = "";
   }
   function useAlt() {
     if (usedAlt.current || !alt || alt === raw) return false;
@@ -151,13 +157,18 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         if (!useAlt()) setSrc("");
         return;
       }
+      if (result.stream) streamRef.current = result.stream;
       if (result.thumbnailLink && result.thumbnailLink !== raw && result.thumbnailLink !== alt) {
         const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
         const url = await loadThumb(id, next);
-        if (!stopped?.() && url) setSrc(url);
-        else if (!useAlt()) setSrc("");
-        return;
+        if (stopped?.()) return;
+        if (url) {
+          setSrc(url);
+          return;
+        }
       }
+      if (stopped?.() || framed.current) return;
+      framed.current = true;
       const stream = result.stream || "";
       const frame = desktopBridge()?.frame;
       if (stream && frame) {
@@ -181,6 +192,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     const ctrl = new AbortController();
     tried.current = false;
     usedAlt.current = false;
+    framed.current = false;
     if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
       setSrc(remote);
       return () => {
@@ -224,11 +236,22 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         played.current = true;
       },
       onError: () => {
-        if (!tried.current && cloud) {
-          void fallback();
+        if (!cloud || framed.current) {
+          setSrc("");
+          return;
+        }
+        const stream = streamRef.current;
+        const frame = desktopBridge()?.frame;
+        if (stream && frame) {
+          framed.current = true;
+          setSrc("");
+          void frame({ id, url: stream }).then((shot) => {
+            if (shot?.thumbnail) setSrc(shot.thumbnail);
+          });
           return;
         }
         setSrc("");
+        void fallback();
       }
     }) : null
   });

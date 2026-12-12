@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isImage, isVideo } from "@/lib/files";
+import { nativeThumb } from "@/lib/pikpak/native-thumb";
 
 const CLIENT_ID = "YNxT9w7GMdWvEOKa";
 const CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg";
@@ -466,15 +467,7 @@ async function moveFiles(input) {
 	}, "沒有移動。");
 }
 function realThumb(value) {
-	const url = str(value).trim();
-	if (!url.startsWith("http")) return "";
-	try {
-		const host = new URL(url).hostname.toLowerCase();
-		if (host === "static.mypikpak.com" || host.endsWith(".static.mypikpak.com")) return "";
-	} catch {
-		return "";
-	}
-	return url;
+	return nativeThumb(str(value));
 }
 function collectThumbs(row) {
 	const found = [];

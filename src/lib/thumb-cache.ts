@@ -123,7 +123,7 @@ export function peekThumb(id: string) {
   return memory.get(id) ?? "";
 }
 
-const MAX_ACTIVE = 3;
+const MAX_ACTIVE = 6;
 let thumbActive = 0;
 const thumbWait: Array<() => void> = [];
 
