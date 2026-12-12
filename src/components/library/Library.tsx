@@ -3332,11 +3332,11 @@ export function Library() {
 						/* @__PURE__ */ jsxs("nav", {
 							className: "shelf-rail-nav",
 							"aria-label": "片庫",
+							"data-lane": Math.max(0, ["home", "local", "tags", "folder", "star", "pins", "trash"].indexOf(view)),
 							children: [
 								/* @__PURE__ */ jsx("span", {
 									className: `shelf-rail-glider ${["home", "local", "tags", "folder", "star", "pins", "trash"].includes(view) ? "" : "is-off"}`,
-									"aria-hidden": true,
-									style: { "--lane": Math.max(0, ["home", "local", "tags", "folder", "star", "pins", "trash"].indexOf(view)) }
+									"aria-hidden": true
 								}),
 								[
 									["home", "主頁", House],
@@ -3675,7 +3675,7 @@ export function Library() {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
-						style: { "--lane": String(["all", "cloud", "local", "discover"].indexOf(homeLane)) },
+						"data-lane": String(["all", "cloud", "local", "discover"].indexOf(homeLane)),
 						role: "tablist",
 						"aria-label": "主頁分類",
 						children: [
