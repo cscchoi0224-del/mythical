@@ -1287,7 +1287,9 @@ function playEmbedded(body, wid) {
 
 async function dockCall(command, timeout = 900) {
   if (!dock?.pipe) return null;
-  return dockSend(command, timeout);
+  const piped = await dockSend(command, timeout);
+  if (piped != null) return piped;
+  try { return await ipc(command, timeout, dock.pipe); } catch { return null; }
 }
 
 async function dockStatus() {

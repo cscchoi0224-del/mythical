@@ -16,6 +16,13 @@ public static class DockWin {
   public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
   [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
   public static extern IntPtr SetOwner(IntPtr hWnd, int index, IntPtr owner);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+  public static extern IntPtr GetStyle(IntPtr hWnd, int index);
+  public static void NoActivate(IntPtr hwnd) {
+    long style = GetStyle(hwnd, -20).ToInt64();
+    style |= 0x08000080;
+    SetOwner(hwnd, -20, new IntPtr(style));
+  }
   [DllImport("user32.dll", SetLastError = true)]
   public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
   [DllImport("gdi32.dll")]
@@ -70,6 +77,7 @@ $form.Cursor = [System.Windows.Forms.Cursors]::Arrow
 $form.Width = 160
 $form.Height = 90
 $null = $form.Handle
+[DockWin]::NoActivate($form.Handle)
 if ($Parent -and $Parent -ne "0") {
   try { [void][DockWin]::SetOwner($form.Handle, -8, [IntPtr]::new([int64]$Parent)) } catch {}
 }
@@ -97,7 +105,7 @@ while (-not $quit) {
         [DockWin]::Width = $w
         [DockWin]::Height = $h
         [void][DockWin]::SetWindowPos($form.Handle, [IntPtr]::Zero, $x, $y, $w, $h, 0x0010 -bor 0x0040)
-        if (-not $form.Visible) { $form.Show() }
+        [DockWin]::NoActivate($form.Handle)
         try { [DockWin]::RoundAll($form.Handle) } catch {}
       }
       "HIDE" { $form.Hide() }

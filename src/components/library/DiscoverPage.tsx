@@ -892,13 +892,13 @@ function WorkSheet({
             {starred ? "已收藏" : "收藏"}
           </button>
         </div>
+        {playerRef && !playerSrc ? <EmbedBar /> : null}
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {playerRef ? (
             <div className="mb-4 overflow-hidden rounded-2xl bg-black">
-              <div ref={playerRef} className="aspect-video w-full">
+              <div ref={playerRef} className="aspect-video w-full bg-black">
                 {playerSrc ? <video src={playerSrc} className="h-full w-full bg-black" controls autoPlay /> : null}
               </div>
-              {playerSrc ? null : <EmbedBar />}
             </div>
           ) : null}
           {file && !work && !busy ? (
