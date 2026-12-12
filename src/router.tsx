@@ -8,5 +8,7 @@ export function getRouter() {
     routeTree,
     rewrite: previewPathRewrite(),
     defaultErrorComponent: AppErrorComponent,
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
 }

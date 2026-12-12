@@ -46,7 +46,7 @@ export function ShelfApp() {
     if (useShelf.persist.hasHydrated()) finish();
     const unsub = useShelf.persist.onFinishHydration(finish);
     useShelf.persist.rehydrate();
-    const timer = window.setTimeout(finish, 1200);
+    const timer = window.setTimeout(finish, 200);
     return () => {
       window.clearTimeout(timer);
       unsub();
