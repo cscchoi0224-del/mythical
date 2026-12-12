@@ -12,6 +12,8 @@ type TagFilterProps = {
   onOpenType: (type: TagType) => void;
   onOpenTag: (tag: FilmTag) => void;
   onAddTag: (typeId: string, name: string) => boolean;
+  onPullAv?: () => void;
+  pullingAv?: boolean;
 };
 
 export function TagFilter({
@@ -26,6 +28,8 @@ export function TagFilter({
   onOpenType,
   onOpenTag,
   onAddTag,
+  onPullAv,
+  pullingAv,
 }: TagFilterProps) {
   return (
     <div data-tag-browser="" className="space-y-3">
@@ -64,6 +68,11 @@ export function TagFilter({
           </button>
         ) : null}
         <span className="text-xs text-mist">可同時選不同類型的標籤，影片要全部符合。</span>
+        {onPullAv ? (
+          <button type="button" className="h-9 rounded-lg border border-line px-3 text-sm" disabled={pullingAv} onClick={onPullAv}>
+            {pullingAv ? "正在讀取 AV 標籤…" : "讀取已保存 AV"}
+          </button>
+        ) : null}
       </div>
       {tagBook.types.map((type) => {
         const tags = tagBook.tags.filter((tag) => tag.typeId === type.id);

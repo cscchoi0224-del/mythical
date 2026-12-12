@@ -260,3 +260,58 @@ export function filmHasTag(book: TagBook, file: NamedFile, tagId: string) {
   const film = book.films.find((item) => item.key === filmKey(file));
   return Boolean(film && film.tagIds.includes(tagId));
 }
+
+/** 把 AV 題材掛到這部已保存的片子上。類型固定叫 AV，不洗掉用家自己的標籤。 */
+export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): TagBook {
+  const clean = [...new Set(names.map((name) => cleanTagName(name)).filter(Boolean))];
+  if (!clean.length || !filmKey(file)) return book;
+  let next = book;
+  let type = next.types.find((item) => item.name === "AV");
+  if (!type) {
+    const made = createType(next, "AV");
+    if (!made.ok) return book;
+    next = made.book;
+    type = next.types.find((item) => item.id === made.id);
+  }
+  if (!type) return book;
+  const ids: string[] = [];
+  for (const name of clean) {
+    let tag = next.tags.find((item) => item.typeId === type.id && item.name === name);
+    if (!tag) {
+      const made = createTag(next, type.id, name);
+      if (!made.ok) continue;
+      next = made.book;
+      tag = next.tags.find((item) => item.id === made.id);
+    }
+    if (tag) ids.push(tag.id);
+  }
+  if (!ids.length) return next === book ? book : next;
+  const key = filmKey(file);
+  const films = next.films.map((film) => ({ ...film, tagIds: film.tagIds.slice() }));
+  let found = films.find((film) => film.key === key);
+  if (!found) {
+    found = snapshot(file, []);
+    films.push(found);
+  }
+  const have = new Set(found.tagIds);
+  let changed = next !== book;
+  for (const id of ids) {
+    if (have.has(id)) continue;
+    have.add(id);
+    changed = true;
+  }
+  if (!changed) return book;
+  found.tagIds = [...have];
+  found.name = String(file.name || found.name);
+  const thumb = String(file.thumbnailLink || "");
+  if (thumb && !thumb.startsWith("data:")) found.thumbnailLink = thumb;
+  return { ...next, films: films.filter((film) => film.tagIds.length) };
+}
+
+export function hasAvTags(book: TagBook, file: NamedFile) {
+  const type = book.types.find((item) => item.name === "AV");
+  if (!type) return false;
+  const ids = new Set(book.tags.filter((tag) => tag.typeId === type.id).map((tag) => tag.id));
+  const film = book.films.find((item) => item.key === filmKey(file));
+  return Boolean(film && film.tagIds.some((id) => ids.has(id)));
+}

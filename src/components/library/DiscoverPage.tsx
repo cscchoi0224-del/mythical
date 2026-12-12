@@ -415,6 +415,7 @@ export function WorkLookupSheet({
   onStar,
   tags = [],
   onAddTag,
+  onAvTags,
   onOpenLibrary,
 }: {
   query: string;
@@ -429,6 +430,7 @@ export function WorkLookupSheet({
   onStar?: () => void;
   tags?: SheetTag[];
   onAddTag?: () => void;
+  onAvTags?: (names: string[]) => void;
   onOpenLibrary?: (code: string) => void;
 }) {
   const [code, setCode] = useState(query);
@@ -440,6 +442,7 @@ export function WorkLookupSheet({
   const magnetGen = useRef(0);
   const pushMagnet = useMagnetQueue((state) => state.push);
   const askMagnet = useMagnetQueue((state) => state.pushAsk);
+  const stamped = useRef("");
 
   useEffect(() => {
     setCode(query);
@@ -493,6 +496,14 @@ export function WorkLookupSheet({
   }, [code]);
 
   const work = result?.work ?? null;
+  useEffect(() => {
+    if (!file || !work?.tags.length || !onAvTags) return;
+    const names = tagNames(work.tags);
+    const mark = `${filmKey(file)}:${names.join("|")}`;
+    if (!names.length || stamped.current === mark) return;
+    stamped.current = mark;
+    onAvTags(names);
+  }, [file, onAvTags, work]);
   const rateKey = file ? filmKey(file) : code ? `code:${code}` : "";
   const starKey = file?.id || (code ? `code:${code}` : "");
   const [score, setScore] = useState(0);

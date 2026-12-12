@@ -35,7 +35,7 @@ import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, w
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
-import { createTag, createType, filmHasTag, filmKey, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { applyAvTags, createTag, createType, filmHasTag, filmKey, filmsAsFiles, hasAvTags, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
@@ -43,6 +43,8 @@ import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
 import { DiscoverPage, WorkLookupSheet } from "@/components/library/DiscoverPage";
 import { codeInName } from "@/lib/discover/kind";
+import { discoverLookup } from "@/lib/discover/fns";
+import { genreLabel } from "@/lib/discover/catalog";
 import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
@@ -243,6 +245,7 @@ export function Library() {
 	const [draft, setDraft] = useState("");
 	const [folderDraft, setFolderDraft] = useState(null);
 	const [tagBook, setTagBook] = useState({ types: [], tags: [], films: [] });
+	const [pullingAv, setPullingAv] = useState(false);
 	const [tagTypeId, setTagTypeId] = useState("");
 	const [pickedTags, setPickedTags] = useState([]);
 	const [focusTag, setFocusTag] = useState("");
@@ -336,6 +339,8 @@ export function Library() {
 		panel: false
 	});
 	const listCache = useRef(/* @__PURE__ */ new Map());
+	const savedFiles = useRef([]);
+	const avPulling = useRef(false);
 	const prefetched = useRef(/* @__PURE__ */ new Map());
 	const prefetching = useRef(/* @__PURE__ */ new Set());
 	const coverBusy = useRef(/* @__PURE__ */ new Set());
@@ -2247,6 +2252,71 @@ export function Library() {
 		setTagBook(next);
 		if (view === "tags") setFiles(filmsAsFiles(next));
 	}
+	function avTagNames(tags) {
+		const seen = new Set();
+		const names = [];
+		for (const tag of tags || []) {
+			for (const part of String(tag).split(/[/、,，]/)) {
+				const name = genreLabel(part.trim());
+				if (!name || seen.has(name)) continue;
+				seen.add(name);
+				names.push(name);
+			}
+		}
+		return names;
+	}
+	function rememberAvTags(file, tags) {
+		const names = avTagNames(tags);
+		if (!file || !names.length) return;
+		const book = readTagBook();
+		const next = applyAvTags(book, file, names);
+		if (next !== book) saveTags(next);
+	}
+	async function pullSavedAv() {
+		if (avPulling.current) return;
+		const book = readTagBook();
+		const seen = new Set();
+		const jobs = [];
+		for (const file of savedFiles.current) {
+			if (!file || file.kind === "drive#folder") continue;
+			const code = codeInName(file.name);
+			const key = filmKey(file);
+			if (!code || !key || seen.has(key) || hasAvTags(book, file)) continue;
+			seen.add(key);
+			jobs.push({ file, code });
+			if (jobs.length >= 60) break;
+		}
+		if (!jobs.length) {
+			setNote(savedFiles.current.length ? "已保存的 AV 都有標籤了。" : "還沒有讀到片庫。先在主頁或本地看過檔案，再讀標籤。");
+			return;
+		}
+		avPulling.current = true;
+		setPullingAv(true);
+		let found = 0;
+		try {
+			for (let index = 0; index < jobs.length; index += 2) {
+				const slice = jobs.slice(index, index + 2);
+				setNote(`正在讀取 AV 標籤 ${Math.min(index + slice.length, jobs.length)}/${jobs.length}`);
+				const done = await Promise.all(slice.map(async (job) => {
+					try {
+						const loaded = await discoverLookup({ data: { query: job.code } });
+						return { file: job.file, tags: loaded?.work?.tags };
+					} catch {
+						return null;
+					}
+				}));
+				for (const item of done) {
+					if (!item?.tags?.length) continue;
+					rememberAvTags(item.file, item.tags);
+					found += 1;
+				}
+			}
+			setNote(found ? `已把 ${found} 部 AV 的標籤放進標籤頁。${jobs.length >= 60 ? "還有的話再按一次。" : ""}` : "這批已保存的檔案沒有讀到 AV 標籤。");
+		} finally {
+			avPulling.current = false;
+			setPullingAv(false);
+		}
+	}
 	function openTagPanel(targets) {
 		const videos = targets.filter((file) => isVideo(file));
 		if (!videos.length) {
@@ -2744,6 +2814,16 @@ export function Library() {
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	const detailFile = workFile ? files.find((file) => file.id === workFile.id) || homeLocal.find((file) => file.id === workFile.id) || workFile : null;
+	if (view !== "tags") {
+		const pool = [];
+		const seen = new Set();
+		for (const file of files.concat(homeLocal)) {
+			if (!file || file.kind === "drive#folder" || seen.has(file.id)) continue;
+			seen.add(file.id);
+			pool.push(file);
+		}
+		if (pool.length) savedFiles.current = pool;
+	}
 	layerRef.current = {
 		file: Boolean(fileMenu),
 		ask: deleteAsk,
@@ -3453,7 +3533,11 @@ export function Library() {
 							},
 							onOpenType: (type) => openTagDetail("type", type),
 							onOpenTag: (tag) => openTagDetail("tag", tag),
-							onAddTag: (typeId, name) => addTagNamed(typeId, name)
+							onAddTag: (typeId, name) => addTagNamed(typeId, name),
+							onPullAv: () => {
+								void pullSavedAv();
+							},
+							pullingAv
 						}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
@@ -3900,6 +3984,7 @@ export function Library() {
 				onStar: () => toggleStar(detailFile),
 				tags: tagsOn(detailFile),
 				onAddTag: () => setTagPanel([detailFile]),
+				onAvTags: (names) => rememberAvTags(detailFile, names),
 				onClose: () => {
 					setWorkQuery("");
 					setWorkFile(null);
