@@ -365,7 +365,11 @@ html[data-theme="light"] {
   box-shadow: none;
 }
 html:not([data-theme="light"]) .shelf-app {
-  background: var(--color-ink) url("./assets/tyndall.png") left top / 100% 100% no-repeat;
+  background-color: var(--color-ink);
+  background-image: url("./assets/tyndall.png");
+  background-repeat: no-repeat;
+  background-position: left calc(var(--myth-chrome, 0px) * -1);
+  background-size: 100vw calc(100vh + var(--myth-chrome, 0px));
 }
 .shelf-pane.is-discover {
   display: grid;

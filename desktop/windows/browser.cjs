@@ -566,6 +566,13 @@ function installBrowser(win, readHome) {
       settingsView.setBounds(bounds);
     }
     placeDock();
+    const top = bounds.y;
+    const js = `document.documentElement.style.setProperty("--myth-chrome","${top}px")`;
+    for (const tab of tabs.values()) {
+      const contents = tab.view && tab.view.webContents;
+      if (!contents || contents.isDestroyed() || !win.getBrowserViews().includes(tab.view)) continue;
+      void contents.executeJavaScript(js).catch(() => undefined);
+    }
   }
 
   function hideSettings() {
