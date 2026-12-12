@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use mythical_download::{download_file, DownloadSpec};
-use mythical_media::thumb_key;
+use mythical_media::{gcid_file, list_page, thumb_key};
 use mythical_mpv::{build_args, PlayerHost};
 use mythical_protocol::{DownloadProgress, PlayBody};
 use serde::Deserialize;
@@ -58,6 +58,8 @@ async fn main() {
                 emit(&stdout, &json!({"id": rpc.id, "ok": true}));
             }
             "download" => spawn_download(rpc, stdout.clone(), jobs.clone()),
+            "list" => emit(&stdout, &list_dir(&rpc.id, &rpc.params)),
+            "gcid" => spawn_gcid(rpc, stdout.clone(), jobs.clone()),
             "mpv-args" => emit(&stdout, &mpv_args(&rpc.id, &rpc.params)),
             "thumb-key" => emit(&stdout, &thumb(&rpc.id, &rpc.params)),
             other => emit(
@@ -111,6 +113,86 @@ fn spawn_download(rpc: Rpc, stdout: Arc<Mutex<Stdout>>, jobs: Arc<Mutex<HashMap<
             Err(message) => emit(&stdout, &json!({"id": rpc_id, "ok": false, "message": message})),
         }
     });
+}
+
+fn spawn_gcid(rpc: Rpc, stdout: Arc<Mutex<Stdout>>, jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>) {
+    let rpc_id = rpc.id.clone();
+    let file_id = rpc.params.get("id").and_then(|value| value.as_str()).unwrap_or("").to_string();
+    let path = PathBuf::from(rpc.params.get("path").and_then(|value| value.as_str()).unwrap_or(""));
+    let cancel = Arc::new(AtomicBool::new(false));
+    if !file_id.is_empty() {
+        if let Ok(mut map) = jobs.lock() {
+            map.insert(file_id.clone(), cancel.clone());
+        }
+    }
+    let progress_id = file_id.clone();
+    tokio::task::spawn_blocking(move || {
+        let progress_out = stdout.clone();
+        let progress_rpc = rpc_id.clone();
+        let result = gcid_file(&path, &cancel, |ratio| {
+            emit(
+                &progress_out,
+                &json!({"event": "progress", "rpc": progress_rpc, "id": progress_id.clone(), "ratio": ratio}),
+            );
+        });
+        if !file_id.is_empty() {
+            if let Ok(mut map) = jobs.lock() {
+                map.remove(&file_id);
+            }
+        }
+        match result {
+            Ok(gcid) => emit(&stdout, &json!({"id": rpc_id, "rpc": rpc_id, "ok": true, "gcid": gcid})),
+            Err(message) => emit(&stdout, &json!({"id": rpc_id, "rpc": rpc_id, "ok": false, "message": message})),
+        }
+    });
+}
+
+fn list_dir(id: &str, params: &Value) -> Value {
+    let directory = PathBuf::from(params.get("directory").and_then(|value| value.as_str()).unwrap_or(""));
+    let relative = params.get("relative").and_then(|value| value.as_str()).unwrap_or("");
+    let offset = params.get("offset").and_then(|value| value.as_u64()).unwrap_or(0) as usize;
+    let limit = params.get("limit").and_then(|value| value.as_u64()).unwrap_or(250).clamp(1, 1000) as usize;
+    let sort = params.get("sort").and_then(|value| value.as_str()).unwrap_or("new");
+    match list_page(&directory, relative, offset, limit, sort) {
+        Ok((items, total)) => {
+            let done = offset + items.len() >= total;
+            let rows: Vec<_> = items
+                .into_iter()
+                .map(|item| {
+                    json!({
+                        "name": item.name,
+                        "path": item.path,
+                        "kind": item.kind,
+                        "size": item.size,
+                        "modifiedTime": iso_ms(item.modified_ms),
+                    })
+                })
+                .collect();
+            json!({"id": id, "rpc": id, "ok": true, "items": rows, "total": total, "done": done})
+        }
+        Err(message) => json!({"id": id, "rpc": id, "ok": false, "message": message}),
+    }
+}
+
+fn iso_ms(ms: u128) -> String {
+    let secs = (ms / 1000) as i64;
+    let rem = (ms % 1000) as u32;
+    let days = secs.div_euclid(86_400);
+    let time = secs.rem_euclid(86_400);
+    let hour = time / 3600;
+    let minute = (time % 3600) / 60;
+    let second = time % 60;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{rem:03}Z")
 }
 
 fn emit(stdout: &Mutex<Stdout>, value: &Value) {

@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "mythical-download"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "mythical-protocol",
  "reqwest",
@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "mythical-media"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "mythical-protocol",
  "sha1",
@@ -799,14 +799,14 @@ dependencies = [
 
 [[package]]
 name = "mythical-mpv"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "mythical-protocol",
 ]
 
 [[package]]
 name = "mythical-pikpak"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "md-5",
  "reqwest",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "mythical-protocol"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -827,7 +827,7 @@ dependencies = [
 
 [[package]]
 name = "mythical-shell"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "mythical-download",
  "mythical-media",
@@ -840,7 +840,7 @@ dependencies = [
 
 [[package]]
 name = "mythical-telegram"
-version = "3.5.0"
+version = "6.19.0"
 dependencies = [
  "grammers-client",
  "grammers-mtsender",
