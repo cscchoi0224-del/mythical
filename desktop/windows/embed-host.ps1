@@ -42,6 +42,19 @@ public static class DockWin {
     Round(parent, Width, Height);
     EnumChildWindows(parent, ChildRound, IntPtr.Zero);
   }
+  public static void StartReader() {
+    var thread = new System.Threading.Thread(() => {
+      try {
+        while (true) {
+          var line = Console.In.ReadLine();
+          if (line == null) { Lines.Enqueue("QUIT"); break; }
+          Lines.Enqueue(line);
+        }
+      } catch { Lines.Enqueue("QUIT"); }
+    });
+    thread.IsBackground = true;
+    thread.Start();
+  }
 }
 "@
 
@@ -60,17 +73,7 @@ $null = $form.Handle
 if ($Parent -and $Parent -ne "0") {
   try { [void][DockWin]::SetOwner($form.Handle, -8, [IntPtr]::new([int64]$Parent)) } catch {}
 }
-$reader = [System.Threading.Thread]::new([System.Threading.ThreadStart]{
-  try {
-    while ($true) {
-      $line = [Console]::In.ReadLine()
-      if ($null -eq $line) { [DockWin]::Push("QUIT"); break }
-      [DockWin]::Push($line)
-    }
-  } catch { [DockWin]::Push("QUIT") }
-})
-$reader.IsBackground = $true
-$reader.Start()
+[DockWin]::StartReader()
 Write-Output ("HWND " + $form.Handle.ToInt64())
 Write-Output ("DPI " + $(if ($dpi) { "1" } else { "0" }))
 [Console]::Out.Flush()
@@ -95,7 +98,7 @@ while (-not $quit) {
         [DockWin]::Height = $h
         [void][DockWin]::SetWindowPos($form.Handle, [IntPtr]::Zero, $x, $y, $w, $h, 0x0010 -bor 0x0040)
         if (-not $form.Visible) { $form.Show() }
-        [DockWin]::RoundAll($form.Handle)
+        try { [DockWin]::RoundAll($form.Handle) } catch {}
       }
       "HIDE" { $form.Hide() }
       "QUIT" { $quit = $true }
