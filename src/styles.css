@@ -100,6 +100,16 @@ html[data-theme="light"] {
     filter: none;
     box-shadow: none;
   }
+  .shelf-app button:not(:disabled),
+  .shelf-app [role="button"]:not(:disabled) {
+    transition: transform 220ms cubic-bezier(0.22, 1.45, 0.36, 1), background-color 120ms linear, box-shadow 120ms linear;
+  }
+  .shelf-app button:not(:disabled):active,
+  .shelf-app [role="button"]:not(:disabled):active {
+    transform: scale(1.06);
+    transition-duration: 80ms;
+    transition-timing-function: ease-out;
+  }
   :focus-visible:not(.msg-bubble) {
     outline: 2px solid var(--color-brass);
     outline-offset: 2px;
