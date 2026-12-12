@@ -241,21 +241,22 @@ local function render()
 
   local controls_y = panel_y + 25
   local btn = 36
+  local glyph = "8AC4E6"
   local function button(x, icon, fn)
     parts[#parts + 1] = draw(circle_box(btn + 4), x - 2, controls_y - 2, c.brass, "99")
     parts[#parts + 1] = draw(circle_box(btn), x, controls_y, "0A121C", "22")
     parts[#parts + 1] = draw(circle_box(btn - 4), x + 2, controls_y + 2, "183A5C", "78")
-    parts[#parts + 1] = draw(icon, x, controls_y, c.text, "00")
+    parts[#parts + 1] = draw(icon, x, controls_y, glyph, "00")
     zones[#zones + 1] = { x = x - 14, y = controls_y - 14, w = btn + 28, h = btn + 28, fn = fn }
   end
   local x0 = panel_x + 18
-  button(x0, "m 23 10 l 11 18 l 23 26", function() later({ "playlist-prev" }) end)
+  button(x0, "m 13 9 l 16 9 l 16 27 l 13 27 m 28 9 l 17 18 l 28 27", function() later({ "playlist-prev" }) end)
   if paused then
-    button(x0 + 46, "m 13 10 l 25 18 l 13 26", toggle_pause)
+    button(x0 + 46, "m 13 8 l 27 18 l 13 28", toggle_pause)
   else
-    button(x0 + 46, "m 12 10 l 16 10 l 16 26 l 12 26 m 20 10 l 24 10 l 24 26 l 20 26", toggle_pause)
+    button(x0 + 46, "m 12 8 l 17 8 l 17 28 l 12 28 m 19 8 l 24 8 l 24 28 l 19 28", toggle_pause)
   end
-  button(x0 + 92, "m 13 10 l 25 18 l 13 26", function() later({ "playlist-next" }) end)
+  button(x0 + 92, "m 8 9 l 19 18 l 8 27 m 20 9 l 23 9 l 23 27 l 20 27", function() later({ "playlist-next" }) end)
   local size = 72
   local gap = 14
   local edge = 28
@@ -314,7 +315,9 @@ local function render()
   parts[#parts + 1] = draw(round_rect(played, 4, 2), bar_x, bar_y, c.glass or c.brass, "28")
   parts[#parts + 1] = draw(round_rect(played, 2, 1), bar_x, bar_y, c.brass, "66")
   local tip = bar_x + bar_w * ratio
-  parts[#parts + 1] = draw("m 4 0 l 8 0 l 8 3 l 12 3 l 6 9 l 0 3 l 4 3", tip - 6, bar_y - 8, c.brass, "44")
+  local knob = 12
+  parts[#parts + 1] = draw(circle_box(knob + 4), tip - (knob + 4) / 2, bar_y + 2 - (knob + 4) / 2, c.brass, "55")
+  parts[#parts + 1] = draw(circle_box(knob), tip - knob / 2, bar_y + 2 - knob / 2, glyph, "00")
   local seek_top = math.max(panel_y, bar_y - 36)
   local seek_bottom = h
   zones[#zones + 1] = { x = bar_x, y = seek_top, w = bar_w, h = seek_bottom - seek_top, kind = "seek" }
