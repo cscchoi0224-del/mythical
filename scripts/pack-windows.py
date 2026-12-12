@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-6.81.zip"
+ASSET = "Mythical-Windows-6.82.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v6.81"
+TAG = "v6.82"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,8 +136,8 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("6.81\n非 AV 詳情頁改成和 AV 一樣的直式封面。縮圖解析度降低。本地影片會用硬解抽出 2 到 9 張預覽。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.81", "--notes-file", str(notes)])
+            notes.write_text("6.82\n詳情縮圖改回 16:9。已抽過的雲端幀直接沿用，不再整批重抓。\n", encoding="utf-8")
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.82", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

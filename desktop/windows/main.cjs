@@ -431,7 +431,7 @@ ipcMain.handle("pianxia:thumbs", async (event, body) => {
 const frameWait = [];
 let frameActive = 0;
 function takeFrame() {
-  if (frameActive < 1) {
+  if (frameActive < 2) {
     frameActive += 1;
     return Promise.resolve();
   }

@@ -228,7 +228,13 @@ async function frameOf(cacheDir, id, url) {
   if (!cacheDir || !id || !/^https?:\/\//i.test(String(url || ""))) return "";
   await fs.promises.mkdir(cacheDir, { recursive: true });
   const key = crypto.createHash("sha1").update(String(id)).digest("hex");
-  return asData(path.join(cacheDir, `cloud-160-${key}.jpg`), url, true);
+  const next = path.join(cacheDir, `cloud-160-${key}.jpg`);
+  const prev = path.join(cacheDir, `cloud-sm-${key}.jpg`);
+  if (!(await jpegFile(next)) && (await jpegFile(prev))) {
+    const data = await fs.promises.readFile(prev);
+    if (data.length > 32 && data.length < 2 * 1024 * 1024) return `data:image/jpeg;base64,${data.toString("base64")}`;
+  }
+  return asData(next, url, true);
 }
 
 module.exports = { thumbs, frameOf };

@@ -695,7 +695,7 @@ function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb, detected,
     <div className="grid min-w-0 max-w-full gap-4">
       <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
         <div className="overflow-hidden rounded-xl bg-ink">
-          <div className="aspect-[2/3]">
+          <div className="aspect-video">
             {file.local && !poster ? (
               <LocalPlaceholder onAsk={() => onThumb?.()} />
             ) : (
@@ -845,7 +845,7 @@ function WorkSheet({
             <div className="grid min-w-0 max-w-full gap-4">
               <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
                 <div className="overflow-hidden rounded-xl bg-ink">
-                  {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-[2/3] w-full object-cover" /> : <div className="grid aspect-[2/3] place-items-center text-xs text-mist">沒有封面</div>}
+                  {work.cover ? <img src={thumb(work.cover)} alt="" className="aspect-video w-full object-cover" /> : <div className="grid aspect-video place-items-center text-xs text-mist">沒有封面</div>}
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs text-mist">標題</p>
