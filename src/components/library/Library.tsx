@@ -167,8 +167,8 @@ function localFileFrom(file, relative) {
 
 function cardThumb(file) {
 	const link = file?.thumbnailLink || "";
-	if (!link || /static\.mypikpak\.com/i.test(link)) return "";
-	if (link.startsWith("data:") || link.startsWith("blob:") || file.local) return link;
+	if (!link) return "";
+	if (link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || file.local) return link;
 	return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
 }
 
@@ -1414,8 +1414,8 @@ export function Library() {
 		if (index < 0) return;
 		for (let step = 1; step <= 3; step += 1) {
 			for (const file of [list[index + step], list[index - step]]) {
-				if (!file || peekThumb(file.id)) continue;
-				const remote = photoRemote(file);
+				const remote = cardThumb(file);
+				if (!file || (remote && peekThumb(file.id, remote))) continue;
 				if (remote) void loadThumb(file.id, remote);
 			}
 		}

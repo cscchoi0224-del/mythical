@@ -8,6 +8,7 @@ const MAX_BYTES = 288 * 1024 * 1024;
 const COVER_EDGE = 480;
 
 const memory = new Map<string, string>();
+const memoryRemote = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 let opening: Promise<IDBDatabase | null> | null = null;
 
@@ -34,7 +35,10 @@ function openDb(): Promise<IDBDatabase | null> {
   return opening;
 }
 
-function remember(id: string, url: string) {
+function remember(id: string, url: string, remote: string) {
+  const prev = memory.get(id);
+  if (prev && prev !== url && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+  memoryRemote.set(id, remote);
   if (memory.has(id)) memory.delete(id);
   memory.set(id, url);
   while (memory.size > MAX_MEMORY) {
@@ -42,6 +46,7 @@ function remember(id: string, url: string) {
     if (!oldest) break;
     const prev = memory.get(oldest) ?? "";
     memory.delete(oldest);
+    memoryRemote.delete(oldest);
     if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
   }
   return url;
@@ -119,8 +124,11 @@ async function writeBlob(id: string, blob: Blob, remote: string) {
   await prune(db);
 }
 
-export function peekThumb(id: string) {
-  return memory.get(id) ?? "";
+export function peekThumb(id: string, remote = "") {
+  const hit = memory.get(id) ?? "";
+  if (!hit) return "";
+  if (remote && memoryRemote.get(id) !== remote) return "";
+  return hit;
 }
 
 const MAX_ACTIVE = 6;
@@ -171,9 +179,10 @@ async function fitCover(blob: Blob): Promise<Blob> {
 
 export function loadThumb(id: string, remote: string, signal?: AbortSignal): Promise<string> {
   const hit = memory.get(id);
-  if (hit) return Promise.resolve(hit);
+  if (hit && memoryRemote.get(id) === remote) return Promise.resolve(hit);
   if (signal?.aborted) return Promise.resolve("");
-  const running = inflight.get(id);
+  const flight = `${id}\n${remote}`;
+  const running = inflight.get(flight);
   if (running) return running;
   const box: { task: Promise<string> | null } = { task: null };
   const task = (async () => {
@@ -182,9 +191,9 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
       if (signal?.aborted) return "";
       const cached = await readBlob(id, remote);
       if (signal?.aborted) return "";
-      if (cached) return remember(id, URL.createObjectURL(cached));
+      if (cached) return remember(id, URL.createObjectURL(cached), remote);
       if (!remote) return "";
-      if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote);
+      if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote, remote);
       const response = await fetch(remote, { signal });
       if (!response.ok) return "";
       const blob = await response.blob();
@@ -193,15 +202,15 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
       const fitted = await fitCover(blob);
       if (signal?.aborted) return "";
       await writeBlob(id, fitted, remote);
-      return remember(id, URL.createObjectURL(fitted));
+      return remember(id, URL.createObjectURL(fitted), remote);
     } catch {
       return "";
     } finally {
       releaseThumbSlot();
-      if (box.task && inflight.get(id) === box.task) inflight.delete(id);
+      if (box.task && inflight.get(flight) === box.task) inflight.delete(flight);
     }
   })();
   box.task = task;
-  inflight.set(id, task);
+  inflight.set(flight, task);
   return task;
 }

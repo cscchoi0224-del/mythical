@@ -121,8 +121,6 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
   const box = useRef(null);
   const [src, setSrc] = useState("");
   const tried = useRef(false);
-  const framed = useRef(false);
-  const streamRef = useRef("");
   const usedAlt = useRef(false);
   const played = useRef(false);
   const fadeId = useRef(id);
@@ -130,9 +128,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     fadeId.current = id;
     played.current = false;
     tried.current = false;
-    framed.current = false;
     usedAlt.current = false;
-    streamRef.current = "";
   }
   function useAlt() {
     if (usedAlt.current || !alt || alt === raw) return false;
@@ -181,7 +177,6 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     const ctrl = new AbortController();
     tried.current = false;
     usedAlt.current = false;
-    framed.current = false;
     if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
       setSrc(remote);
       return () => {
@@ -192,7 +187,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     setSrc("");
     const cancel = whenShown(node, () => {
       void (async () => {
-        const known = peekThumb(id);
+        const known = peekThumb(id, remote);
         const url = known || (remote ? await loadThumb(id, remote, ctrl.signal) : "");
         if (stop) return;
         if (!url) {
@@ -251,7 +246,7 @@ export function FolderCover({ name, thumb, onFail }) {
     let stop = false;
     const ctrl = new AbortController();
     const cancel = whenShown(node, () => {
-      const known = id ? peekThumb(id) : "";
+      const known = id ? peekThumb(id, remote) : "";
       if (known) {
         setSrc(known);
         return;

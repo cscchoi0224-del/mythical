@@ -98,9 +98,9 @@ function photoRemote(file) {
 }
 export function PhotoFrame({ file }) {
 	const remote = photoRemote(file);
-	const [src, setSrc] = useState(() => peekThumb(file.id) || remote);
+	const [src, setSrc] = useState(() => peekThumb(file.id, remote) || remote);
 	useEffect(() => {
-		const known = peekThumb(file.id);
+		const known = peekThumb(file.id, remote);
 		if (known) {
 			setSrc(known);
 			return;

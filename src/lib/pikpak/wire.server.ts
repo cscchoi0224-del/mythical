@@ -1144,6 +1144,11 @@ async function searchDeep(input) {
 			if (!page.nextPageToken) bucket.done.add(job.id);
 			else bucket.pending.push({ id: job.id, token: page.nextPageToken });
 			for (const file of page.files) {
+				const prev = bucket.byId.get(file.id);
+				if (prev) {
+					if (!file.thumbnailLink && prev.thumbnailLink) file.thumbnailLink = prev.thumbnailLink;
+					if (!file.thumbAlt && prev.thumbAlt) file.thumbAlt = prev.thumbAlt;
+				}
 				bucket.byId.set(file.id, file);
 				if (file.kind === "drive#folder") queueFolder(bucket, file.id);
 			}
