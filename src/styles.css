@@ -374,8 +374,8 @@ html:not([data-theme="light"]) .shelf-app::before {
   z-index: -1;
   left: 0;
   top: calc(var(--myth-chrome, 0px) * -1);
-  width: 180vw;
-  height: calc(1.8 * (100vh + var(--myth-chrome, 0px)));
+  width: 150vw;
+  height: calc(1.5 * (100vh + var(--myth-chrome, 0px)));
   pointer-events: none;
   background-image: image-set(
     url("./assets/tyndall-sm.avif") type("image/avif") 1x,
