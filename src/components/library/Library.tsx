@@ -240,6 +240,15 @@ export function Library() {
 	const [dockSrc, setDockSrc] = useState("");
 	const dockRef = useRef(null);
 	useEffect(() => {
+		return desktopBridge()?.onEmbedEnd?.(() => {
+			setDockTitle("");
+			setDockSrc((current) => {
+				if (current) URL.revokeObjectURL(current);
+				return "";
+			});
+		});
+	}, []);
+	useEffect(() => {
 		const unbind = bindPlayerDock(async (title) => {
 			setDockTitle(title || "影片");
 			for (let attempt = 0; attempt < 8; attempt += 1) {

@@ -5,7 +5,7 @@ const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { play, playEmbedded, stopDock, warm, shutdown } = require("./mpv.cjs");
+const { play, playEmbedded, stopDock, onDockEnded, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
@@ -112,6 +112,7 @@ function embedPixels(contents, rect) {
     y: Math.round((content.y + origin.y + Number(rect.y || 0)) * factor),
     w: Math.max(80, Math.round(width * factor)),
     h: Math.max(45, Math.round(height * factor)),
+    r: Math.max(8, Math.round(16 * factor)),
   };
 }
 
@@ -148,6 +149,22 @@ function watchShell(win) {
   win.on("restore", refresh);
   win.on("minimize", () => embedHost.hide());
 }
+
+function broadcastEmbedEnd() {
+  embedHost.hide();
+  embedTarget = null;
+  embedCss = null;
+  embedTick = 0;
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    try { win.webContents.send("pianxia:embed-end"); } catch { /* already gone */ }
+    for (const view of (typeof win.getBrowserViews === "function" ? win.getBrowserViews() : [])) {
+      try { view.webContents.send("pianxia:embed-end"); } catch { /* already gone */ }
+    }
+  }
+}
+
+onDockEnded(broadcastEmbedEnd);
 
 function createWindow() {
   const saved = readWindowSize();

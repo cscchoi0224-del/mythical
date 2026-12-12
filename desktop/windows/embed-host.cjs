@@ -63,7 +63,8 @@ function send(line) {
 }
 
 function place(rect) {
-  send(`PLACE ${Math.round(rect.x)} ${Math.round(rect.y)} ${Math.round(rect.w)} ${Math.round(rect.h)}`);
+  const radius = Math.max(8, Math.round(Number(rect.r) || 16));
+  send(`PLACE ${Math.round(rect.x)} ${Math.round(rect.y)} ${Math.round(rect.w)} ${Math.round(rect.h)} ${radius}`);
 }
 
 function hide() {

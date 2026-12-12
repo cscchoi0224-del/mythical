@@ -170,13 +170,24 @@ local function hit(x, y)
   end
 end
 
+local embedRetry = false
+local embedded = false
 local function render()
   if not visible then
     osd:remove()
     return
   end
   local w, h = mp.get_osd_size()
-  if not w or w < 80 or not h or h < 80 then return end
+  if not w or w < 80 or not h or h < 80 then
+    if embedded and not embedRetry then
+      embedRetry = true
+      mp.add_timeout(0.25, function()
+        embedRetry = false
+        if embedded and visible then render() end
+      end)
+    end
+    return
+  end
   local c = colors()
   local duration = mp.get_property_number("duration", 0) or 0
   local position = wheel_preview or mp.get_property_number("time-pos", 0) or 0
@@ -331,7 +342,24 @@ local function render_soon()
   render()
 end
 
+mp.register_script_message("phoenix-embed", function()
+  embedded = true
+  visible = true
+  render()
+  mp.add_timeout(0.35, function()
+    if embedded then
+      visible = true
+      render()
+    end
+  end)
+end)
+
 local function sync()
+  if embedded and not dragging then
+    visible = true
+    render_soon()
+    return
+  end
   if dragging then
     visible = true
     render_soon()
@@ -382,7 +410,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
       seek_at(x)
       visible = true
       render()
-    elseif showed and not (zone and zone.fn) then
+    elseif showed and not embedded and not (zone and zone.fn) then
       visible = false
       osd:remove()
     end
@@ -402,7 +430,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
     render()
     return
   end
-  if showed then
+  if showed and not embedded then
     visible = false
     osd:remove()
   end
@@ -418,6 +446,7 @@ mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
 end)
 
 mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
+  if embedded then return end
   if dragging then mp.commandv("script-message", "phoenix-scrub", "end") end
   dragging = false
   visible = false

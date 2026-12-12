@@ -6,6 +6,12 @@ contextBridge.exposeInMainWorld("pianxia", {
   playEmbed: (body) => ipcRenderer.invoke("pianxia:play-embed", body),
   placeEmbed: (rect) => ipcRenderer.invoke("pianxia:embed-rect", rect),
   closeEmbed: () => ipcRenderer.invoke("pianxia:embed-close"),
+  onEmbedEnd: (callback) => {
+    if (typeof callback !== "function") return () => {};
+    const listener = () => callback();
+    ipcRenderer.on("pianxia:embed-end", listener);
+    return () => ipcRenderer.removeListener("pianxia:embed-end", listener);
+  },
   playFile: (body) => ipcRenderer.invoke("pianxia:play-file", body),
   playLocalStart: (body) => ipcRenderer.invoke("pianxia:play-local-start", body),
   playLocalChunk: (body) => ipcRenderer.invoke("pianxia:play-local-chunk", body),

@@ -833,7 +833,7 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {playerRef ? (
-            <div ref={playerRef} className="mb-4 aspect-video w-full overflow-hidden rounded-xl bg-black">
+            <div ref={playerRef} className="mb-4 aspect-video w-full overflow-hidden rounded-2xl bg-black">
               {playerSrc ? <video src={playerSrc} className="h-full w-full bg-black" controls autoPlay /> : null}
             </div>
           ) : null}

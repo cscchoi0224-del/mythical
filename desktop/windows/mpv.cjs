@@ -1099,10 +1099,55 @@ function pipeOf(args) {
 }
 
 let dock = null;
+let dockSock = null;
+let dockEnded = () => {};
+
+function closeDockSock() {
+  const sock = dockSock;
+  dockSock = null;
+  if (!sock) return;
+  try { sock.destroy(); } catch { /* already closed */ }
+}
+
+function watchDock(pipe) {
+  closeDockSock();
+  const sock = net.connect(pipe);
+  dockSock = sock;
+  let buf = "";
+  let seenPlay = false;
+  sock.once("connect", () => {
+    try {
+      sock.write(`${JSON.stringify({ command: ["observe_property", 1, "eof-reached"], request_id: 1 })}\n`);
+      sock.write(`${JSON.stringify({ command: ["script-message", "phoenix-embed"], request_id: 2 })}\n`);
+    } catch { /* pipe closed */ }
+  });
+  sock.on("data", (chunk) => {
+    buf += chunk.toString();
+    let index = buf.indexOf("\n");
+    while (index >= 0) {
+      const line = buf.slice(0, index).trim();
+      buf = buf.slice(index + 1);
+      index = buf.indexOf("\n");
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.event !== "property-change" || msg.name !== "eof-reached") continue;
+        if (msg.data === false) seenPlay = true;
+        else if (seenPlay) dockEnded();
+      } catch { /* not our line */ }
+    }
+  });
+  sock.on("error", () => {});
+}
+
+function onDockEnded(fn) {
+  dockEnded = typeof fn === "function" ? fn : () => {};
+}
 
 async function stopDock() {
   const current = dock;
   dock = null;
+  closeDockSock();
   if (!current?.proc) return;
   const pipe = current.pipe;
   const proc = current.proc;
@@ -1128,6 +1173,7 @@ async function playEmbeddedNow(body, wid) {
     try {
       await ipc(["loadlist", playlist, "replace"], 2500, dock.pipe);
       await ipc(["set", "pause", body.autoplay === false ? "yes" : "no"], 2500, dock.pipe);
+      watchDock(dock.pipe);
       const hdrState = await armDisplayHdr(body);
       return embeddedResult(body, false, hdrState);
     } catch { /* 這支播放器接不住，改重新打開 */ }
@@ -1159,6 +1205,7 @@ async function playEmbeddedNow(body, wid) {
   }
   const pipe = pipeOf(fellBack ? embedArgs(buildArgs(body, playlist, true), wid) : full);
   dock = { proc: attempt.proc, key, pipe };
+  watchDock(pipe);
   attempt.proc.once("exit", () => {
     if (dock?.proc === attempt.proc) dock = null;
   });
@@ -1288,4 +1335,4 @@ function play(body) {
   })();
 }
 
-module.exports = { play, playEmbedded, stopDock, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };
+module.exports = { play, playEmbedded, stopDock, onDockEnded, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };
