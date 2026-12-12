@@ -53,3 +53,19 @@ export function classifyCode(raw: string, hint = ""): Classified {
   if (LABELED.test(code)) return { kind: "censored", code, query: true, reason: "有碼廠牌番號。", onePondo };
   return { kind: "search", code: raw.trim(), query: true, reason: "不像番號，改以女優、片商或標籤搜尋。", onePondo };
 }
+
+const NOISE = /^(?:2160|1080|1440|720|480|360|HDR|SDR|FPS|WEB|DL|H264|H265|HEVC|X264|X265|AAC|MP4|MKV|AVI)$/i;
+
+/** 從檔名裡抽出番號。抽不到就回空字串。 */
+export function codeInName(name: string) {
+  const base = String(name || "").replace(/\.[a-z0-9]{2,8}$/i, " ");
+  const fc2 = base.match(/FC2[\s._-]*PPV[\s._-]*(\d{5,8})/i) || base.match(/\bFC2[\s._-]*(\d{5,8})/i);
+  if (fc2) return `FC2-PPV-${fc2[1]}`;
+  const heyzo = base.match(/HEYZO[\s._-]*(\d{3,5})/i);
+  if (heyzo) return `HEYZO-${heyzo[1]}`;
+  const labeled = base.toUpperCase().match(/[A-Z]{2,12}-\d{2,6}/);
+  if (labeled && !NOISE.test(labeled[0].split("-")[0])) return labeled[0];
+  const tight = base.toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2,10})[\s._-]?(\d{3,6})(?!\d)/);
+  if (tight && !NOISE.test(tight[1]) && !NOISE.test(tight[2])) return `${tight[1]}-${tight[2]}`;
+  return "";
+}

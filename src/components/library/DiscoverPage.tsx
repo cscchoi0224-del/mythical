@@ -105,19 +105,11 @@ export function DiscoverPage({
   const [genre, setGenre] = useState<CatalogChip | null>(null);
   const [catalog, setCatalog] = useState<CatalogPage | null>(null);
   const [busy, setBusy] = useState(true);
-  const [lookupBusy, setLookupBusy] = useState(false);
-  const [magnets, setMagnets] = useState<KiteLink[] | null>(null);
-  const [magnetCode, setMagnetCode] = useState("");
-  const [magnetNote, setMagnetNote] = useState("");
-  const magnetGen = useRef(0);
-  const pushMagnet = useMagnetQueue((state) => state.push);
-  const askMagnet = useMagnetQueue((state) => state.pushAsk);
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [seekOpen, setSeekOpen] = useState(false);
   const [sheetCode, setSheetCode] = useState("");
-  const [result, setResult] = useState<LookupResult | null>(null);
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
   const owned = useMemo(() => ownedNames.map((name) => name.toUpperCase()), [ownedNames]);
 
@@ -157,43 +149,13 @@ export function DiscoverPage({
     return () => { cancel = true; };
   }, [query, page, actress, maker, genre, release]);
 
-  async function run(queryText: string, refresh = false) {
+  function run(queryText: string) {
     const textValue = queryText.trim();
     if (!textValue) return;
     const classified = classifyCode(textValue);
-    if (classified.kind !== "search" && classified.query) loadMagnets(classified.code);
-    setSheet(true);
     setSheetCode(classified.code || textValue);
-    if (!refresh) setResult(null);
-    setLookupBusy(true);
+    setSheet(true);
     setNote("");
-    try {
-      const loaded = await discoverLookup({ data: { query: textValue, refresh } });
-      const next = loaded.mode === "code" ? await withBrowser(loaded) : loaded;
-      setResult(next);
-      setNote(next.ok ? "" : next.message);
-    } catch (error) {
-      setNote(error instanceof Error ? error.message : "查詢失敗。");
-    } finally {
-      setLookupBusy(false);
-    }
-  }
-
-  function loadMagnets(code: string) {
-    const gen = magnetGen.current + 1;
-    magnetGen.current = gen;
-    setMagnets(null);
-    setMagnetCode(code);
-    setMagnetNote("");
-    void discoverMagnets({ data: { code } }).then((page) => {
-      if (magnetGen.current !== gen) return;
-      setMagnets(page.items);
-      setMagnetNote(page.items.length ? "" : page.message);
-    }).catch((error: unknown) => {
-      if (magnetGen.current !== gen) return;
-      setMagnets([]);
-      setMagnetNote(error instanceof Error ? error.message : "紙鶴沒連上。");
-    });
   }
 
   function pick<T extends CatalogChip>(current: T | null, item: T, set: (value: T | null) => void) {
@@ -237,7 +199,6 @@ export function DiscoverPage({
   }, [filtersOpen]);
 
   const filtering = Boolean(actress || maker || genre || release !== "all");
-  const work = result?.work ?? null;
   const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
   const actresses = withSelected(catalog?.actresses ?? [], actress);
   const makers = withSelected(catalog?.makers ?? [], maker);
@@ -408,30 +369,118 @@ export function DiscoverPage({
         </div>,
         document.body,
       ) : null}
-      {sheet && typeof document !== "undefined" ? createPortal(
-        <WorkSheet
-          code={work?.code || sheetCode}
-          work={work}
-          hits={result?.hits ?? []}
-          kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
-          busy={lookupBusy}
-          note={note}
-          status={work ? (statusOf(work.code) || "未追蹤") : ""}
-          magnets={magnetCode === (work?.code || sheetCode) ? magnets : null}
-          magnetNote={magnetNote}
-          owned={work ? ownedOf(work.code) : false}
+      {sheet ? (
+        <WorkLookupSheet
+          query={sheetCode}
+          owned={ownedOf(sheetCode)}
+          status={statusOf(sheetCode) || "未追蹤"}
           onClose={() => setSheet(false)}
-          onCopy={(magnet) => {
-            askMagnet(magnet);
-            void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"));
-          }}
-          onSave={pushMagnet}
           onSearch={searchName}
-          onOpenLibrary={work ? () => { setSheet(false); onOpenLibrary(work.code); } : undefined}
-        />,
-        document.body,
+          onOpenLibrary={(code) => {
+            setSheet(false);
+            onOpenLibrary(code);
+          }}
+        />
       ) : null}
     </div>
+  );
+}
+
+export function WorkLookupSheet({
+  query,
+  onClose,
+  onSearch,
+  owned = false,
+  status = "",
+  onOpenLibrary,
+}: {
+  query: string;
+  onClose: () => void;
+  onSearch?: (name: string) => void;
+  owned?: boolean;
+  status?: string;
+  onOpenLibrary?: (code: string) => void;
+}) {
+  const [code, setCode] = useState(query);
+  const [result, setResult] = useState<LookupResult | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [note, setNote] = useState("");
+  const [magnets, setMagnets] = useState<KiteLink[] | null>(null);
+  const [magnetNote, setMagnetNote] = useState("");
+  const magnetGen = useRef(0);
+  const pushMagnet = useMagnetQueue((state) => state.push);
+  const askMagnet = useMagnetQueue((state) => state.pushAsk);
+
+  useEffect(() => {
+    setCode(query);
+  }, [query]);
+
+  useEffect(() => {
+    let cancel = false;
+    const classified = classifyCode(code);
+    setBusy(true);
+    setResult(null);
+    setNote("");
+    if (classified.kind !== "search" && classified.query) {
+      const gen = magnetGen.current + 1;
+      magnetGen.current = gen;
+      setMagnets(null);
+      setMagnetNote("");
+      void discoverMagnets({ data: { code: classified.code } }).then((page) => {
+        if (cancel || magnetGen.current !== gen) return;
+        setMagnets(page.items);
+        setMagnetNote(page.items.length ? "" : page.message);
+      }).catch(() => {
+        if (cancel || magnetGen.current !== gen) return;
+        setMagnets([]);
+        setMagnetNote("紙鶴沒連上。");
+      });
+    } else {
+      setMagnets([]);
+      setMagnetNote("");
+    }
+    void (async () => {
+      try {
+        const loaded = await discoverLookup({ data: { query: code } });
+        const next = loaded.mode === "code" ? await withBrowser(loaded) : loaded;
+        if (cancel) return;
+        setResult(next);
+        setNote(next.ok ? "" : next.message);
+      } catch (error) {
+        if (!cancel) setNote(error instanceof Error ? error.message : "查詢失敗。");
+      } finally {
+        if (!cancel) setBusy(false);
+      }
+    })();
+    return () => { cancel = true; };
+  }, [code]);
+
+  const work = result?.work ?? null;
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <WorkSheet
+      code={work?.code || code}
+      work={work}
+      hits={result?.hits ?? []}
+      results={result?.results ?? []}
+      kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
+      busy={busy}
+      note={note}
+      status={status || (owned ? "已入庫" : "")}
+      magnets={magnets}
+      magnetNote={magnetNote}
+      owned={owned}
+      onClose={onClose}
+      onCopy={(magnet) => {
+        askMagnet(magnet);
+        void navigator.clipboard.writeText(magnet).then(() => setMagnetNote("已複製磁力。")).catch(() => setMagnetNote("沒有複製。"));
+      }}
+      onSave={pushMagnet}
+      onSearch={(name) => { if (onSearch) onSearch(name); else setCode(name); }}
+      onPick={setCode}
+      onOpenLibrary={work && onOpenLibrary ? () => onOpenLibrary(work.code) : undefined}
+    />,
+    document.body,
   );
 }
 
@@ -453,6 +502,7 @@ function WorkSheet({
   code,
   work,
   hits,
+  results,
   kind,
   busy,
   note,
@@ -464,11 +514,13 @@ function WorkSheet({
   onCopy,
   onSave,
   onSearch,
+  onPick,
   onOpenLibrary,
 }: {
   code: string;
   work: WorkCard | null;
   hits: SourceHit[];
+  results: { code: string; title: string; cover: string; href: string }[];
   kind: string;
   busy: boolean;
   note: string;
@@ -480,6 +532,7 @@ function WorkSheet({
   onCopy: (magnet: string) => void;
   onSave: (magnet: string) => void;
   onSearch: (name: string) => void;
+  onPick: (code: string) => void;
   onOpenLibrary?: () => void;
 }) {
   const tags = work ? tagNames(work.tags) : [];
@@ -496,7 +549,22 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {!work ? (
-            <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
+            <div>
+              <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
+              {results.length ? (
+                <div className="mt-3 grid gap-2">
+                  {results.map((item) => (
+                    <button key={item.code + item.href} type="button" className="flex min-w-0 items-center gap-3 rounded-xl border border-line p-2 text-left" onClick={() => onPick(item.code)}>
+                      {item.cover ? <img src={thumb(item.cover)} alt="" className="h-16 w-12 shrink-0 rounded object-cover" /> : null}
+                      <span className="min-w-0">
+                        <span className="block text-xs text-brass">{item.code}</span>
+                        <span className="block truncate text-sm text-ivory">{item.title}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : (
             <div className="grid min-w-0 max-w-full gap-4">
               <div className="grid items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">

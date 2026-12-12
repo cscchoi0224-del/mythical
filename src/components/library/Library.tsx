@@ -41,7 +41,8 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
-import { DiscoverPage } from "@/components/library/DiscoverPage";
+import { DiscoverPage, WorkLookupSheet } from "@/components/library/DiscoverPage";
+import { codeInName } from "@/lib/discover/kind";
 import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
 import { TagFilter } from "@/components/library/TagFilter";
@@ -203,6 +204,7 @@ export function Library() {
 	const [searchBusy, setSearchBusy] = useState(false);
 	const [searchHistory, setSearchHistory] = useState([]);
 	const [view, setView] = useState("home");
+	const [workQuery, setWorkQuery] = useState("");
 	const [settled, setSettled] = useState(false);
 	const [error, setError] = useState("");
 	const [captchaUrl, setCaptchaUrl] = useState("");
@@ -2505,24 +2507,29 @@ export function Library() {
 		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
 	}
 	function clickCard(file) {
-		if (file.kind === "drive#folder" || !isVideo(file)) {
+		if (file.kind === "drive#folder") {
 			openItem(file);
 			return;
 		}
 		if (clickTimer.current) {
 			window.clearTimeout(clickTimer.current);
 			clickTimer.current = null;
-			if (file.online) {
-				void playFile(file);
-				return;
-			}
-			setOpen(file);
+			if (file.online) void playFile(file);
+			else openLibraryDetail(file);
 			return;
 		}
 		clickTimer.current = window.setTimeout(() => {
 			clickTimer.current = null;
-			playFile(file);
-		}, 120);
+			if (isImage(file)) setPhoto(file);
+			else if (isVideo(file) || file.online) playFile(file);
+			else openItem(file);
+		}, 220);
+	}
+	function openLibraryDetail(file) {
+		const name = String(file?.name || "");
+		const code = codeInName(name);
+		const stem = name.replace(/\.[a-z0-9]{2,8}$/i, "").trim();
+		setWorkQuery(code || stem || name);
 	}
 	function doubleCard(file) {
 		if (clickTimer.current) {
@@ -2534,12 +2541,7 @@ export function Library() {
 			void playFile(file);
 			return;
 		}
-		if (file.localPath && isVideo(file)) {
-			playFile(file);
-			return;
-		}
-		if (isImage(file)) setPhoto(file);
-		else setOpen(file);
+		openLibraryDetail(file);
 	}
 	function closeSlides() {
 		setSlides((current) => {
@@ -2729,6 +2731,7 @@ export function Library() {
 		ask: deleteAsk,
 		photo: Boolean(photo),
 		film: Boolean(open),
+		work: Boolean(workQuery),
 		panel: Boolean(menu)
 	};
 	actionRef.current = {
@@ -2764,6 +2767,10 @@ export function Library() {
 			}
 			if (layer.film) {
 				setOpen(null);
+				return;
+			}
+			if (layer.work) {
+				setWorkQuery("");
 				return;
 			}
 			if (layer.panel) {
@@ -3863,6 +3870,12 @@ export function Library() {
 				onAuthLost: expire,
 				onCaptcha: setCaptchaUrl
 			}) }) : null,
+			workQuery ? /* @__PURE__ */ jsx(WorkLookupSheet, {
+				query: workQuery,
+				owned: true,
+				status: "已入庫",
+				onClose: () => setWorkQuery("")
+			}) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,
 				className: "fixed inset-0 z-40 grid place-items-center bg-ink/80 p-4",
