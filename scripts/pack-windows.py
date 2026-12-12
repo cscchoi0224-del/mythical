@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-6.75.zip"
+ASSET = "Mythical-Windows-6.76.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v6.75"
+TAG = "v6.76"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,8 +136,8 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("6.75\nAV 題材改叫內容。女優和片商各自成為篩選標籤。全部刪除移到管理欄右下角。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.75", "--notes-file", str(notes)])
+            notes.write_text("6.76\n內容、女優、片商只留在 AV 分頁。標籤改成一組一頁，每頁最多二十個。\n", encoding="utf-8")
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.76", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
