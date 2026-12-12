@@ -242,8 +242,10 @@ local function render()
   local controls_y = panel_y + 25
   local btn = 36
   local function button(x, icon, fn)
-    parts[#parts + 1] = draw(circle_box(btn), x, controls_y, c.brass, "00")
-    parts[#parts + 1] = draw(icon, x, controls_y, c.ink, "00")
+    parts[#parts + 1] = draw(circle_box(btn + 4), x - 2, controls_y - 2, c.brass, "99")
+    parts[#parts + 1] = draw(circle_box(btn), x, controls_y, "0A121C", "22")
+    parts[#parts + 1] = draw(circle_box(btn - 4), x + 2, controls_y + 2, "183A5C", "78")
+    parts[#parts + 1] = draw(icon, x, controls_y, c.text, "00")
     zones[#zones + 1] = { x = x - 14, y = controls_y - 14, w = btn + 28, h = btn + 28, fn = fn }
   end
   local x0 = panel_x + 18

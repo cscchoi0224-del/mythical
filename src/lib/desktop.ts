@@ -73,6 +73,7 @@ type DesktopBridge = {
   useLocal?: () => Promise<{ ok?: boolean; message?: string; url?: string }>;
   openGrokTunnel?: () => Promise<{ ok?: boolean; url?: string; message?: string }>;
   mediaFallback?: (url: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
+  localPlayUrl?: (filePath: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   saveQueue?: (cards: unknown) => Promise<{ ok?: boolean }>;
   loadQueue?: () => Promise<{ ok?: boolean; cards?: unknown[] }>;
   search?: () => Promise<{ engine?: string }>;
@@ -103,8 +104,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.96/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.96/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.97/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.97/windows-web.zip";
 
 function isLoopback(url: string) {
   try {

@@ -15,7 +15,7 @@ const { previewFrames } = require("./preview.cjs");
 const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
-const { startMediaProxy, stopMediaProxy, mediaFallback } = require("./media-proxy.cjs");
+const { startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl } = require("./media-proxy.cjs");
 const { readOnline, readMore, resolveOne } = require("./online.cjs");
 const { readDiscoverPage } = require("./discover.cjs");
 const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
@@ -373,6 +373,7 @@ ipcMain.handle("pianxia:use-local", async () => {
 });
 
 ipcMain.handle("pianxia:media-fallback", (_event, raw) => mediaFallback(raw));
+ipcMain.handle("pianxia:local-play", (_event, filePath) => localPlayUrl(filePath));
 
 ipcMain.handle("pianxia:queue-save", (_event, cards) => {
   const list = Array.isArray(cards) ? cards.slice(0, 8) : [];

@@ -12,6 +12,7 @@ import { classifyCode, codeInName } from "@/lib/discover/kind";
 import { filmKey, SHELVES } from "@/lib/tags";
 import { readRating, readStars, writeRating, writeStars } from "@/lib/library/prefs";
 import { desktopBridge } from "@/lib/desktop";
+import { MediaVideo } from "@/components/media-video";
 import { withAppPrefix } from "@/lib/prefix";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 
@@ -596,67 +597,6 @@ export function WorkLookupSheet({
   );
 }
 
-function clockText(seconds: number) {
-  const whole = Math.max(0, Math.floor(seconds || 0));
-  const hour = Math.floor(whole / 3600);
-  const minute = Math.floor(whole / 60) % 60;
-  const second = whole % 60;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return hour > 0 ? `${pad(hour)}:${pad(minute)}:${pad(second)}` : `${pad(minute)}:${pad(second)}`;
-}
-
-function EmbedBar() {
-  const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const drag = useRef(false);
-  useEffect(() => {
-    let stop = false;
-    const tick = () => {
-      if (drag.current) return;
-      void desktopBridge()?.embedStatus?.().then((status) => {
-        if (stop || !status?.ok) return;
-        setTime(Number(status.time) || 0);
-        setDuration(Number(status.duration) || 0);
-        setPaused(Boolean(status.paused));
-      });
-    };
-    tick();
-    const id = window.setInterval(tick, 400);
-    return () => {
-      stop = true;
-      window.clearInterval(id);
-    };
-  }, []);
-  function seekTo(clientX: number, bar: HTMLElement) {
-    const width = bar.clientWidth || 1;
-    const ratio = Math.min(1, Math.max(0, (clientX - bar.getBoundingClientRect().left) / width));
-    const at = ratio * (duration || 0);
-    setTime(at);
-    void desktopBridge()?.embedSeek?.(at);
-  }
-  const ratio = duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0;
-  return (
-    <div className="relative z-10 flex items-center gap-3 border-t border-white/10 bg-ink px-3 py-2">
-      <button type="button" className="grid size-8 shrink-0 place-items-center rounded-lg text-sm text-ivory" aria-label={paused ? "播放" : "暫停"} onClick={() => { setPaused((on) => !on); void desktopBridge()?.embedKey?.("SPACE"); }}>{paused ? "▶" : "Ⅱ"}</button>
-      <div
-        className="relative h-3 min-w-0 flex-1 cursor-pointer rounded-full bg-white/15"
-        onPointerDown={(event) => {
-          drag.current = true;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          seekTo(event.clientX, event.currentTarget);
-        }}
-        onPointerMove={(event) => { if (drag.current) seekTo(event.clientX, event.currentTarget); }}
-        onPointerUp={() => { drag.current = false; }}
-        onPointerCancel={() => { drag.current = false; }}
-      >
-        <div className="absolute inset-y-0 left-0 rounded-full bg-brass" style={{ width: `${ratio * 100}%` }} />
-      </div>
-      <p className="shrink-0 text-xs tabular-nums text-ivory">{clockText(time)} / {clockText(duration)}</p>
-    </div>
-  );
-}
-
 function tagNames(tags: string[]) {
   const seen = new Set<string>();
   const names: string[] = [];
@@ -892,12 +832,11 @@ function WorkSheet({
             {starred ? "已收藏" : "收藏"}
           </button>
         </div>
-        {playerRef && !playerSrc ? <EmbedBar /> : null}
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {playerRef ? (
             <div className="mb-4 overflow-hidden rounded-2xl bg-black">
               <div ref={playerRef} className="aspect-video w-full bg-black">
-                {playerSrc ? <video src={playerSrc} className="h-full w-full bg-black" controls autoPlay /> : null}
+                {playerSrc ? <MediaVideo url={playerSrc} blob={playerSrc.startsWith("blob:") || playerSrc.startsWith("http://127.0.0.1")} autoPlay className="h-full w-full bg-black" /> : null}
               </div>
             </div>
           ) : null}

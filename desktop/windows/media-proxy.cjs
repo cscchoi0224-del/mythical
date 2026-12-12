@@ -1,6 +1,8 @@
 const http = require("node:http");
 const https = require("node:https");
 const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const HOST = "127.0.0.1";
 const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me"];
@@ -74,6 +76,65 @@ async function follow(target, headers, hops = 0) {
   return upstream;
 }
 
+const VIDEO_TYPE = {
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".webm": "video/webm",
+  ".mkv": "video/x-matroska",
+  ".mov": "video/quicktime",
+  ".avi": "video/x-msvideo",
+  ".wmv": "video/x-ms-wmv",
+  ".flv": "video/x-flv",
+  ".ts": "video/mp2t",
+  ".m2ts": "video/mp2t",
+  ".mpg": "video/mpeg",
+  ".mpeg": "video/mpeg",
+};
+
+function localFile(raw) {
+  const resolved = path.resolve(String(raw || ""));
+  const type = VIDEO_TYPE[path.extname(resolved).toLowerCase()];
+  if (!type) return null;
+  let stat;
+  try { stat = fs.statSync(resolved); } catch { return null; }
+  if (!stat.isFile()) return null;
+  return { file: resolved, type, size: stat.size };
+}
+
+function streamLocal(req, res, file) {
+  const found = localFile(file);
+  if (!found) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  let start = 0;
+  let end = found.size - 1;
+  let code = 200;
+  const range = req.headers.range || "";
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (match && (match[1] || match[2])) {
+    if (match[1]) start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : found.size - 1;
+    if (start < 0 || end < start || start >= found.size) {
+      res.writeHead(416, { "Content-Range": `bytes */${found.size}` });
+      res.end();
+      return;
+    }
+    end = Math.min(end, found.size - 1);
+    code = 206;
+  }
+  const headers = {
+    "Content-Type": found.type,
+    "Accept-Ranges": "bytes",
+    "Content-Length": String(end - start + 1),
+    "Cache-Control": "private, no-store",
+  };
+  if (code === 206) headers["Content-Range"] = `bytes ${start}-${end}/${found.size}`;
+  res.writeHead(code, headers);
+  fs.createReadStream(found.file, { start, end }).pipe(res);
+}
+
 function listen(port) {
   return new Promise((resolve, reject) => {
     const next = http.createServer((req, res) => {
@@ -83,6 +144,15 @@ function listen(port) {
         return;
       }
       const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (req.method === "GET" && url.pathname === "/local") {
+        if (!sameToken(url.searchParams.get("t"))) {
+          res.writeHead(403);
+          res.end("token");
+          return;
+        }
+        streamLocal(req, res, url.searchParams.get("p"));
+        return;
+      }
       if (req.method !== "GET" || url.pathname !== "/media") {
         res.writeHead(404);
         res.end("not found");
@@ -162,4 +232,11 @@ function mediaFallback(raw) {
   return { ok: true, url };
 }
 
-module.exports = { allowedHost, privateHost, safeTarget, startMediaProxy, stopMediaProxy, mediaFallback };
+function localPlayUrl(filePath) {
+  if (!server || !token) return { ok: false, message: "播放服務沒開。" };
+  if (!localFile(filePath)) return { ok: false, message: "這支本地影片打不開。" };
+  const url = `http://${HOST}:${boundPort}/local?t=${token}&p=${encodeURIComponent(path.resolve(String(filePath)))}`;
+  return { ok: true, url };
+}
+
+module.exports = { allowedHost, privateHost, safeTarget, startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl };

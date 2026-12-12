@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   useLocal: () => ipcRenderer.invoke("pianxia:use-local"),
   openGrokTunnel: () => ipcRenderer.invoke("pianxia:grok-tunnel"),
   mediaFallback: (url) => ipcRenderer.invoke("pianxia:media-fallback", url),
+  localPlayUrl: (filePath) => ipcRenderer.invoke("pianxia:local-play", filePath),
   saveQueue: (cards) => ipcRenderer.invoke("pianxia:queue-save", cards),
   loadQueue: () => ipcRenderer.invoke("pianxia:queue-load"),
   update: (body) => ipcRenderer.invoke("pianxia:update", body),

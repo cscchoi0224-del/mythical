@@ -30,7 +30,7 @@ const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((m
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
-import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayEmbedded, desktopShellUpdate } from "@/lib/desktop";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -239,8 +239,10 @@ export function Library() {
 	const [dockTitle, setDockTitle] = useState("");
 	const [dockSrc, setDockSrc] = useState("");
 	const dockRef = useRef(null);
+	const pageHold = useRef(false);
 	useEffect(() => {
 		return desktopBridge()?.onEmbedEnd?.(() => {
+			if (pageHold.current) return;
 			setDockTitle("");
 			setDockSrc((current) => {
 				if (current) URL.revokeObjectURL(current);
@@ -298,25 +300,22 @@ export function Library() {
 		};
 	}, [dockTitle, dockSrc]);
 	useEffect(() => {
-		if (!dockTitle || dockSrc) return;
-		const names = { ArrowLeft: "LEFT", ArrowRight: "RIGHT", ArrowUp: "UP", ArrowDown: "DOWN", " ": "SPACE", PageUp: "PGUP", PageDown: "PGDWN", Home: "HOME", End: "END", ",": ",", ".": ".", "[": "[", "]": "]", m: "m", M: "M", "9": "9", "0": "0", j: "j", J: "J", k: "k", K: "K", l: "l", L: "L" };
+		if (!dockSrc) return;
 		const onKey = (event) => {
 			const target = event.target;
 			const tag = target?.tagName;
 			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
-			const base = names[event.key];
-			if (!base || event.metaKey) return;
-			const parts = [];
-			if (event.ctrlKey) parts.push("Ctrl");
-			if (event.altKey) parts.push("Alt");
-			if (event.shiftKey && base.length > 1) parts.push("Shift");
-			parts.push(base);
-			event.preventDefault();
-			void desktopBridge()?.embedKey?.(parts.join("+"));
+			const video = dockRef.current?.querySelector("video");
+			if (!video) return;
+			if (event.key === "ArrowRight") { event.preventDefault(); video.currentTime += 5; }
+			else if (event.key === "ArrowLeft") { event.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 5); }
+			else if (event.key === "ArrowUp") { event.preventDefault(); video.currentTime += 60; }
+			else if (event.key === "ArrowDown") { event.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 60); }
+			else if (event.key === " ") { event.preventDefault(); if (video.paused) void video.play(); else video.pause(); }
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [dockTitle, dockSrc]);
+	}, [dockSrc]);
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState({});
@@ -2626,8 +2625,12 @@ export function Library() {
 			setNote("這部線上影片還沒有拿到直鏈。");
 			return;
 		}
+		if (where === "page") {
+			showPagePlayer(file, stream);
+			return;
+		}
 		setNote("正在打開…");
-		const local = await (where === "page" ? desktopPlayEmbedded : desktopPlay)({
+		const local = await desktopPlay({
 			urls: [stream],
 			titles: [file.name],
 			referrer: file.pageUrl,
@@ -2643,11 +2646,19 @@ export function Library() {
 		});
 	}
 	function closeDetail() {
+		pageHold.current = false;
 		setWorkQuery("");
 		setWorkFile(null);
 		setDockTitle("");
 		rememberDockSrc("");
 		void desktopBridge()?.closeEmbed?.();
+	}
+	function showPagePlayer(file, url) {
+		pageHold.current = true;
+		setDockTitle(file?.name || "影片");
+		rememberDockSrc(url);
+		void desktopBridge()?.closeEmbed?.();
+		setNote("");
 	}
 	async function playFile(file, where = "window") {
 		if (where === "page") openLibraryDetail(file);
@@ -2655,8 +2666,18 @@ export function Library() {
 			await playOnline(file, where);
 			return;
 		}
-		const play = where === "page" ? desktopPlayEmbedded : desktopPlay;
+		const play = desktopPlay;
 		if (file.localPath && desktopBridge()?.play) {
+			if (where === "page") {
+				setNote("正在打開…");
+				const opened = await desktopBridge()?.localPlayUrl?.(file.localPath);
+				if (!opened?.ok || !opened.url) {
+					setNote(opened?.message || "沒有用內建播放器打開。");
+					return;
+				}
+				showPagePlayer(file, opened.url);
+				return;
+			}
 			setNote("正在打開…");
 			const local = await play({
 				urls: [file.localPath],
@@ -2669,9 +2690,7 @@ export function Library() {
 		}
 		if (file.localFile) {
 			if (where === "page") {
-				rememberDockSrc(URL.createObjectURL(file.localFile));
-				setDockTitle(file.name || "影片");
-				setNote("");
+				showPagePlayer(file, URL.createObjectURL(file.localFile));
 				return;
 			}
 			setOpen({
@@ -2699,6 +2718,10 @@ export function Library() {
 			theme,
 			...picturePayload()
 		};
+		if (where === "page") {
+			showPagePlayer(file, result.links[0].url);
+			return;
+		}
 		const local = await play(payload);
 		if (local?.ok) {
 			setNote([local.dlss, local.hdr].filter(Boolean).join(" "));
