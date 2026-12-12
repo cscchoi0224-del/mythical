@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-7.1.zip"
+ASSET = "Mythical-Windows-7.2.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v7.1"
+TAG = "v7.2"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,8 +136,8 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("7.1\n光改成從左上角均勻散到右下角的丁達爾光束，慢慢移動。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "7.1", "--notes-file", str(notes)])
+            notes.write_text("7.2\n拿掉左邊欄的光，避免那邊一直重繪造成卡頓。\n", encoding="utf-8")
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "7.2", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

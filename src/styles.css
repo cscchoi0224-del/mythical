@@ -366,30 +366,6 @@ html[data-theme="light"] {
   padding: 0.7rem 0.45rem 0.55rem;
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ivory) 7%, transparent);
 }
-.shelf-rail-wash {
-  position: absolute;
-  z-index: 0;
-  left: -55%;
-  top: -35%;
-  width: 240%;
-  height: 180%;
-  pointer-events: none;
-  background:
-    radial-gradient(34% 22% at 18% 8%, rgb(255 248 230 / 0.62), transparent 70%),
-    repeating-linear-gradient(
-      128deg,
-      transparent 0 34px,
-      rgb(255 244 214 / 0.2) 42px,
-      rgb(255 214 140 / 0.05) 54px,
-      transparent 68px
-    );
-  filter: blur(7px);
-  mix-blend-mode: screen;
-  -webkit-mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.72) 46%, transparent 88%);
-  mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.72) 46%, transparent 88%);
-  animation: rail-wash 64s ease-in-out infinite;
-  will-change: transform;
-}
 .sun-field {
   position: absolute;
   inset: 0;
@@ -604,11 +580,6 @@ html[data-theme="light"] {
     inset 0 -1px 0 rgb(8 5 2 / 0.28),
     inset 0 0 0 1px rgb(212 161 90 / 0.4);
 }
-@keyframes rail-wash {
-  0% { transform: translate3d(-3%, -4%, 0); }
-  50% { transform: translate3d(7%, 9%, 0); }
-  100% { transform: translate3d(-3%, -4%, 0); }
-}
 .shelf-rail-head {
   position: relative;
   z-index: 1;
@@ -767,11 +738,11 @@ html[data-theme="light"] {
 
 @media (prefers-reduced-motion: reduce) {
   .rise-in, .film-card, .folder-card, .card-lift, .cover-in, button, [role="button"], select,
-  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .shelf-rail-wash, .sun-field::before, .sun-field span, .link-chip, .realm-stage, .realm-enter {
+  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .sun-field::before, .sun-field span, .link-chip, .realm-stage, .realm-enter {
     animation: none;
     transition: none;
   }
-  .shelf-rail-wash { will-change: auto; }
+  .sun-field span { will-change: auto; }
 }
 
 .realm-stage {
