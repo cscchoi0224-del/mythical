@@ -2280,7 +2280,7 @@ export function Library() {
 		const next = applyAvTags(book, file, names);
 		if (next !== book) saveTags(next);
 	}
-	async function pullSavedAv() {
+	async function pullSavedAv(quiet) {
 		if (avPulling.current) return;
 		const book = readTagBook();
 		const seen = new Set();
@@ -2296,7 +2296,7 @@ export function Library() {
 			if (jobs.length >= 60) break;
 		}
 		if (!jobs.length) {
-			setNote(savedFiles.current.length ? "已保存的 AV 都有標籤了。" : "還沒有讀到片庫。先在主頁或本地看過檔案，再讀標籤。");
+			if (!quiet) setNote(savedFiles.current.length ? "已保存的 AV 都有標籤了。" : "還沒有讀到片庫。先在主頁或本地看過檔案，再讀標籤。");
 			return;
 		}
 		avPulling.current = true;
@@ -2322,12 +2322,17 @@ export function Library() {
 					found += 1;
 				}
 			}
-			setNote(found ? `已把 ${found} 部 AV 的標籤放進標籤頁。${jobs.length >= 60 ? "還有的話再按一次。" : ""}` : "這批已保存的檔案沒有讀到 AV 標籤。");
+			if (found) setNote(`已把 ${found} 部 AV 的標籤放進標籤頁。${jobs.length >= 60 ? "還有的話，再進一次這個頁面會繼續。" : ""}`);
+			else if (!quiet) setNote("這批已保存的檔案沒有讀到 AV 標籤。");
 		} finally {
 			avPulling.current = false;
 			setPullingAv(false);
 		}
 	}
+	useEffect(() => {
+		if (view !== "tags") return;
+		void pullSavedAv(true);
+	}, [view]);
 	function openTagPanel(targets) {
 		const videos = targets.filter((file) => isVideo(file));
 		if (!videos.length) {
@@ -3570,9 +3575,6 @@ export function Library() {
 							onOpenType: (type) => openTagDetail("type", type),
 							onOpenTag: (tag) => openTagDetail("tag", tag),
 							onAddTag: (typeId, name) => addTagNamed(typeId, name),
-							onPullAv: () => {
-								void pullSavedAv();
-							},
 							pullingAv,
 							shelf: tagShelf,
 							onShelf: (name) => {
