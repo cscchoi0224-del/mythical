@@ -1,0 +1,57 @@
+import { useEffect, type RefObject } from "react";
+
+/**
+ * 滾輪只改目標。同一個動畫迴圈用插值去追，不在事件裡改 scrollTop。
+ * ease 0.08 更柔，0.12 平衡，0.18 更跟手。
+ */
+export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12, active = true) {
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !active) return;
+    let target = node.scrollTop;
+    let frame = 0;
+    let writing = false;
+    const max = () => Math.max(0, node.scrollHeight - node.clientHeight);
+    const stop = () => {
+      if (!frame) return;
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const tick = () => {
+      const current = node.scrollTop;
+      const next = current + (target - current) * ease;
+      if (Math.abs(target - next) < 0.5) {
+        writing = true;
+        node.scrollTop = target;
+        writing = false;
+        frame = 0;
+        return;
+      }
+      writing = true;
+      node.scrollTop = next;
+      writing = false;
+      frame = requestAnimationFrame(tick);
+    };
+    const onScroll = () => {
+      if (!writing) target = node.scrollTop;
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * node.clientHeight : event.deltaY;
+      if (!delta) return;
+      const next = Math.min(max(), Math.max(0, target + delta));
+      if (next === target && (next === 0 || next === max())) return;
+      event.preventDefault();
+      target = next;
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      stop();
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("scroll", onScroll);
+    };
+  }, [ref, ease, active]);
+}

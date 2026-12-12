@@ -6,6 +6,7 @@ import type { CarryHit, LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
+import { useSmoothScroll } from "@/lib/use-smooth-scroll";
 
 type FileGridProps = {
   files: LibraryFile[];
@@ -64,6 +65,7 @@ export const FileGrid = memo(function FileGrid({
 }: FileGridProps) {
   const [wide, setWide] = useState(true);
   const parentRef = useRef<HTMLDivElement | null>(null);
+  useSmoothScroll(parentRef, 0.12, files.length > 0 || paging);
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
   const setParent = useCallback((node: HTMLDivElement | null) => {
