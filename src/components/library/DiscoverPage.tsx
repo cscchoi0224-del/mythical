@@ -405,7 +405,7 @@ type SheetTag = { id: string; name: string; type?: string };
 export function WorkLookupSheet({
   query,
   file,
-  thumb = "",
+  poster = "",
   onThumb,
   onClose,
   onSearch,
@@ -420,7 +420,7 @@ export function WorkLookupSheet({
 }: {
   query: string;
   file?: SheetFile | null;
-  thumb?: string;
+  poster?: string;
   onThumb?: () => void;
   onClose: () => void;
   onSearch?: (name: string) => void;
@@ -498,11 +498,15 @@ export function WorkLookupSheet({
   const work = result?.work ?? null;
   useEffect(() => {
     if (!file || !work?.tags.length || !onAvTags) return;
-    const names = tagNames(work.tags);
-    const mark = `${filmKey(file)}:${names.join("|")}`;
-    if (!names.length || stamped.current === mark) return;
-    stamped.current = mark;
-    onAvTags(names);
+    try {
+      const names = tagNames(work.tags);
+      const mark = `${filmKey(file)}:${names.join("|")}`;
+      if (!names.length || stamped.current === mark) return;
+      stamped.current = mark;
+      onAvTags(names);
+    } catch {
+      /* 記標籤失敗不要拆掉詳情頁 */
+    }
   }, [file, onAvTags, work]);
   const rateKey = file ? filmKey(file) : code ? `code:${code}` : "";
   const starKey = file?.id || (code ? `code:${code}` : "");
@@ -539,7 +543,7 @@ export function WorkLookupSheet({
       code={work?.code || code}
       work={work}
       file={file}
-      thumb={thumb}
+      poster={poster}
       hits={result?.hits ?? []}
       results={result?.results ?? []}
       kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
@@ -574,7 +578,9 @@ function tagNames(tags: string[]) {
   const seen = new Set<string>();
   const names: string[] = [];
   for (const tag of tags) {
-    for (const part of tag.split(/[/、,，]/)) {
+    const text = typeof tag === "string" ? tag : "";
+    if (!text) continue;
+    for (const part of text.split(/[/、,，]/)) {
       const name = genreLabel(part.trim());
       if (!name || seen.has(name)) continue;
       seen.add(name);
@@ -608,7 +614,7 @@ function whenText(value?: string) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function FileBrief({ file, tags, onAddTag, thumb, onThumb }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; thumb: string; onThumb?: () => void }) {
+function FileBrief({ file, tags, onAddTag, poster, onThumb }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; poster: string; onThumb?: () => void }) {
   const rows = [
     ["位置", file.local ? "本地" : "雲端"],
     ["大小", sizeText(file.size)],
@@ -619,10 +625,10 @@ function FileBrief({ file, tags, onAddTag, thumb, onThumb }: { file: SheetFile; 
     <div className="grid min-w-0 gap-4">
       <div className="overflow-hidden rounded-xl bg-panel-2">
         <div className="aspect-video">
-          {file.local && !thumb ? (
+          {file.local && !poster ? (
             <LocalPlaceholder onAsk={() => onThumb?.()} />
           ) : (
-            <FilmThumb id={file.id || "file"} remote={thumb} raw={file.thumbnailLink || ""} alt="" cloud={!file.local} fade={false} />
+            <FilmThumb id={file.id || "file"} remote={poster} raw={file.thumbnailLink || ""} alt="" cloud={!file.local} fade={false} />
           )}
         </div>
       </div>
@@ -657,7 +663,7 @@ function WorkSheet({
   code,
   work,
   file,
-  thumb = "",
+  poster = "",
   hits,
   results,
   kind,
@@ -684,7 +690,7 @@ function WorkSheet({
   code: string;
   work: WorkCard | null;
   file?: SheetFile | null;
-  thumb?: string;
+  poster?: string;
   hits: SourceHit[];
   results: { code: string; title: string; cover: string; href: string }[];
   kind: string;
@@ -735,7 +741,7 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {file && !work && !busy ? (
-            <FileBrief file={file} tags={tags} onAddTag={onAddTag} thumb={thumb} onThumb={onThumb} />
+            <FileBrief file={file} tags={tags} onAddTag={onAddTag} poster={poster} onThumb={onThumb} />
           ) : !work ? (
             <div>
               <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
@@ -777,7 +783,7 @@ function WorkSheet({
                       <p className="text-xs text-mist">片商</p>
                       {work.studio ? (
                         <div className="mt-1 flex flex-wrap gap-2">
-                          {work.studio.split(/[/、,，]/).map((part) => part.trim()).filter(Boolean).map((name) => (
+                          {String(work.studio || "").split(/[/、,，]/).map((part) => part.trim()).filter(Boolean).map((name) => (
                             <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
                           ))}
                         </div>

@@ -3976,7 +3976,7 @@ export function Library() {
 			detailFile ? /* @__PURE__ */ jsx(WorkLookupSheet, {
 				query: workQuery,
 				file: detailFile,
-				thumb: cardThumb(detailFile),
+				poster: cardThumb(detailFile),
 				onThumb: () => cardBridge.current?.onLocalThumb?.(detailFile),
 				owned: true,
 				status: "已入庫",
