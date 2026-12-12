@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-6.84.zip"
+ASSET = "Mythical-Windows-6.85.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v6.84"
+TAG = "v6.85"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,8 +136,8 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("6.84\n雲端索引會跟 PikPak 要原圖。確認沒有原圖才抽幀，而且抽幀不再擋住其他縮圖。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.84", "--notes-file", str(notes)])
+            notes.write_text("6.85\n雲端影片強制使用 PikPak 預覽圖，不再抽幀。\n", encoding="utf-8")
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "6.85", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

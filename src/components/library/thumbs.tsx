@@ -158,32 +158,21 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         if (!useAlt()) setSrc("");
         return;
       }
-      if (result.stream) streamRef.current = result.stream;
-      if (result.thumbnailLink && result.thumbnailLink !== raw && result.thumbnailLink !== alt) {
+      if (result.thumbnailLink) {
         const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
         const url = await loadThumb(id, next);
         if (stopped?.()) return;
         if (url) {
           setSrc(url);
           got = true;
-          return;
         }
       }
-      if (stopped?.() || framed.current) return;
-      const stream = result.stream || "";
-      streamRef.current = stream;
     } catch {
       if (!useAlt()) setSrc("");
     } finally {
       thumbDone();
     }
-    if (got || stopped?.() || framed.current || !streamRef.current) return;
-    framed.current = true;
-    const frame = desktopBridge()?.frame;
-    if (!frame) return;
-    const shot = await frame({ id, url: streamRef.current });
-    if (!stopped?.() && shot?.thumbnail) setSrc(shot.thumbnail);
-    else if (!useAlt()) setSrc("");
+    if (!got && !stopped?.()) setSrc("");
   }
   useEffect(() => {
     const node = box.current;
@@ -236,18 +225,8 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         played.current = true;
       },
       onError: () => {
-        if (!cloud || framed.current) {
+        if (!cloud || tried.current) {
           setSrc("");
-          return;
-        }
-        const stream = streamRef.current;
-        const frame = desktopBridge()?.frame;
-        if (stream && frame) {
-          framed.current = true;
-          setSrc("");
-          void frame({ id, url: stream }).then((shot) => {
-            if (shot?.thumbnail) setSrc(shot.thumbnail);
-          });
           return;
         }
         setSrc("");

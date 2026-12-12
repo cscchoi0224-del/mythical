@@ -866,7 +866,7 @@ function packSearchFile(file) {
 		platform: file.platform || ""
 	};
 }
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 async function loadBucket(userId) {
 	try {
 		const data = JSON.parse(await readFile(indexFile(userId), "utf8"));
@@ -1070,7 +1070,7 @@ async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
 		limit: "500",
 		with_audit: "true",
-		thumbnail_size: "SIZE_MEDIUM",
+		thumbnail_size: "SIZE_LARGE",
 		filters: JSON.stringify({
 			phase: { eq: "PHASE_TYPE_COMPLETE" },
 			trashed: { eq: false }
@@ -1199,7 +1199,7 @@ async function listFiles(input) {
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
 	const files = [];
 	const seen = /* @__PURE__ */ new Set();
-	const thumbSize = input.thumb === "large" ? "SIZE_LARGE" : input.thumb === "small" ? "SIZE_SMALL" : input.thumb === "none" ? "" : "SIZE_MEDIUM";
+	const thumbSize = input.thumb === "none" ? "" : input.thumb === "small" ? "SIZE_SMALL" : "SIZE_LARGE";
 	for (let hop = 0; hop < bursts; hop += 1) {
 		const params = {
 			limit: String(limit),
@@ -1246,27 +1246,15 @@ async function listFiles(input) {
 	};
 }
 async function fileThumb(input) {
-	const skip = str(input.skip);
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
-	for (const size of ["SIZE_MEDIUM", "SIZE_SMALL", "SIZE_LARGE"]) {
+	for (const size of ["SIZE_LARGE", "SIZE_MEDIUM", "SIZE_SMALL"]) {
 		const result = await driveGet(creds, `/drive/v1/files/${encodeURIComponent(input.fileId)}`, `GET:/drive/v1/files/${input.fileId}`, { thumbnail_size: size });
 		if (!result || typeof result !== "object") return fail("api", "讀不到縮圖。", { creds });
 		if ("ok" in result) return result;
 		creds = result.creds || creds;
 		const link = realThumb(thumbOf(result.body || {}));
-		if (link && link !== skip) return { ok: true, thumbnailLink: link, creds };
-	}
-	const fetched = await fetchFile(creds, input.fileId, "FETCH");
-	if (!("ok" in fetched)) {
-		creds = fetched.creds || creds;
-		const link = realThumb(thumbOf(fetched.body || {}));
-		if (link && link !== skip) return { ok: true, thumbnailLink: link, creds };
-		const file = mapFile(fetched.body) ?? blankFile(input.fileId);
-		const choices = collectChoices(fetched.body, file).filter((choice) => choice.url);
-		choices.sort((a, b) => (a.height || 100000) - (b.height || 100000));
-		const stream = choices[0]?.url || "";
-		if (stream) return { ok: true, thumbnailLink: "", stream, creds };
+		if (link) return { ok: true, thumbnailLink: link, creds };
 	}
 	return { ok: true, thumbnailLink: "", creds };
 }
