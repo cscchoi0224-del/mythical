@@ -1459,7 +1459,7 @@ export function Library() {
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
 	const contentLane = homeLane;
-	const orderKey = cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
+	const orderKey = view === "home" && (contentLane === "all" || contentLane === "cloud" || contentLane === "local") ? "taste" : cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
 	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
 	const shownGrid = useRef(visible);

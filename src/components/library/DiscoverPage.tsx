@@ -9,7 +9,8 @@ import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
 import { FilmThumb, LocalPlaceholder } from "@/components/library/thumbs";
 import { classifyCode, codeInName } from "@/lib/discover/kind";
-import { filmKey, SHELVES } from "@/lib/tags";
+import { filmKey, readTagBook, SHELVES } from "@/lib/tags";
+import { rankDiscover } from "@/lib/recommend";
 import { readRating, readStars, writeRating, writeStars } from "@/lib/library/prefs";
 import { desktopBridge } from "@/lib/desktop";
 import { MediaVideo } from "@/components/media-video";
@@ -115,7 +116,13 @@ export function DiscoverPage({
   const [seekOpen, setSeekOpen] = useState(false);
   const [sheetCode, setSheetCode] = useState("");
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
+  const [byTaste, setByTaste] = useState(true);
   const owned = useMemo(() => ownedNames.map((name) => name.toUpperCase()), [ownedNames]);
+  const shown = useMemo(() => {
+    const items = catalog?.items || [];
+    if (!byTaste || !items.length) return items;
+    return rankDiscover(items, readTagBook());
+  }, [byTaste, catalog]);
 
   function ownedOf(code: string) {
     const key = code.toUpperCase();
@@ -269,13 +276,14 @@ export function DiscoverPage({
       </form>
       <div className="discover-body flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 text-sm text-mist">
-        <span>本頁 {catalog?.items.length ?? 0} 部 · DMM 共 {totalLabel} 部</span>
+        <span>本頁 {shown.length} 部 · DMM 共 {totalLabel} 部</span>
+        <button type="button" className={`h-8 rounded-full border px-3 text-xs ${byTaste ? "glass-select" : "border-line text-ivory"}`} onClick={() => setByTaste((on) => !on)}>口味</button>
         {busy ? <span>讀取中</span> : null}
         {note ? <span className="text-ivory">{note}</span> : null}
       </div>
-      {catalog?.items.length ? (
+      {shown.length ? (
         <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
-          {catalog.items.map((item) => {
+          {shown.map((item) => {
             const mark = item.releaseStatus === "PRE_ORDER" ? "預購" : statusOf(item.code);
             return (
               <button

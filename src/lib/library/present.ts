@@ -1,5 +1,6 @@
 import { isImage, isVideo } from "@/lib/files";
 import { labelFor, namesFor, filmKey, type TagBook } from "@/lib/tags";
+import { rankLibrary } from "@/lib/recommend";
 import { readRating } from "@/lib/library/prefs";
 import type { ListedFile } from "@/lib/library/types";
 
@@ -192,7 +193,7 @@ export function presentFiles<T extends ListedFile>(
     tagLabel: labelFor(book, file),
     tagNames: namesFor(book, file),
   }));
-  if (view !== "tags") return arrange(decorated, needle, sort);
+  if (view !== "tags") return sort === "taste" ? rankLibrary(decorated, book) : arrange(decorated, needle, sort);
   const wanted = (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id));
   const matched = decorated.filter((file) => {
     const names = String(file.tagNames || "").toLowerCase();
@@ -200,7 +201,7 @@ export function presentFiles<T extends ListedFile>(
     const ids = file.tagIds || [];
     return !wanted.length || wanted.every((id) => ids.includes(id));
   }).filter((file) => score == null || rated(file) === score);
-  return arrange(matched, "", sort);
+  return sort === "taste" ? rankLibrary(matched, book) : arrange(matched, "", sort);
 }
 
 export function reusePrefix<T extends { id: string; name?: string; tagLabel?: string; thumbnailLink?: string }>(head: T[], full: T[]) {
@@ -241,6 +242,10 @@ export function presentScreen<T extends ListedFile>(
     filtered.push(file);
   }
   const compare = compareListed(sort);
+  if (sort === "taste") {
+    const ranked = hand?.length ? applyHand(rankLibrary(filtered, book), hand) : rankLibrary(filtered, book);
+    return { files: ranked.slice(0, limit).map((file) => decorate(file, book)), partial: ranked.length > limit };
+  }
   if (filtered.length <= limit) {
     const ordered = hand?.length ? applyHand(filtered.slice().sort(compare), hand) : filtered.slice().sort(compare);
     return { files: ordered.map((file) => decorate(file, book)), partial: false };
