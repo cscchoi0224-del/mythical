@@ -365,7 +365,7 @@ html[data-theme="light"] {
   box-shadow: none;
 }
 html:not([data-theme="light"]) .shelf-app {
-  background: var(--color-ink) url("./assets/tyndall.png") left top / min(100%, 920px) auto no-repeat;
+  background: var(--color-ink) url("./assets/tyndall.png") left top / 100% 100% no-repeat;
 }
 .shelf-pane.is-discover {
   display: grid;
