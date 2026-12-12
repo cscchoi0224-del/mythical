@@ -20,6 +20,7 @@ export type TaggedFilm = {
   localPath: string;
   tagIds: string[];
   shelf: string;
+  avReady?: boolean;
 };
 
 export type TagBook = { types: TagType[]; tags: FilmTag[]; films: TaggedFilm[] };
@@ -92,7 +93,9 @@ export function readTagBook(): TagBook {
     if (!raw) return empty();
     const parsed = JSON.parse(raw) as Partial<TagBook>;
     const types = (Array.isArray(parsed.types) ? parsed.types : []).filter(validType).map((type) => ({ id: type.id, name: cleanTagName(type.name) }));
-    const typeIds = new Set(types.map((type) => type.id));
+    const hasContent = types.some((type) => type.name === "內容");
+    const namedTypes = types.map((type) => type.name === "AV" && !hasContent ? { ...type, name: "內容" } : type);
+    const typeIds = new Set(namedTypes.map((type) => type.id));
     const tags = (Array.isArray(parsed.tags) ? parsed.tags : []).filter(validTag).filter((tag) => typeIds.has(tag.typeId)).map((tag) => ({
       id: tag.id,
       typeId: tag.typeId,
@@ -105,8 +108,9 @@ export function readTagBook(): TagBook {
       thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
       tagIds: film.tagIds.filter((id) => tagIds.has(id)),
       shelf: cleanShelf(film.shelf),
+      avReady: Boolean(film.avReady),
     })).filter(keepFilm);
-    return { types, tags, films };
+    return { types: namedTypes, tags, films };
   } catch {
     return empty();
   }
@@ -297,14 +301,16 @@ export function filmHasTag(book: TagBook, file: NamedFile, tagId: string) {
   return Boolean(film && film.tagIds.includes(tagId));
 }
 
-/** 把 AV 題材掛到這部已保存的片子上。類型固定叫 AV，不洗掉用家自己的標籤。 */
-export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): TagBook {
+/** 把一組名字掛到指定標籤類型。shelf 有值時順便把片子放進那個分頁。 */
+export function applyTypedTags(book: TagBook, file: NamedFile, typeName: string, names: string[], shelf = ""): TagBook {
   const clean = [...new Set(names.map((name) => cleanTagName(name)).filter(Boolean))];
-  if (!clean.length || !filmKey(file)) return book;
+  const key = filmKey(file);
+  if (!key || !cleanTagName(typeName)) return book;
   let next = book;
-  let type = next.types.find((item) => item.name === "AV");
+  let type = next.types.find((item) => item.name === typeName);
   if (!type) {
-    const made = createType(next, "AV");
+    if (!clean.length) return shelf ? setFilmShelf(book, file, shelf) : book;
+    const made = createType(next, typeName);
     if (!made.ok) return book;
     next = made.book;
     type = next.types.find((item) => item.id === made.id);
@@ -321,8 +327,7 @@ export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): Ta
     }
     if (tag) ids.push(tag.id);
   }
-  if (!ids.length) return next === book ? book : next;
-  const key = filmKey(file);
+  if (!ids.length) return shelf ? setFilmShelf(next, file, shelf) : next === book ? book : next;
   const films = next.films.map((film) => ({ ...film, tagIds: film.tagIds.slice() }));
   let found = films.find((film) => film.key === key);
   if (!found) {
@@ -336,18 +341,51 @@ export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): Ta
     have.add(id);
     changed = true;
   }
-  if (found.shelf !== "AV") changed = true;
+  const nextShelf = shelf && found.shelf !== shelf ? shelf : found.shelf;
+  if (nextShelf !== found.shelf) changed = true;
   if (!changed) return book;
   found.tagIds = [...have];
-  found.shelf = "AV";
+  if (nextShelf) found.shelf = nextShelf;
   found.name = String(file.name || found.name);
   const thumb = String(file.thumbnailLink || "");
   if (thumb && !thumb.startsWith("data:")) found.thumbnailLink = thumb;
   return { ...next, films: films.filter(keepFilm) };
 }
 
+export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): TagBook {
+  return applyTypedTags(book, file, "內容", names, "AV");
+}
+
+export function applyAvWork(book: TagBook, file: NamedFile, parts: { tags?: string[]; actresses?: string[]; studio?: string[] }): TagBook {
+  let next = applyTypedTags(book, file, "內容", parts.tags || [], "AV");
+  if (parts.actresses?.length) next = applyTypedTags(next, file, "女優", parts.actresses);
+  if (parts.studio?.length) next = applyTypedTags(next, file, "片商", parts.studio);
+  return markAvReady(next, file);
+}
+
+function markAvReady(book: TagBook, file: NamedFile): TagBook {
+  const key = filmKey(file);
+  if (!key) return book;
+  const current = book.films.find((item) => item.key === key);
+  if (current?.avReady) return book;
+  const films = book.films.map((film) => ({ ...film, tagIds: film.tagIds.slice() }));
+  let found = films.find((film) => film.key === key);
+  if (!found) {
+    found = snapshot(file, []);
+    films.push(found);
+  }
+  found.avReady = true;
+  if (!found.shelf) found.shelf = "AV";
+  return { ...book, films };
+}
+
+export function avReady(book: TagBook, file: NamedFile) {
+  const film = book.films.find((item) => item.key === filmKey(file));
+  return Boolean(film?.avReady);
+}
+
 export function hasAvTags(book: TagBook, file: NamedFile) {
-  const type = book.types.find((item) => item.name === "AV");
+  const type = book.types.find((item) => item.name === "內容");
   if (!type) return false;
   const ids = new Set(book.tags.filter((tag) => tag.typeId === type.id).map((tag) => tag.id));
   const film = book.films.find((item) => item.key === filmKey(file));

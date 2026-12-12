@@ -436,7 +436,7 @@ export function WorkLookupSheet({
   onPickTag?: (tag: { id?: string; name: string; type?: string }) => void;
   onShelf?: (name: string) => void;
   shelf?: string;
-  onAvTags?: (names: string[]) => void;
+  onAvTags?: (work: { tags?: string[]; actresses?: string[]; studio?: string }) => void;
   onOpenLibrary?: (code: string) => void;
 }) {
   const [code, setCode] = useState(query);
@@ -508,13 +508,14 @@ export function WorkLookupSheet({
     onShelf("AV");
   }, [detected, file, onShelf, shelf]);
   useEffect(() => {
-    if (!file || !work?.tags.length || !onAvTags) return;
+    if (!file || !work || !onAvTags) return;
     try {
       const names = tagNames(work.tags);
-      const mark = `${filmKey(file)}:${names.join("|")}`;
-      if (!names.length || stamped.current === mark) return;
+      const cast = (work.actresses || []).join("|");
+      const mark = `${filmKey(file)}:${names.join("|")}|${cast}|${work.studio || ""}`;
+      if (stamped.current === mark) return;
       stamped.current = mark;
-      onAvTags(names);
+      onAvTags(work);
     } catch {
       /* 記標籤失敗不要拆掉詳情頁 */
     }
@@ -815,7 +816,7 @@ function WorkSheet({
                   {work.actresses.length ? (
                     <div className="mt-1 flex flex-wrap gap-2">
                       {work.actresses.map((name) => (
-                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
+                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag ? onPickTag({ name, type: "女優" }) : onSearch(name)}>{name}</button>
                       ))}
                     </div>
                   ) : null}
@@ -825,7 +826,7 @@ function WorkSheet({
                       {work.studio ? (
                         <div className="mt-1 flex flex-wrap gap-2">
                           {String(work.studio || "").split(/[/、,，]/).map((part) => part.trim()).filter(Boolean).map((name) => (
-                            <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onSearch(name)}>{name}</button>
+                            <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag ? onPickTag({ name, type: "片商" }) : onSearch(name)}>{name}</button>
                           ))}
                         </div>
                       ) : null}
@@ -838,7 +839,7 @@ function WorkSheet({
                   {genreTags.length || tags.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {genreTags.map((name) => (
-                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag ? onPickTag({ name, type: "AV" }) : onSearch(name)}>{name}</button>
+                        <button key={name} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag ? onPickTag({ name, type: "內容" }) : onSearch(name)}>{name}</button>
                       ))}
                       {tags.filter((tag) => !genreTags.includes(tag.name)).map((tag) => (
                         <button key={tag.id} type="button" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs text-ivory" onClick={() => onPickTag?.(tag)}>{tag.type ? `${tag.type} · ${tag.name}` : tag.name}</button>

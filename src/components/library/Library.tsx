@@ -35,7 +35,7 @@ import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, w
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
-import { applyAvTags, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, hasAvTags, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
@@ -2273,11 +2273,15 @@ export function Library() {
 		const next = setFilmShelf(book, file, shelf);
 		if (next !== book) saveTags(next);
 	}
-	function rememberAvTags(file, tags) {
-		const names = avTagNames(tags);
-		if (!file || !names.length) return;
+	function rememberAvWork(file, work) {
+		if (!file || !work) return;
+		const studio = String(work.studio || "").split(/[/、,，]/).map((part) => part.trim()).filter(Boolean);
 		const book = readTagBook();
-		const next = applyAvTags(book, file, names);
+		const next = applyAvWork(book, file, {
+			tags: avTagNames(work.tags),
+			actresses: Array.isArray(work.actresses) ? work.actresses : [],
+			studio
+		});
 		if (next !== book) saveTags(next);
 	}
 	async function pullSavedAv(quiet) {
@@ -2290,7 +2294,7 @@ export function Library() {
 			const code = codeInName(file.name);
 			const key = filmKey(file);
 			if (!code || !key || seen.has(key)) continue;
-			if (filmShelf(book, file) === "AV" && hasAvTags(book, file)) continue;
+			if (filmShelf(book, file) === "AV" && avReady(book, file)) continue;
 			seen.add(key);
 			jobs.push({ file, code });
 			if (jobs.length >= 60) break;
@@ -2307,18 +2311,18 @@ export function Library() {
 				const slice = jobs.slice(index, index + 2);
 				setNote(`正在讀取 AV 標籤 ${Math.min(index + slice.length, jobs.length)}/${jobs.length}`);
 				for (const job of slice) rememberShelf(job.file, "AV");
-				const pending = slice.filter((job) => !hasAvTags(readTagBook(), job.file));
+				const pending = slice.filter((job) => !avReady(readTagBook(), job.file));
 				const done = await Promise.all(pending.map(async (job) => {
 					try {
 						const loaded = await discoverLookup({ data: { query: job.code } });
-						return { file: job.file, tags: loaded?.work?.tags };
+						return { file: job.file, work: loaded?.work };
 					} catch {
 						return null;
 					}
 				}));
 				for (const item of done) {
-					if (!item?.tags?.length) continue;
-					rememberAvTags(item.file, item.tags);
+					if (!item?.work) continue;
+					rememberAvWork(item.file, item.work);
 					found += 1;
 				}
 			}
@@ -2639,14 +2643,14 @@ export function Library() {
 		let id = String(tag?.id || "");
 		if (!id && name) {
 			let book = readTagBook();
-			const typeName = tag?.type || "AV";
+			const typeName = tag?.type === "AV" || !tag?.type ? "內容" : tag.type;
 			const type = book.types.find((item) => item.name === typeName);
 			id = book.tags.find((item) => item.typeId === type?.id && item.name === name)?.id || "";
-			if (!id && detailFile && typeName === "AV") {
-				const next = applyAvTags(book, detailFile, [name]);
+			if (!id && detailFile && (typeName === "內容" || typeName === "女優" || typeName === "片商")) {
+				const next = applyTypedTags(book, detailFile, typeName, [name], typeName === "內容" ? "AV" : "");
 				if (next !== book) saveTags(next);
 				book = readTagBook();
-				const made = book.types.find((item) => item.name === "AV");
+				const made = book.types.find((item) => item.name === typeName);
 				id = book.tags.find((item) => item.typeId === made?.id && item.name === name)?.id || "";
 			}
 		}
@@ -4030,7 +4034,7 @@ export function Library() {
 				onPickTag: (tag) => openTagFilter(tag),
 				onShelf: (name) => rememberShelf(detailFile, name),
 				shelf: filmShelf(tagBook, detailFile),
-				onAvTags: (names) => rememberAvTags(detailFile, names),
+				onAvTags: (work) => rememberAvWork(detailFile, work),
 				onClose: () => {
 					setWorkQuery("");
 					setWorkFile(null);

@@ -38,6 +38,12 @@ export function TagFilter({
 }: TagFilterProps) {
   const [manage, setManage] = useState(false);
   const used = new Set(tagBook.films.filter((film) => film.shelf === shelf).flatMap((film) => film.tagIds));
+  const order = ["內容", "女優", "片商"];
+  const types = [...tagBook.types].sort((a, b) => {
+    const ai = order.indexOf(a.name);
+    const bi = order.indexOf(b.name);
+    return (ai < 0 ? order.length : ai) - (bi < 0 ? order.length : bi);
+  });
   return (
     <div data-tag-browser="" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -82,13 +88,8 @@ export function TagFilter({
                 清除篩選
               </button>
             ) : null}
-            {tagBook.tags.length || tagBook.types.length ? (
-              <button type="button" className="h-9 px-2 text-sm text-danger" onClick={() => onWipe("all")}>
-                全部刪除
-              </button>
-            ) : null}
           </div>
-          {tagBook.types.map((type) => (
+          {types.map((type) => (
             <form
               key={type.id}
               className="flex flex-wrap items-center gap-2"
@@ -111,9 +112,16 @@ export function TagFilter({
               </button>
             </form>
           ))}
+          {tagBook.tags.length || tagBook.types.length ? (
+            <div className="flex justify-end">
+              <button type="button" className="h-9 px-2 text-sm text-danger" onClick={() => onWipe("all")}>
+                全部刪除
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
-      {tagBook.types.map((type) => {
+      {types.map((type) => {
         const tags = tagBook.tags.filter((tag) => tag.typeId === type.id && used.has(tag.id));
         if (!tags.length) return null;
         return (
