@@ -6,7 +6,6 @@ import type { CarryHit, LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
-import { useSmoothWheel } from "@/lib/use-smooth-wheel";
 
 type FileGridProps = {
   files: LibraryFile[];
@@ -65,14 +64,12 @@ export const FileGrid = memo(function FileGrid({
 }: FileGridProps) {
   const [wide, setWide] = useState(true);
   const parentRef = useRef<HTMLDivElement | null>(null);
-  const bindWheel = useSmoothWheel();
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
   const setParent = useCallback((node: HTMLDivElement | null) => {
     parentRef.current = node;
     if (scrollRef) scrollRef.current = node;
-    bindWheel(node);
-  }, [scrollRef, bindWheel]);
+  }, [scrollRef]);
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
     const apply = () => setWide(query.matches);
