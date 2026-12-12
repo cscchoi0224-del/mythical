@@ -104,6 +104,68 @@ const GENRE_ZH: Record<string, string> = {
   "電車": "電車",
   "温泉": "溫泉",
   "局部アップ": "特寫",
+  "フルハイビジョン": "高清",
+  "フルハイビジョン(FHD)": "高清",
+  "ハイビジョン(HD)": "高畫質",
+  "MGSだけのおまけ映像付き": "附贈影像",
+  "おまけ映像付き": "附贈影像",
+  "アイドル・芸能人": "偶像藝人",
+  "お掃除フェラ": "清理口交",
+  "清掃フェラ": "清理口交",
+  "オイルプレイ": "精油",
+  "ローション": "潤滑液",
+  "着物・浴衣": "和服",
+  "口内発射": "口內射精",
+  "口内射精": "口內射精",
+  "紧缚": "緊縛",
+  "緊縛": "緊縛",
+  "メガネ": "眼鏡",
+  "眼鏡": "眼鏡",
+  "玩具責め": "玩具調教",
+  "おもちゃ責め": "玩具調教",
+  "淫語責め": "淫語調教",
+  "部活・マネージャー": "社團經理",
+  "キャバ嬢・風俗嬢": "酒店妹",
+  "風俗嬢": "風俗妹",
+  "お風呂": "洗澡",
+  "入浴": "洗澡",
+  "姉・妹": "姊妹",
+  "姉妹": "姊妹",
+  "恋愛": "戀愛",
+  "恋爱": "戀愛",
+  "ラブストーリー": "戀愛",
+  "エステ": "美容",
+  "エステ・マッサージ": "美容按摩",
+  "マッサージ・リフレ": "按摩",
+  "リフレ": "按摩",
+  "ファン感謝・訪問": "粉絲感謝",
+  "オナサポ": "助慰",
+  "デカチン・巨根": "巨根",
+  "巨根": "巨根",
+  "巨乳フェチ": "巨乳癖",
+  "おもちゃ": "玩具",
+  "オモチャ": "玩具",
+  "セクシー": "性感",
+  "長身": "高挑",
+  "着衣": "穿着",
+  "着衣セックス": "穿着",
+  "纪录片": "紀錄片",
+  "ドキュメント": "紀錄片",
+  "护士": "護士",
+  "ナース": "護士",
+  "内衣": "內衣",
+  "4小時以上作品": "四小時以上",
+  "HowTo": "教學",
+  "ハウツー": "教學",
+  "筆おろし": "開苞",
+  "筆下ろし": "開苞",
+  "各種職業": "各行各業",
+  "單體作品": "單體",
+  "デート": "約會",
+  "風俗": "風俗店",
+  "女上位": "女上",
+  "拘束": "束縛",
+  "後ろから": "後入",
 };
 
 export type CatalogRelease = "all" | "latest" | "preorder";
@@ -265,7 +327,36 @@ async function decorate(rows: ListRow[], actresses: FacetItem[], makers: FacetIt
 }
 
 export function genreLabel(name: string) {
-  return GENRE_ZH[name] || name;
+  const raw = String(name || "").trim();
+  if (!raw) return "";
+  if (GENRE_ZH[raw]) return GENRE_ZH[raw];
+  const bare = raw.replace(/[（(][^)）]*[)）]/g, "").trim();
+  return GENRE_ZH[bare] || raw;
+}
+
+export function localizeTagBook<T extends { tags: { id: string; typeId: string; name: string }[]; films: { tagIds: string[] }[] }>(book: T): T {
+  let changed = false;
+  const tags = book.tags.map((tag) => ({ ...tag }));
+  const drop = new Set<string>();
+  const alias = new Map<string, string>();
+  for (const tag of tags) {
+    const next = genreLabel(tag.name);
+    if (!next || next === tag.name) continue;
+    changed = true;
+    const kept = tags.find((item) => item.typeId === tag.typeId && item.name === next && item.id !== tag.id && !drop.has(item.id));
+    if (kept) {
+      drop.add(tag.id);
+      alias.set(tag.id, kept.id);
+    } else {
+      tag.name = next;
+    }
+  }
+  if (!changed) return book;
+  const films = book.films.map((film) => ({
+    ...film,
+    tagIds: [...new Set(film.tagIds.map((id) => alias.get(id) || id))].filter((id) => !drop.has(id)),
+  }));
+  return { ...book, tags: tags.filter((tag) => !drop.has(tag.id)), films };
 }
 
 export async function catalog(input: CatalogQuery): Promise<CatalogPage> {
