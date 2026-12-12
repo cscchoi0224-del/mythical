@@ -56,17 +56,22 @@ export function classifyCode(raw: string, hint = ""): Classified {
 
 const NOISE = /^(?:2160|1080|1440|720|480|360|HDR|SDR|FPS|WEB|DL|H264|H265|HEVC|X264|X265|AAC|MP4|MKV|AVI)$/i;
 
-/** 從檔名裡抽出番號。廠牌通常是 2–6 個字母；Sweetiefox-272 這種長人名不算。 */
+/** 從檔名裡抽出番號。廠牌通常是 2–6 個字母；人名、雜湊前綴不算。 */
 export function codeInName(name: string) {
   const base = String(name || "").replace(/\.[a-z0-9]{2,8}$/i, " ");
   const fc2 = base.match(/FC2[\s._-]*PPV[\s._-]*(\d{5,8})/i) || base.match(/\bFC2[\s._-]*(\d{5,8})/i);
   if (fc2) return `FC2-PPV-${fc2[1]}`;
   const heyzo = base.match(/HEYZO[\s._-]*(\d{3,5})/i);
   if (heyzo) return `HEYZO-${heyzo[1]}`;
-  const labeled = base.toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2,6})-(\d{2,6})(?!\d)/);
+  const upper = base.toUpperCase();
+  const labeled = upper.match(/(?:^|[^A-Z0-9])([A-Z]{2,6})-(\d{2,6})(?![A-Z0-9])/);
   if (labeled && !NOISE.test(labeled[1])) return `${labeled[1]}-${labeled[2]}`;
-  const tight = base.toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2,6})[\s._-]?(\d{3,6})(?!\d)/);
-  if (tight && !NOISE.test(tight[1]) && !NOISE.test(tight[2])) return `${tight[1]}-${tight[2]}`;
+  const tight = upper.match(/(?:^|[^A-Z0-9])([A-Z]{2,6})([\s._-]?)(\d{3,6})(?![A-Z0-9])/);
+  if (tight && !NOISE.test(tight[1]) && !NOISE.test(tight[3])) {
+    const blob = tight[1] + tight[3];
+    if (!tight[2] && /^[0-9A-F]+$/.test(blob)) return "";
+    return `${tight[1]}-${tight[3]}`;
+  }
   return "";
 }
 
@@ -74,4 +79,10 @@ export function codeInName(name: string) {
 export function performerClipName(name: string) {
   if (codeInName(name)) return false;
   return /(?:^|[^A-Za-z0-9])[A-Za-z]{7,}[\s._-]*\d{2,6}(?!\d)/.test(String(name || ""));
+}
+
+/** 檔名開頭的 8 位雜湊，例如 dd54969d、ae158940。 */
+export function hashClipName(name: string) {
+  if (codeInName(name)) return false;
+  return /(?:^|[^A-Za-z0-9])[A-Fa-f0-9]{8}(?![A-Za-z0-9])/.test(String(name || ""));
 }
