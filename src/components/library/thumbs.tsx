@@ -150,6 +150,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     const creds = useShelf.getState().creds;
     if (!creds) return;
     await thumbSlot();
+    let got = false;
     try {
       const result = await pikpakThumb({ data: { creds, fileId: id, skip: raw || "" } });
       if (result?.creds) useShelf.getState().setCreds(result.creds);
@@ -164,26 +165,25 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         if (stopped?.()) return;
         if (url) {
           setSrc(url);
+          got = true;
           return;
         }
       }
       if (stopped?.() || framed.current) return;
-      framed.current = true;
       const stream = result.stream || "";
-      const frame = desktopBridge()?.frame;
-      if (stream && frame) {
-        const shot = await frame({ id, url: stream });
-        if (!stopped?.() && shot?.thumbnail) {
-          setSrc(shot.thumbnail);
-          return;
-        }
-      }
-      if (!useAlt()) setSrc("");
+      streamRef.current = stream;
     } catch {
       if (!useAlt()) setSrc("");
     } finally {
       thumbDone();
     }
+    if (got || stopped?.() || framed.current || !streamRef.current) return;
+    framed.current = true;
+    const frame = desktopBridge()?.frame;
+    if (!frame) return;
+    const shot = await frame({ id, url: streamRef.current });
+    if (!stopped?.() && shot?.thumbnail) setSrc(shot.thumbnail);
+    else if (!useAlt()) setSrc("");
   }
   useEffect(() => {
     const node = box.current;

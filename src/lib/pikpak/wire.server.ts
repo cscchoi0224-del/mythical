@@ -866,25 +866,32 @@ function packSearchFile(file) {
 		platform: file.platform || ""
 	};
 }
+const INDEX_VERSION = 2;
 async function loadBucket(userId) {
 	try {
 		const data = JSON.parse(await readFile(indexFile(userId), "utf8"));
 		const bucket = emptyBucket();
+		const fresh = Number(data.version) === INDEX_VERSION;
 		bucket.at = Number(data.at) || Date.now();
-		for (const id of data.done || []) {
-			if (id === "" || typeof id === "string") bucket.done.add(id);
-		}
-		for (const job of data.pending || []) {
-			if (!job || typeof job.id !== "string") continue;
-			bucket.pending.push({ id: job.id, token: String(job.token || "") });
-			bucket.queued.add(job.id);
+		if (fresh) {
+			for (const id of data.done || []) {
+				if (id === "" || typeof id === "string") bucket.done.add(id);
+			}
+			for (const job of data.pending || []) {
+				if (!job || typeof job.id !== "string") continue;
+				bucket.pending.push({ id: job.id, token: String(job.token || "") });
+				bucket.queued.add(job.id);
+			}
+		} else {
+			bucket.pending.push({ id: "", token: "" });
+			bucket.queued.add("");
 		}
 		for (const file of data.files || []) {
 			if (!file?.id || !file?.name) continue;
 			bucket.byId.set(file.id, file);
-			if (file.kind === "drive#folder") bucket.queued.add(file.id);
+			if (fresh && file.kind === "drive#folder") bucket.queued.add(file.id);
 		}
-		for (const id of bucket.done) bucket.queued.add(id);
+		if (fresh) for (const id of bucket.done) bucket.queued.add(id);
 		return bucket;
 	} catch {
 		return emptyBucket();
@@ -893,6 +900,7 @@ async function loadBucket(userId) {
 async function writeBucket(userId, bucket) {
 	const file = indexFile(userId);
 	const body = JSON.stringify({
+		version: INDEX_VERSION,
 		at: bucket.at,
 		done: [...bucket.done],
 		pending: bucket.pending.map((job) => ({ id: job.id, token: job.token || "" })),
@@ -1062,6 +1070,7 @@ async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
 		limit: "500",
 		with_audit: "true",
+		thumbnail_size: "SIZE_MEDIUM",
 		filters: JSON.stringify({
 			phase: { eq: "PHASE_TYPE_COMPLETE" },
 			trashed: { eq: false }
