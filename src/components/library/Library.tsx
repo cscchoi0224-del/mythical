@@ -163,6 +163,13 @@ function localFileFrom(file, relative) {
 }
 
 
+function cardThumb(file) {
+	const link = file?.thumbnailLink || "";
+	if (!link || /static\.mypikpak\.com/i.test(link)) return "";
+	if (link.startsWith("data:") || link.startsWith("blob:") || file.local) return link;
+	return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
+}
+
 export function Library() {
 	const expire = useShelf((s) => s.expire);
 	const setCreds = useShelf((s) => s.setCreds);
@@ -2524,7 +2531,7 @@ export function Library() {
 			if (isImage(file)) setPhoto(file);
 			else if (isVideo(file) || file.online) playFile(file);
 			else openItem(file);
-		}, 220);
+		}, 500);
 	}
 	function tagsOn(file) {
 		const key = filmKey(file);
@@ -2736,6 +2743,7 @@ export function Library() {
 		name: view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
+	const detailFile = workFile ? files.find((file) => file.id === workFile.id) || homeLocal.find((file) => file.id === workFile.id) || workFile : null;
 	layerRef.current = {
 		file: Boolean(fileMenu),
 		ask: deleteAsk,
@@ -3881,15 +3889,17 @@ export function Library() {
 				onAuthLost: expire,
 				onCaptcha: setCaptchaUrl
 			}) }) : null,
-			workFile ? /* @__PURE__ */ jsx(WorkLookupSheet, {
+			detailFile ? /* @__PURE__ */ jsx(WorkLookupSheet, {
 				query: workQuery,
-				file: workFile,
+				file: detailFile,
+				thumb: cardThumb(detailFile),
+				onThumb: () => cardBridge.current?.onLocalThumb?.(detailFile),
 				owned: true,
 				status: "已入庫",
-				starred: isStarred(workFile),
-				onStar: () => toggleStar(workFile),
-				tags: tagsOn(workFile),
-				onAddTag: () => setTagPanel([workFile]),
+				starred: isStarred(detailFile),
+				onStar: () => toggleStar(detailFile),
+				tags: tagsOn(detailFile),
+				onAddTag: () => setTagPanel([detailFile]),
 				onClose: () => {
 					setWorkQuery("");
 					setWorkFile(null);

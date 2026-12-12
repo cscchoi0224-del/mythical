@@ -7,6 +7,7 @@ import { genreLabel, type CatalogChip, type CatalogPage, type CatalogRelease } f
 import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
+import { FilmThumb, LocalPlaceholder } from "@/components/library/thumbs";
 import { classifyCode } from "@/lib/discover/kind";
 import { filmKey } from "@/lib/tags";
 import { readRating, readStars, writeRating, writeStars } from "@/lib/library/prefs";
@@ -396,6 +397,7 @@ type SheetFile = {
   local?: boolean;
   localPath?: string;
   extension?: string;
+  thumbnailLink?: string;
 };
 
 type SheetTag = { id: string; name: string; type?: string };
@@ -403,6 +405,8 @@ type SheetTag = { id: string; name: string; type?: string };
 export function WorkLookupSheet({
   query,
   file,
+  thumb = "",
+  onThumb,
   onClose,
   onSearch,
   owned = false,
@@ -415,6 +419,8 @@ export function WorkLookupSheet({
 }: {
   query: string;
   file?: SheetFile | null;
+  thumb?: string;
+  onThumb?: () => void;
   onClose: () => void;
   onSearch?: (name: string) => void;
   owned?: boolean;
@@ -522,6 +528,7 @@ export function WorkLookupSheet({
       code={work?.code || code}
       work={work}
       file={file}
+      thumb={thumb}
       hits={result?.hits ?? []}
       results={result?.results ?? []}
       kind={result ? (KIND_LABEL[result.classified.kind] ?? result.classified.kind) : ""}
@@ -545,6 +552,7 @@ export function WorkLookupSheet({
       onStar={keep}
       onRate={rate}
       onAddTag={onAddTag}
+      onThumb={onThumb}
       onOpenLibrary={work && onOpenLibrary ? () => onOpenLibrary(work.code) : undefined}
     />,
     document.body,
@@ -589,7 +597,7 @@ function whenText(value?: string) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function FileBrief({ file, tags, onAddTag }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void }) {
+function FileBrief({ file, tags, onAddTag, thumb, onThumb }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; thumb: string; onThumb?: () => void }) {
   const rows = [
     ["位置", file.local ? "本地" : "雲端"],
     ["大小", sizeText(file.size)],
@@ -598,6 +606,15 @@ function FileBrief({ file, tags, onAddTag }: { file: SheetFile; tags: SheetTag[]
   ].filter((row) => row[1]);
   return (
     <div className="grid min-w-0 gap-4">
+      <div className="overflow-hidden rounded-xl bg-panel-2">
+        <div className="aspect-video">
+          {file.local && !thumb ? (
+            <LocalPlaceholder onAsk={() => onThumb?.()} />
+          ) : (
+            <FilmThumb id={file.id || "file"} remote={thumb} raw={file.thumbnailLink || ""} alt="" cloud={!file.local} fade={false} />
+          )}
+        </div>
+      </div>
       <div>
         <p className="text-xs text-mist">標題</p>
         <p className="mt-1 select-text break-words text-sm leading-6 text-ivory">{file.name}</p>
@@ -629,6 +646,7 @@ function WorkSheet({
   code,
   work,
   file,
+  thumb = "",
   hits,
   results,
   kind,
@@ -649,11 +667,13 @@ function WorkSheet({
   onStar,
   onRate,
   onAddTag,
+  onThumb,
   onOpenLibrary,
 }: {
   code: string;
   work: WorkCard | null;
   file?: SheetFile | null;
+  thumb?: string;
   hits: SourceHit[];
   results: { code: string; title: string; cover: string; href: string }[];
   kind: string;
@@ -674,6 +694,7 @@ function WorkSheet({
   onStar: () => void;
   onRate: (score: number) => void;
   onAddTag?: () => void;
+  onThumb?: () => void;
   onOpenLibrary?: () => void;
 }) {
   const genreTags = work ? tagNames(work.tags) : [];
@@ -703,7 +724,7 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {file && !work && !busy ? (
-            <FileBrief file={file} tags={tags} onAddTag={onAddTag} />
+            <FileBrief file={file} tags={tags} onAddTag={onAddTag} thumb={thumb} onThumb={onThumb} />
           ) : !work ? (
             <div>
               <p className="text-sm text-mist">{busy ? "查詢中" : note || "沒有資料"}</p>
