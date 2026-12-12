@@ -70,7 +70,7 @@ local function colors()
   if o.theme == "light" then
     return { panel = "EAF1F4", text = "1A1612", dim = "6E675C", brass = "8A5A28", track = "D5CFC4", ink = "1A1612" }
   end
-  return { panel = "110E0B", text = "F3EEE6", dim = "A3988C", brass = "5AA1D4", track = "3A342C", ink = "110E0B" }
+  return { panel = "110E0B", text = "F3EEE6", dim = "A3988C", brass = "4A7CA8", glass = "183A5C", track = "3A342C", ink = "110E0B" }
 end
 
 local function esc(text)
@@ -300,7 +300,7 @@ local function render()
   end
 
   local time_x = x0 + 146
-  parts[#parts + 1] = label(fmt(position), time_x, controls_y + 6, 22, c.text, 7)
+  parts[#parts + 1] = label(fmt(position), time_x, controls_y + 6, 22, c.brass, 7)
   local remain = duration > 0 and math.max(0, duration - position) or 0
   parts[#parts + 1] = label(fmt(remain), panel_x + panel_w - 22, controls_y + 6, 22, c.dim, 9)
 
@@ -311,9 +311,10 @@ local function render()
   bar.x, bar.w = bar_x, bar_w
   parts[#parts + 1] = draw(round_rect(bar_w, 4, 2), bar_x, bar_y, c.track, "00")
   local played = math.max(4, bar_w * ratio)
-  parts[#parts + 1] = draw(round_rect(played, 4, 2), bar_x, bar_y, c.brass, "00")
+  parts[#parts + 1] = draw(round_rect(played, 4, 2), bar_x, bar_y, c.glass or c.brass, "28")
+  parts[#parts + 1] = draw(round_rect(played, 2, 1), bar_x, bar_y, c.brass, "66")
   local tip = bar_x + bar_w * ratio
-  parts[#parts + 1] = draw("m 4 0 l 8 0 l 8 3 l 12 3 l 6 9 l 0 3 l 4 3", tip - 6, bar_y - 8, c.brass, "00")
+  parts[#parts + 1] = draw("m 4 0 l 8 0 l 8 3 l 12 3 l 6 9 l 0 3 l 4 3", tip - 6, bar_y - 8, c.brass, "44")
   local seek_top = math.max(panel_y, bar_y - 36)
   local seek_bottom = h
   zones[#zones + 1] = { x = bar_x, y = seek_top, w = bar_w, h = seek_bottom - seek_top, kind = "seek" }
