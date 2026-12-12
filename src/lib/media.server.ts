@@ -1,3 +1,8 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import path from "node:path";
+import { Readable } from "node:stream";
+
 const ALLOWED = [".mypikpak.com", ".mypikpak.net", ".mypikpak.me", ".pikpak.me", ".fourhoi.com", ".jable.tv", ".dmm.co.jp", ".javdatabase.com", ".fc2.com", ".jdbstatic.com", ".javarchive.com"];
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:129.0) Gecko/20100101 Firefox/129.0";
@@ -150,4 +155,30 @@ export async function proxyPhoto(target: string, ext: string) {
   const length = upstream.headers.get("content-length");
   if (length) out.set("Content-Length", length);
   return new Response(upstream.body, { status: 200, headers: out });
+}
+
+export async function readLocalImage(raw: string) {
+  if (typeof process === "undefined" || process.env.MYTHICAL_DESKTOP !== "1") return new Response("desktop only", { status: 404 });
+  const text = String(raw || "");
+  if (!text || text.length > 1024 || text.includes("\0")) return new Response("bad path", { status: 400 });
+  if (!/^[a-zA-Z]:[\\/]/.test(text) && !text.startsWith("\\\\")) return new Response("bad path", { status: 400 });
+  const file = path.resolve(text);
+  const type = MIME[path.extname(file).slice(1).toLowerCase()];
+  if (!type) return new Response("not an image", { status: 415 });
+  let info;
+  try {
+    info = await stat(file);
+  } catch {
+    return new Response("not found", { status: 404 });
+  }
+  if (!info.isFile() || info.size <= 0 || info.size > 80 * 1024 * 1024) return new Response("too large", { status: 413 });
+  const body = Readable.toWeb(createReadStream(file)) as ReadableStream;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(info.size),
+      "Cache-Control": "private, max-age=86400",
+    },
+  });
 }

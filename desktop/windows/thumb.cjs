@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const VIDEO = new Set(["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "ts", "m2ts", "rmvb", "rm", "mpg", "mpeg", "3gp", "ogv", "m2v", "vob"]);
+const IMAGE = new Set(["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "avif", "heic", "heif", "tif", "tiff"]);
 
 const SHELL = `
 $ErrorActionPreference = "Stop"
@@ -123,12 +124,12 @@ function grab(video, dest, low) {
   const cwd = path.dirname(mpv);
   const remote = /^https?:\/\//i.test(String(video || ""));
   const net = remote ? ["--user-agent=Mozilla/5.0", "--referrer=https://mypikpak.com/"] : [];
-  const small = low ? ["--vf=scale=320:-2", "--vd-lavc-fast", "--vd-lavc-skiploopfilter=all"] : [];
+  const small = ["--vf=scale=320:-2", "--vd-lavc-fast", "--vd-lavc-skiploopfilter=all"];
   const base = ["--no-config", "--really-quiet", "--no-audio", "--ao=null", "--hwdec=no", "--hr-seek=yes", "--frames=1", `--o=${dest}`, "--ovc=mjpeg", ...small, ...net];
   const attempts = [
-    [video, ...base, "--start=1", "--of=mjpeg"],
-    [video, "--vo=null", ...base, "--start=0.2", "--of=mjpeg"],
-    [video, ...base, "--start=0", "--of=image2", "--ofopts=update=1"],
+    [...base, "--start=1", "--of=mjpeg", video],
+    ["--vo=null", ...base, "--start=0.2", "--of=mjpeg", video],
+    [...base, "--start=0", "--of=image2", "--ofopts=update=1", video],
   ];
   return (async () => {
     for (const args of attempts) {
@@ -150,7 +151,7 @@ async function jpegFile(file) {
 }
 
 async function asData(file, video, low) {
-  const cap = low ? 90000 : 500000;
+  const cap = low ? 180000 : 2 * 1024 * 1024;
   let data = null;
   if (await jpegFile(file)) data = await fs.promises.readFile(file);
   if (!data || data.length > cap) {
@@ -187,7 +188,7 @@ async function thumbs(cacheDir, directory, files, onOne, canceled) {
   pruneCache(cacheDir);
   const queue = (Array.isArray(files) ? files : []).filter((file) => {
     const ext = path.extname(String(file.path || "")).slice(1).toLowerCase();
-    return VIDEO.has(ext) && file.path && inside(directory, file.path);
+    return (VIDEO.has(ext) || IMAGE.has(ext)) && file.path && inside(directory, file.path);
   });
   fs.mkdirSync(cacheDir, { recursive: true });
   const pending = [];

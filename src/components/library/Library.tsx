@@ -119,6 +119,27 @@ function onlineFilesFrom(cards) {
 	});
 }
 
+function fileExt(file) {
+	const named = String(file?.name || "").toLowerCase().match(/\.([a-z0-9]{2,8})$/)?.[1] || "";
+	const field = String(file?.extension || "").toLowerCase().replace(/^\./, "");
+	return named || field;
+}
+
+function parentDir(filePath) {
+	const text = String(filePath || "");
+	const cut = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
+	if (cut < 0) return "";
+	if (cut <= 2 && /^[a-zA-Z]:/.test(text)) return text.slice(0, cut + 1);
+	return text.slice(0, cut);
+}
+
+function localImageUrl(file) {
+	const version = `${file?.size || 0}-${file?.modifiedTime || ""}`;
+	return withAppPrefix(`/api/local-image?p=${encodeURIComponent(file.localPath)}&v=${encodeURIComponent(version)}`);
+}
+
+const BROWSER_IMAGE = new Set(["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "avif"]);
+
 function localFileFrom(file, relative) {
 	const child = relative ? `${relative}/${file.name}` : file.name;
 	return {
@@ -2552,10 +2573,9 @@ export function Library() {
 				continue;
 			}
 			if (file.localPath) {
-				const reader = desktopBridge()?.image;
-				if (!reader) continue;
-				const result = await reader({ path: file.localPath });
-				if (result?.url) items.push({ src: result.url, title: file.name, blob: false });
+				if (isImage(file)) {
+					items.push({ src: localImageUrl(file), title: file.name, blob: false });
+				}
 				continue;
 			}
 			const thumb = file.thumbnailLink
@@ -2879,17 +2899,27 @@ export function Library() {
 						let ok = false;
 						try {
 							const bridge = desktopBridge();
-							const directory = localPage.current?.directory || localRootPath.current;
+							const directory = parentDir(next.localPath) || localPage.current?.directory || localRootPath.current;
 							if (!bridge || !next?.localPath) return;
 							if (isImage(next)) {
-								if ((next.size || 0) > 8 * 1024 * 1024) return;
-								const result = await bridge.image?.({ path: next.localPath });
-								if (result?.ok && result.url) {
-									ok = true;
-									const items = [{ path: next.localPath, thumbnail: result.url }];
-									setFiles((current) => mergeThumbs(current, items));
-									setHomeLocal((current) => mergeThumbs(current, items));
+								const ext = fileExt(next);
+								if (!BROWSER_IMAGE.has(ext) && directory && bridge.thumbs) {
+									const done = await bridge.thumbs({
+										directory,
+										files: [{ path: next.localPath, size: next.size, modifiedTime: next.modifiedTime }]
+									});
+									if (done?.items?.length) {
+										ok = true;
+										setFiles((current) => mergeThumbs(current, done.items));
+										setHomeLocal((current) => mergeThumbs(current, done.items));
+										return;
+									}
 								}
+								if (!BROWSER_IMAGE.has(ext)) return;
+								ok = true;
+								const items = [{ path: next.localPath, thumbnail: localImageUrl(next) }];
+								setFiles((current) => mergeThumbs(current, items));
+								setHomeLocal((current) => mergeThumbs(current, items));
 								return;
 							}
 							if (!directory) return;
