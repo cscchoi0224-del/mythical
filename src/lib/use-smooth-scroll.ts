@@ -8,32 +8,38 @@ export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12,
   useEffect(() => {
     const node = ref.current;
     if (!node || !active) return;
-    let target = node.scrollTop;
+    let current = node.scrollTop;
+    let target = current;
     let frame = 0;
-    let writing = false;
+    let ignoreUntil = 0;
     const max = () => Math.max(0, node.scrollHeight - node.clientHeight);
     const stop = () => {
       if (!frame) return;
       cancelAnimationFrame(frame);
       frame = 0;
     };
+    const write = (value: number) => {
+      current = value;
+      ignoreUntil = performance.now() + 48;
+      node.scrollTop = current;
+    };
     const tick = () => {
-      const current = node.scrollTop;
-      const next = current + (target - current) * ease;
-      if (Math.abs(target - next) < 0.5) {
-        writing = true;
-        node.scrollTop = target;
-        writing = false;
+      const gap = target - current;
+      if (Math.abs(gap) < 0.5) {
+        write(target);
         frame = 0;
         return;
       }
-      writing = true;
-      node.scrollTop = next;
-      writing = false;
+      const gain = Math.min(0.42, ease + Math.abs(gap) / 2800);
+      write(current + gap * gain);
       frame = requestAnimationFrame(tick);
     };
     const onScroll = () => {
-      if (!writing) target = node.scrollTop;
+      if (performance.now() < ignoreUntil) return;
+      if (Math.abs(node.scrollTop - current) < 1) return;
+      current = node.scrollTop;
+      target = current;
+      stop();
     };
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
