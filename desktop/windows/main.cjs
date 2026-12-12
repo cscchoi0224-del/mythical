@@ -174,7 +174,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     show: !saved.maximized,
-    backgroundColor: "#14120e",
+    backgroundColor: "#110e0b",
     autoHideMenuBar: true,
     title: "Mythical",
     icon: path.join(__dirname, "mythical.png"),

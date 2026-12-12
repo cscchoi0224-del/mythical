@@ -478,7 +478,7 @@ function installBrowser(win, readHome) {
   const fadeArmed = new WeakMap();
 
   function paint(view) {
-    try { view.setBackgroundColor("#14120e"); } catch { /* ignore */ }
+    try { view.setBackgroundColor("#110e0b"); } catch { /* ignore */ }
   }
 
   function watchFade(contents, active) {
