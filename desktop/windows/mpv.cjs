@@ -1231,6 +1231,38 @@ function playEmbedded(body, wid) {
   return run;
 }
 
+async function dockCall(command, timeout = 800) {
+  if (!dock?.pipe) return null;
+  try { return await ipc(command, timeout, dock.pipe); } catch { return null; }
+}
+
+async function dockStatus() {
+  if (!dock?.pipe) return { ok: false };
+  const [time, duration, paused] = await Promise.all([
+    dockCall(["get_property", "time-pos"]),
+    dockCall(["get_property", "duration"]),
+    dockCall(["get_property", "pause"]),
+  ]);
+  return {
+    ok: true,
+    time: Number(time) || 0,
+    duration: Number(duration) || 0,
+    paused: paused === true || paused === "yes",
+  };
+}
+
+function dockKey(name) {
+  const key = String(name || "");
+  if (!/^[A-Za-z0-9+]{1,40}$/.test(key)) return Promise.resolve({ ok: false });
+  return dockCall(["keypress", key], 400).then(() => ({ ok: true }));
+}
+
+function dockSeek(seconds) {
+  const at = Number(seconds);
+  if (!Number.isFinite(at) || at < 0) return Promise.resolve({ ok: false });
+  return dockCall(["seek", String(at), "absolute", "exact"], 800).then(() => ({ ok: true }));
+}
+
 function playOnce(body) {
   envBody = body || null;
   const urls = mediaTargets(body?.urls);
@@ -1335,4 +1367,4 @@ function play(body) {
   })();
 }
 
-module.exports = { play, playEmbedded, stopDock, onDockEnded, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };
+module.exports = { play, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };

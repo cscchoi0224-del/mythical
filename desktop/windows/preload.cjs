@@ -6,6 +6,9 @@ contextBridge.exposeInMainWorld("pianxia", {
   playEmbed: (body) => ipcRenderer.invoke("pianxia:play-embed", body),
   placeEmbed: (rect) => ipcRenderer.invoke("pianxia:embed-rect", rect),
   closeEmbed: () => ipcRenderer.invoke("pianxia:embed-close"),
+  embedStatus: () => ipcRenderer.invoke("pianxia:embed-status"),
+  embedKey: (key) => ipcRenderer.invoke("pianxia:embed-key", key),
+  embedSeek: (seconds) => ipcRenderer.invoke("pianxia:embed-seek", seconds),
   onEmbedEnd: (callback) => {
     if (typeof callback !== "function") return () => {};
     const listener = () => callback();

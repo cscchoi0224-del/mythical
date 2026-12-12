@@ -5,7 +5,7 @@ const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { play, playEmbedded, stopDock, onDockEnded, warm, shutdown } = require("./mpv.cjs");
+const { play, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
@@ -449,6 +449,10 @@ ipcMain.handle("pianxia:embed-close", async () => {
   await stopDock();
   return { ok: true };
 });
+
+ipcMain.handle("pianxia:embed-status", () => dockStatus());
+ipcMain.handle("pianxia:embed-key", (_event, key) => dockKey(key));
+ipcMain.handle("pianxia:embed-seek", (_event, seconds) => dockSeek(seconds));
 
 function saveUrl(url, dest) {
   return new Promise((resolve, reject) => {

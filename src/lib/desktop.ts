@@ -58,6 +58,9 @@ type DesktopBridge = {
   playEmbed?: (body: DesktopPlayBody & { rect: { x: number; y: number; width: number; height: number } }) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
   placeEmbed?: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok?: boolean }>;
   closeEmbed?: () => Promise<{ ok?: boolean }>;
+  embedStatus?: () => Promise<{ ok?: boolean; time?: number; duration?: number; paused?: boolean }>;
+  embedKey?: (key: string) => Promise<{ ok?: boolean }>;
+  embedSeek?: (seconds: number) => Promise<{ ok?: boolean }>;
   onEmbedEnd?: (callback: () => void) => () => void;
   playFile?: (body: { url: string; title?: string }) => Promise<{ ok?: boolean; message?: string }>;
   playLocalStart?: (body: { name?: string; title?: string }) => Promise<{ ok?: boolean; id?: string; message?: string }>;
@@ -100,8 +103,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.92/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.92/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.93/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.93/windows-web.zip";
 
 function isLoopback(url: string) {
   try {

@@ -297,6 +297,26 @@ export function Library() {
 			window.clearInterval(timer);
 		};
 	}, [dockTitle, dockSrc]);
+	useEffect(() => {
+		if (!dockTitle || dockSrc) return;
+		const names = { ArrowLeft: "LEFT", ArrowRight: "RIGHT", ArrowUp: "UP", ArrowDown: "DOWN", " ": "SPACE", PageUp: "PGUP", PageDown: "PGDWN", Home: "HOME", End: "END", ",": ",", ".": ".", "[": "[", "]": "]", m: "m", M: "M", "9": "9", "0": "0", j: "j", J: "J", k: "k", K: "K", l: "l", L: "L" };
+		const onKey = (event) => {
+			const target = event.target;
+			const tag = target?.tagName;
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+			const base = names[event.key];
+			if (!base || event.metaKey) return;
+			const parts = [];
+			if (event.ctrlKey) parts.push("Ctrl");
+			if (event.altKey) parts.push("Alt");
+			if (event.shiftKey && base.length > 1) parts.push("Shift");
+			parts.push(base);
+			event.preventDefault();
+			void desktopBridge()?.embedKey?.(parts.join("+"));
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [dockTitle, dockSrc]);
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState({});
