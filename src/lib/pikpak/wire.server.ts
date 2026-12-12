@@ -1204,7 +1204,7 @@ async function listFiles(input) {
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
 	const files = [];
 	const seen = /* @__PURE__ */ new Set();
-	const thumbSize = input.thumb === "none" ? "" : input.thumb === "small" ? "SIZE_SMALL" : "SIZE_LARGE";
+	const thumbSize = input.thumb === "none" ? "" : input.thumb === "small" ? "SIZE_SMALL" : input.thumb === "large" ? "SIZE_LARGE" : "SIZE_MEDIUM";
 	for (let hop = 0; hop < bursts; hop += 1) {
 		const params = {
 			limit: String(limit),
@@ -1253,13 +1253,15 @@ async function listFiles(input) {
 async function fileThumb(input) {
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");
-	for (const size of ["SIZE_LARGE", "SIZE_MEDIUM", "SIZE_SMALL"]) {
+	const skip = String(input.skip || "");
+	const sizes = skip ? ["SIZE_SMALL"] : ["SIZE_MEDIUM", "SIZE_SMALL"];
+	for (const size of sizes) {
 		const result = await driveGet(creds, `/drive/v1/files/${encodeURIComponent(input.fileId)}`, `GET:/drive/v1/files/${input.fileId}`, { thumbnail_size: size });
 		if (!result || typeof result !== "object") return fail("api", "讀不到縮圖。", { creds });
 		if ("ok" in result) return result;
 		creds = result.creds || creds;
 		const link = realThumb(thumbOf(result.body || {}));
-		if (link) return { ok: true, thumbnailLink: link, creds };
+		if (link && link !== skip) return { ok: true, thumbnailLink: link, creds };
 	}
 	return { ok: true, thumbnailLink: "", creds };
 }

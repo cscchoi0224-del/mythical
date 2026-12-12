@@ -131,27 +131,61 @@ export function peekThumb(id: string, remote = "") {
   return hit;
 }
 
-const MAX_ACTIVE = 6;
+const URGENT_CAP = 14;
+const LAZY_CAP = 6;
 let thumbActive = 0;
-const thumbWait: Array<() => void> = [];
+const urgentWait: Array<() => void> = [];
+const lazyWait: Array<() => void> = [];
 
-function takeThumbSlot() {
-  if (thumbActive < MAX_ACTIVE) {
+function pumpThumbs() {
+  while (urgentWait.length && thumbActive < URGENT_CAP) {
+    thumbActive += 1;
+    urgentWait.shift()?.();
+  }
+  while (!urgentWait.length && lazyWait.length && thumbActive < LAZY_CAP) {
+    thumbActive += 1;
+    lazyWait.shift()?.();
+  }
+}
+
+function takeThumbSlot(urgent: boolean) {
+  const cap = urgent ? URGENT_CAP : LAZY_CAP;
+  if (thumbActive < cap && (urgent || !urgentWait.length)) {
     thumbActive += 1;
     return Promise.resolve();
   }
-  return new Promise<void>((resolve) => thumbWait.push(resolve));
+  return new Promise<void>((resolve) => (urgent ? urgentWait : lazyWait).push(resolve));
 }
 
 function releaseThumbSlot() {
-  const next = thumbWait.shift();
-  if (next) next();
-  else thumbActive -= 1;
+  thumbActive = Math.max(0, thumbActive - 1);
+  pumpThumbs();
+}
+
+let fitActive = 0;
+const fitWait: Array<() => void> = [];
+
+function takeFit() {
+  if (fitActive < 2) {
+    fitActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => fitWait.push(resolve));
+}
+
+function releaseFit() {
+  fitActive = Math.max(0, fitActive - 1);
+  const next = fitWait.shift();
+  if (next) {
+    fitActive += 1;
+    next();
+  }
 }
 
 async function fitCover(blob: Blob): Promise<Blob> {
-  if (blob.type === "image/gif" || blob.size < 48 * 1024) return blob;
+  if (blob.type === "image/gif" || blob.size < 180 * 1024) return blob;
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return blob;
+  await takeFit();
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await createImageBitmap(blob);
@@ -165,19 +199,20 @@ async function fitCover(blob: Blob): Promise<Blob> {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return blob;
     ctx.drawImage(fitted, 0, 0);
-    const next = await new Promise<Blob | null>((resolve) => canvas.toBlob((file) => resolve(file), "image/webp", 0.82));
+    const next = await new Promise<Blob | null>((resolve) => canvas.toBlob((file) => resolve(file), "image/webp", 0.72));
     return next && next.size > 0 && next.size < blob.size ? next : blob;
   } catch {
     return blob;
   } finally {
     bitmap?.close();
+    releaseFit();
   }
 }
 
-export function loadThumb(id: string, remote: string, signal?: AbortSignal): Promise<string> {
+export function loadThumb(id: string, remote: string, signal?: AbortSignal, urgent = false): Promise<string> {
   const hit = memory.get(id);
   if (hit && memoryRemote.get(id) === remote) return Promise.resolve(hit);
   if (signal?.aborted) return Promise.resolve("");
@@ -186,7 +221,6 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
   if (running) return running;
   const box: { task: Promise<string> | null } = { task: null };
   const task = (async () => {
-    await takeThumbSlot();
     try {
       if (signal?.aborted) return "";
       const cached = await readBlob(id, remote);
@@ -194,10 +228,17 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
       if (cached) return remember(id, URL.createObjectURL(cached), remote);
       if (!remote) return "";
       if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote, remote);
-      const response = await fetch(remote, { signal });
-      if (!response.ok) return "";
-      const blob = await response.blob();
-      if (signal?.aborted) return "";
+      await takeThumbSlot(urgent);
+      let blob: Blob | null = null;
+      try {
+        if (signal?.aborted) return "";
+        const response = await fetch(remote, { signal });
+        if (!response.ok) return "";
+        blob = await response.blob();
+      } finally {
+        releaseThumbSlot();
+      }
+      if (signal?.aborted || !blob) return "";
       if (!blob.type.startsWith("image/") || blob.size < 32) return "";
       const fitted = await fitCover(blob);
       if (signal?.aborted) return "";
@@ -206,7 +247,6 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal): Pro
     } catch {
       return "";
     } finally {
-      releaseThumbSlot();
       if (box.task && inflight.get(flight) === box.task) inflight.delete(flight);
     }
   })();

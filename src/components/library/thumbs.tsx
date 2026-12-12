@@ -11,41 +11,9 @@ import { onIdle } from "@/lib/library/idle";
 
 const thumbWait = [];
 let thumbActive = 0;
-let gridSettled = false;
-let settling = false;
-const settleWaiters = [];
-
-function whenGridSettled(run) {
-  if (gridSettled) return onIdle(run, 120);
-  settleWaiters.push(run);
-  if (!settling) {
-    settling = true;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        onIdle(() => {
-          gridSettled = true;
-          settling = false;
-          const jobs = settleWaiters.splice(0);
-          let index = 0;
-          const next = () => {
-            const job = jobs[index];
-            index += 1;
-            job?.();
-            if (index < jobs.length) requestAnimationFrame(next);
-          };
-          next();
-        }, 220);
-      });
-    });
-  }
-  return () => {
-    const at = settleWaiters.indexOf(run);
-    if (at >= 0) settleWaiters.splice(at, 1);
-  };
-}
 
 function thumbSlot() {
-  if (thumbActive < 3) {
+  if (thumbActive < 4) {
     thumbActive += 1;
     return Promise.resolve();
   }
@@ -57,37 +25,38 @@ function thumbDone() {
   else thumbActive -= 1;
 }
 function whenShown(node, run) {
-  let stopLater = () => {};
-  let dead = false;
+  let started = false;
   let obs = null;
-  let timer = 0;
-  const start = () => {
-    if (dead) return;
-    dead = true;
+  let stopLater = () => {};
+  const finish = () => {
+    started = true;
     obs?.disconnect();
-    window.clearTimeout(timer);
     window.removeEventListener("scroll", look, true);
-    stopLater = whenGridSettled(run);
+  };
+  const fire = (urgent) => {
+    if (started) return;
+    finish();
+    if (urgent) run(true);
+    else stopLater = onIdle(() => run(false), 40);
   };
   const look = () => {
-    if (dead) return;
+    if (started) return;
     const box = node.getBoundingClientRect();
-    if (box.width > 0 && box.bottom > -120 && box.top < window.innerHeight + 120) start();
+    if (box.width <= 0) return;
+    if (box.bottom > 0 && box.top < window.innerHeight + 80) fire(true);
+    else if (box.bottom > -640 && box.top < window.innerHeight + 640) fire(false);
   };
   if (typeof IntersectionObserver === "function") {
     obs = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting || entry.intersectionRatio > 0)) return;
-      start();
-    }, { rootMargin: "120px" });
+      look();
+    }, { rootMargin: "640px 0px" });
     obs.observe(node);
   }
-  timer = window.setTimeout(look, 200);
+  look();
   window.addEventListener("scroll", look, true);
   return () => {
-    dead = true;
-    obs?.disconnect();
-    window.clearTimeout(timer);
-    window.removeEventListener("scroll", look, true);
+    finish();
     stopLater();
   };
 }
@@ -185,10 +154,10 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
       };
     }
     setSrc("");
-    const cancel = whenShown(node, () => {
+    const cancel = whenShown(node, (urgent) => {
       void (async () => {
         const known = peekThumb(id, remote);
-        const url = known || (remote ? await loadThumb(id, remote, ctrl.signal) : "");
+        const url = known || (remote ? await loadThumb(id, remote, ctrl.signal, Boolean(urgent)) : "");
         if (stop) return;
         if (!url) {
           if (cloud) await fallback(() => stop);
