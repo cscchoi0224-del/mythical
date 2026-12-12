@@ -5,7 +5,6 @@ import type { FilmTag, TagBook, TagType } from "@/lib/tags";
 import { SHELVES } from "@/lib/tags";
 
 const PRESET = new Set(["內容", "女優", "片商"]);
-const PAGE_SIZE = 20;
 
 type TagFilterProps = {
   tagBook: TagBook;
@@ -46,8 +45,6 @@ export function TagFilter({
 }: TagFilterProps) {
   const [manage, setManage] = useState(false);
   const [filtering, setFiltering] = useState(false);
-  const [groupId, setGroupId] = useState("");
-  const [page, setPage] = useState(0);
   const used = new Set(tagBook.films.filter((film) => film.shelf === shelf).flatMap((film) => film.tagIds));
   const order = ["內容", "女優", "片商"];
   const types = [...tagBook.types].sort((a, b) => {
@@ -61,15 +58,11 @@ export function TagFilter({
     type,
     tags: tagBook.tags.filter((tag) => tag.typeId === type.id && used.has(tag.id)),
   })).filter((group) => group.tags.length);
-  const active = groups.find((group) => group.type.id === groupId) || groups[0];
-  const pageCount = Math.max(1, Math.ceil((active?.tags.length || 0) / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount - 1);
-  const shown = active ? active.tags.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE) : [];
   return (
     <div data-tag-browser="" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         {SHELVES.map((name) => (
-          <button key={name} type="button" className={`h-9 rounded-full border px-3 text-sm ${shelf === name ? "glass-select text-brass" : "border-line"}`} aria-pressed={shelf === name} onClick={() => { setGroupId(""); setPage(0); onShelf?.(name); }}>
+          <button key={name} type="button" className={`h-9 rounded-full border px-3 text-sm ${shelf === name ? "glass-select text-brass" : "border-line"}`} aria-pressed={shelf === name} onClick={() => onShelf?.(name)}>
             {name}
           </button>
         ))}
@@ -165,17 +158,11 @@ export function TagFilter({
                 <button type="button" className="h-8 rounded-full border border-line px-3 text-xs text-mist" onClick={() => { onScore?.(null); onClearTags(); }}>清除篩選</button>
               ) : null}
             </div>
-            <div className="space-y-2 p-4">
-              {active ? (
-                <>
-              <div className="flex flex-wrap items-center gap-2">
-                {groups.map((group) => (
-                  <button
-                    key={group.type.id}
-                    type="button"
-                    className={`h-8 rounded-full border px-3 text-xs ${group.type.id === active.type.id ? "glass-select text-brass" : "border-line"}`}
-                    aria-pressed={group.type.id === active.type.id}
-                    onClick={() => { setGroupId(group.type.id); setPage(0); }}
+            <div className="space-y-4 p-4">
+              {groups.length ? groups.map((group) => (
+                <div key={group.type.id} className="space-y-2">
+                  <span
+                    className="text-sm"
                     onContextMenu={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
@@ -183,35 +170,26 @@ export function TagFilter({
                     }}
                   >
                     {group.type.name}
-                  </button>
-                ))}
-                {pageCount > 1 ? (
-                  <div className="ml-auto flex items-center gap-2">
-                    <button type="button" className="h-8 rounded-lg border border-line px-2 text-xs disabled:opacity-40" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>上一頁</button>
-                    <span className="text-xs text-mist">{safePage + 1}/{pageCount}</span>
-                    <button type="button" className="h-8 rounded-lg border border-line px-2 text-xs disabled:opacity-40" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)}>下一頁</button>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {group.tags.map((tag) => (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => onToggleTag(tag.id)}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onOpenTag(tag);
+                        }}
+                        className={`h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "glass-select text-brass" : "border-line"}`}
+                      >
+                        {tag.name}
+                      </button>
+                    ))}
                   </div>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {shown.map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => onToggleTag(tag.id)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onOpenTag(tag);
-                    }}
-                    className={`h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "glass-select text-brass" : "border-line"}`}
-                  >
-                    {tag.name}
-                  </button>
-                ))}
-              </div>
-                </>
-              ) : <p className="text-sm text-mist">這個類型還沒有標籤。</p>}
+                </div>
+              )) : <p className="text-sm text-mist">這個類型還沒有標籤。</p>}
             </div>
           </div>
         </div>,
