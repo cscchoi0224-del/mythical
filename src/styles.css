@@ -366,10 +366,63 @@ html[data-theme="light"] {
 }
 html:not([data-theme="light"]) .shelf-app {
   background-color: var(--color-ink);
-  background-image: url("./assets/tyndall.png");
+  isolation: isolate;
+}
+html:not([data-theme="light"]) .shelf-app::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  top: calc(var(--myth-chrome, 0px) * -1);
+  width: 180vw;
+  height: calc(1.8 * (100vh + var(--myth-chrome, 0px)));
+  pointer-events: none;
+  background-image: image-set(
+    url("./assets/tyndall-sm.avif") type("image/avif") 1x,
+    url("./assets/tyndall.avif") type("image/avif") 2x,
+    url("./assets/tyndall-sm.webp") type("image/webp") 1x,
+    url("./assets/tyndall.webp") type("image/webp") 2x,
+    url("./assets/tyndall.png") type("image/png")
+  );
   background-repeat: no-repeat;
-  background-position: left calc(var(--myth-chrome, 0px) * -1);
-  background-size: 180vw calc(1.8 * (100vh + var(--myth-chrome, 0px)));
+  background-size: 100% 100%;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  contain: layout style paint;
+}
+html:not([data-theme="light"]) .shelf-app::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -8%;
+  top: calc(var(--myth-chrome, 0px) * -1);
+  width: 78vw;
+  height: 130vh;
+  pointer-events: none;
+  opacity: 0.2;
+  background:
+    linear-gradient(122deg, transparent 0 8%, rgb(255 232 196 / 0.9) 14%, transparent 22%),
+    linear-gradient(134deg, transparent 18%, rgb(255 214 160 / 0.55) 30%, transparent 42%),
+    linear-gradient(148deg, transparent 34%, rgb(255 206 150 / 0.28) 48%, transparent 62%);
+  -webkit-mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.55) 30%, transparent 62%);
+  mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.55) 30%, transparent 62%);
+  transform: translate3d(0, 0, 0);
+  animation: shelf-rays 46s ease-in-out infinite alternate;
+  will-change: transform;
+  backface-visibility: hidden;
+  contain: layout style paint;
+}
+@keyframes shelf-rays {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(3.5%, 2.5%, 0); }
+}
+@media (max-width: 768px), (prefers-reduced-motion: reduce) {
+  html:not([data-theme="light"]) .shelf-app::before,
+  html:not([data-theme="light"]) .shelf-app::after {
+    display: none;
+    animation: none;
+    content: none;
+  }
 }
 .shelf-pane.is-discover {
   display: grid;
