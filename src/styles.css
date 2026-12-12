@@ -369,17 +369,25 @@ html[data-theme="light"] {
 .shelf-rail-wash {
   position: absolute;
   z-index: 0;
-  left: -30%;
-  width: 160%;
-  height: 48%;
-  top: 0;
+  left: -55%;
+  top: -35%;
+  width: 240%;
+  height: 180%;
   pointer-events: none;
   background:
-    linear-gradient(115deg, transparent 0%, rgb(255 248 230 / 0.05) 34%, rgb(255 236 190 / 0.72) 48%, rgb(255 214 140 / 0.28) 58%, transparent 74%),
-    radial-gradient(ellipse at 50% 42%, rgb(255 252 242 / 0.55) 0%, rgb(255 196 110 / 0.16) 36%, transparent 68%);
-  filter: blur(1.5px);
+    radial-gradient(34% 22% at 18% 8%, rgb(255 248 230 / 0.62), transparent 70%),
+    repeating-linear-gradient(
+      128deg,
+      transparent 0 34px,
+      rgb(255 244 214 / 0.2) 42px,
+      rgb(255 214 140 / 0.05) 54px,
+      transparent 68px
+    );
+  filter: blur(7px);
   mix-blend-mode: screen;
-  animation: rail-wash 46s ease-in-out infinite;
+  -webkit-mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.72) 46%, transparent 88%);
+  mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.72) 46%, transparent 88%);
+  animation: rail-wash 64s ease-in-out infinite;
   will-change: transform;
 }
 .sun-field {
@@ -388,41 +396,65 @@ html[data-theme="light"] {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  background: radial-gradient(72% 58% at -6% -8%, rgb(255 228 170 / 0.16), transparent 58%);
+}
+.sun-field::before {
+  content: "";
+  position: absolute;
+  inset: -30% -8% -8% -28%;
+  background: repeating-linear-gradient(
+    128deg,
+    transparent 0 7.2%,
+    rgb(255 246 220 / 0.09) 8.1%,
+    rgb(255 214 150 / 0.035) 9.4%,
+    transparent 11%
+  );
+  filter: blur(16px);
+  -webkit-mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.55) 42%, transparent 82%);
+  mask-image: linear-gradient(128deg, #000 0%, rgb(0 0 0 / 0.55) 42%, transparent 82%);
+  animation: tyndall 72s ease-in-out infinite;
 }
 .sun-field span {
   position: absolute;
-  border-radius: 50%;
+  left: -18%;
+  top: -8%;
+  width: 150%;
+  height: 11%;
+  border-radius: 999px;
+  transform-origin: 0% 0%;
+  filter: blur(22px);
+  background: linear-gradient(90deg, rgb(255 246 220 / 0.2), rgb(255 210 140 / 0.06) 48%, transparent 100%);
   will-change: transform;
 }
 .sun-field span:nth-child(1) {
-  width: 48rem;
-  height: 34rem;
-  left: 12%;
-  top: -12%;
-  background: radial-gradient(ellipse at center, rgb(255 236 200 / 0.2) 0%, rgb(212 161 90 / 0.07) 38%, transparent 72%);
-  animation: sun-drift 52s ease-in-out infinite;
+  width: 145%;
+  transform: rotate(24deg);
+  animation: ray-drift 58s ease-in-out infinite;
 }
 .sun-field span:nth-child(2) {
-  width: 40rem;
-  height: 30rem;
-  right: -8%;
-  bottom: 4%;
-  background: radial-gradient(ellipse at center, rgb(255 214 150 / 0.16) 0%, rgb(140 90 40 / 0.05) 42%, transparent 74%);
-  animation: sun-drift 68s ease-in-out infinite reverse;
+  width: 160%;
+  height: 14%;
+  opacity: 0.75;
+  transform: rotate(40deg);
+  animation: ray-drift 76s ease-in-out infinite reverse;
 }
 .sun-field span:nth-child(3) {
-  width: 26rem;
-  height: 44rem;
-  left: 46%;
-  top: 18%;
-  background: radial-gradient(ellipse at 40% 30%, rgb(255 248 230 / 0.13) 0%, rgb(212 168 96 / 0.045) 30%, transparent 70%);
-  animation: sun-drift 60s ease-in-out infinite;
-  animation-delay: -22s;
+  width: 150%;
+  height: 9%;
+  opacity: 0.6;
+  transform: rotate(56deg);
+  animation: ray-drift 66s ease-in-out infinite;
+  animation-delay: -20s;
 }
-@keyframes sun-drift {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(7%, 9%, 0) scale(1.06); }
-  100% { transform: translate3d(0, 0, 0) scale(1); }
+@keyframes tyndall {
+  0% { transform: translate3d(-1.5%, -1%, 0); }
+  50% { transform: translate3d(2.5%, 2%, 0); }
+  100% { transform: translate3d(-1.5%, -1%, 0); }
+}
+@keyframes ray-drift {
+  0% { translate: 0 0; }
+  50% { translate: 2.5% 3.5%; }
+  100% { translate: 0 0; }
 }
 .shelf-pane.is-discover {
   display: grid;
@@ -573,9 +605,9 @@ html[data-theme="light"] {
     inset 0 0 0 1px rgb(212 161 90 / 0.4);
 }
 @keyframes rail-wash {
-  0% { transform: translate3d(-6%, -78%, 0) rotate(-7deg); }
-  50% { transform: translate3d(6%, 168%, 0) rotate(6deg); }
-  100% { transform: translate3d(-6%, -78%, 0) rotate(-7deg); }
+  0% { transform: translate3d(-3%, -4%, 0); }
+  50% { transform: translate3d(7%, 9%, 0); }
+  100% { transform: translate3d(-3%, -4%, 0); }
 }
 .shelf-rail-head {
   position: relative;
@@ -735,7 +767,7 @@ html[data-theme="light"] {
 
 @media (prefers-reduced-motion: reduce) {
   .rise-in, .film-card, .folder-card, .card-lift, .cover-in, button, [role="button"], select,
-  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .shelf-rail-wash, .sun-field span, .link-chip, .realm-stage, .realm-enter {
+  .fold-chevron, .nav-chevron, .fold-body, .fold-body-inner, .nav-clip, .drawer-veil, .drawer-sheet, .dock-card, .shelf-pane, .shelf-rail, .shelf-rail-wash, .sun-field::before, .sun-field span, .link-chip, .realm-stage, .realm-enter {
     animation: none;
     transition: none;
   }
