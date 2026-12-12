@@ -54,7 +54,10 @@ export type DesktopLink = {
 
 type DesktopBridge = {
   desktop?: boolean;
-  play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
+  play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
+  playEmbed?: (body: DesktopPlayBody & { rect: { x: number; y: number; width: number; height: number } }) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
+  placeEmbed?: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok?: boolean }>;
+  closeEmbed?: () => Promise<{ ok?: boolean }>;
   playFile?: (body: { url: string; title?: string }) => Promise<{ ok?: boolean; message?: string }>;
   playLocalStart?: (body: { name?: string; title?: string }) => Promise<{ ok?: boolean; id?: string; message?: string }>;
   playLocalChunk?: (body: { id: string; bytes: Uint8Array | string }) => Promise<{ ok?: boolean; message?: string }>;
@@ -96,8 +99,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.88/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.88/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.89/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v6.89/windows-web.zip";
 
 function isLoopback(url: string) {
   try {
@@ -145,8 +148,33 @@ export async function desktopUpdate(): Promise<{ ok: boolean; message: string }>
   return { ok: false, message: web.message || shell.message || "沒有更新。" };
 }
 
-export function desktopPlay(body: DesktopPlayBody) {
-  const play = desktopBridge()?.play;
+type DockRect = { x: number; y: number; width: number; height: number };
+let openDock: (title: string) => Promise<DockRect | null> = async () => null;
+let shutDock: () => void = () => {};
+
+export function bindPlayerDock(open: (title: string) => Promise<DockRect | null>, close: () => void) {
+  openDock = open;
+  shutDock = close;
+  return () => {
+    openDock = async () => null;
+    shutDock = () => {};
+  };
+}
+
+export async function desktopPlay(body: DesktopPlayBody) {
+  const bridge = desktopBridge();
+  if (bridge?.playEmbed) {
+    try {
+      const rect = await openDock(body.titles?.[0] || "影片");
+      if (rect && rect.width >= 80 && rect.height >= 45) {
+        const embedded = await bridge.playEmbed({ ...body, rect });
+        if (embedded?.ok) return embedded;
+      }
+    } catch { /* 嵌不進去就用原來的視窗 */ }
+    shutDock();
+    void bridge.closeEmbed?.();
+  }
+  const play = bridge?.play;
   return play ? play(body) : null;
 }
 

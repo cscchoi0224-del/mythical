@@ -283,10 +283,10 @@ function alive(proc) {
   return Boolean(proc && !proc.killed && proc.exitCode === null);
 }
 
-function ipc(command, timeout = 2500) {
+function ipc(command, timeout = 2500, pipe = PIPE) {
   const requestId = ipcSeq++;
   return new Promise((resolve, reject) => {
-    const sock = net.connect(PIPE);
+    const sock = net.connect(pipe);
     let buf = "";
     let done = false;
     const finish = (error, data) => {
@@ -644,6 +644,7 @@ function startResident(mpv, args) {
   });
 }
 async function stopProcess() {
+  await stopDock();
   const proc = resident && resident.proc;
   resident = null;
   if (!proc) {
@@ -1079,6 +1080,110 @@ function armDlss(mpv, body) {
   return dlssNote;
 }
 
+function embedArgs(args, wid) {
+  const next = args.map((arg) => {
+    if (arg === "--fs") return "--no-fs";
+    if (arg === "--ontop=yes") return "--ontop=no";
+    if (arg === "--focus-on=open") return "--focus-on=never";
+    if (arg.includes("phoenix-osc-fullscreen=yes")) return arg.split("phoenix-osc-fullscreen=yes").join("phoenix-osc-fullscreen=no");
+    return arg;
+  });
+  next.push(`--wid=${wid}`, "--no-border", "--no-window-dragging");
+  return next;
+}
+
+function pipeOf(args) {
+  const found = args.find((arg) => arg.startsWith("--input-ipc-server="));
+  const name = found ? found.slice("--input-ipc-server=".length) : "phoenix-mpv";
+  return name.startsWith("\\\\") ? name : `\\\\.\\pipe\\${name}`;
+}
+
+let dock = null;
+
+async function stopDock() {
+  const current = dock;
+  dock = null;
+  if (!current?.proc) return;
+  const pipe = current.pipe;
+  const proc = current.proc;
+  const gone = new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { proc.kill(); } catch { /* already gone */ }
+      resolve();
+    }, 500);
+    proc.once("exit", () => { clearTimeout(timer); resolve(); });
+  });
+  try { await ipc(["quit"], 400, pipe); } catch { /* pipe already closed */ }
+  await gone;
+}
+
+async function playEmbeddedNow(body, wid) {
+  const urls = mediaTargets(body?.urls);
+  if (!urls.length || !wid) return { ok: false, message: "沒有可播放的直鏈。" };
+  envBody = body || null;
+  armDlss(findMpv(body), body);
+  const playlist = writePlaylist(urls, Array.isArray(body.titles) ? body.titles : [], os.tmpdir());
+  const key = `${processKey(body)}|${wid}`;
+  if (!wantSvp(body) && dock && dock.key === key && alive(dock.proc)) {
+    try {
+      await ipc(["loadlist", playlist, "replace"], 2500, dock.pipe);
+      await ipc(["set", "pause", body.autoplay === false ? "yes" : "no"], 2500, dock.pipe);
+      const hdrState = await armDisplayHdr(body);
+      return embeddedResult(body, false, hdrState);
+    } catch { /* 這支播放器接不住，改重新打開 */ }
+  }
+  await stopDock();
+  if (child && !child.killed) {
+    try { child.kill(); } catch { /* already gone */ }
+    child = null;
+  }
+  try { await stopProcess(); } catch { /* 背景播放器本來就沒開 */ }
+  const hdrState = await armDisplayHdr(body);
+  const mpv = findMpv(body);
+  const full = embedArgs(buildArgs(body, playlist, false), wid);
+  const light = ["--scaler-resizes-only=yes", "--dscale=mitchell", "--interpolation=no"];
+  if (gpuApiOf(body) === "d3d11") light.push("--d3d11-sync-interval=1");
+  const bundled = mpv.endsWith(`${path.sep}mpv${path.sep}mpv.exe`) || /\/mpv\/mpv\.exe$/i.test(mpv);
+  const first = bundled ? full.map((arg) => (arg === "--force-window=yes" ? "--force-window=immediate" : arg)).concat(light) : full;
+  let attempt = await launch(mpv, first);
+  let fellBack = false;
+  if (!attempt.ok && bundled) attempt = await launch(mpv, full);
+  if (!attempt.ok) {
+    fellBack = true;
+    attempt = await launch(mpv, embedArgs(buildArgs(body, playlist, true), wid));
+  }
+  if (!attempt.ok) {
+    await stopDock();
+    const detail = attempt.log ? attempt.log.replace(/\s+/g, " ").slice(0, 180) : "";
+    return { ok: false, message: detail ? `播放器沒有打開。${detail}` : "播放器沒有嵌進視窗。" };
+  }
+  const pipe = pipeOf(fellBack ? embedArgs(buildArgs(body, playlist, true), wid) : full);
+  dock = { proc: attempt.proc, key, pipe };
+  attempt.proc.once("exit", () => {
+    if (dock?.proc === attempt.proc) dock = null;
+  });
+  return embeddedResult(body, fellBack, hdrState);
+}
+
+function embeddedResult(body, fellBack, hdrState) {
+  const windowsOn = /enabled=True/i.test(hdrState || "");
+  const viaSvp = wantSvp(body);
+  const svp = viaSvp ? "補幀已打開。" : "補幀關閉，使用顯示卡直接播放。";
+  if (body.superResolution && !fellBack) return { ok: true, embedded: true, message: `NVIDIA 超分只在畫面比影片大時放大，不會再把 4K 硬做成 8K。${svp}`, dlss: dlssNote, hdr: hdrNote };
+  if (body.hdr && !fellBack) return { ok: true, embedded: true, message: `${windowsOn ? "已用新版 MPV 套上 NVIDIA HDR，Windows HDR 已打開。" : "已用新版 MPV 套上 NVIDIA HDR。"}${svp}`, dlss: dlssNote, hdr: hdrNote };
+  if (fellBack && body.hdr) return { ok: true, embedded: true, message: "已嵌在視窗裡。NVIDIA HDR 沒被這支 MPV 接受，已改用普通播放。", dlss: dlssNote, hdr: hdrNote };
+  if (fellBack) return { ok: true, embedded: true, message: "已嵌在視窗裡。進階畫面設定這次沒套上。", dlss: dlssNote, hdr: hdrNote };
+  const base = viaSvp ? "已交給 SVP 4 補幀。" : "已用顯示卡解碼，嵌在視窗裡。";
+  const display = body.openHdr && !body.hdr ? (windowsOn ? "播放時已打開 Windows HDR。" : "這台螢幕沒有打開 HDR。") : "";
+  return { ok: true, embedded: true, message: `${base}${display}`, dlss: dlssNote, hdr: hdrNote };
+}
+
+function playEmbedded(body, wid) {
+  const run = chain.then(() => playEmbeddedNow(body, wid));
+  chain = run.then(() => {}).catch(() => {});
+  return run;
+}
+
 function playOnce(body) {
   envBody = body || null;
   const urls = mediaTargets(body?.urls);
@@ -1183,4 +1288,4 @@ function play(body) {
   })();
 }
 
-module.exports = { play, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };
+module.exports = { play, playEmbedded, stopDock, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };

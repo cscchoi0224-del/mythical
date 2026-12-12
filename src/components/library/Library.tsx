@@ -30,7 +30,7 @@ const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((m
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
-import { desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -236,6 +236,57 @@ export function Library() {
 	const [shareBusy, setShareBusy] = useState(false);
 	const [shareSession, setShareSession] = useState(null);
 	const [note, setNote] = useState("");
+	const [dockTitle, setDockTitle] = useState("");
+	const dockRef = useRef(null);
+	useEffect(() => {
+		const unbind = bindPlayerDock(async (title) => {
+			setDockTitle(title || "影片");
+			for (let attempt = 0; attempt < 8; attempt += 1) {
+				await new Promise((resolve) => requestAnimationFrame(resolve));
+				const box = dockRef.current?.getBoundingClientRect();
+				if (box && box.width >= 80 && box.height >= 45) return { x: box.x, y: box.y, width: box.width, height: box.height };
+			}
+			return null;
+		}, () => setDockTitle(""));
+		return () => {
+			unbind();
+			void desktopBridge()?.closeEmbed?.();
+		};
+	}, []);
+	useEffect(() => {
+		if (!dockTitle) return;
+		const node = dockRef.current;
+		if (!node) return;
+		let frame = 0;
+		let last = "";
+		const send = () => {
+			frame = 0;
+			const box = node.getBoundingClientRect();
+			if (box.width < 80 || box.height < 45) return;
+			const stamp = `${Math.round(box.x)}:${Math.round(box.y)}:${Math.round(box.width)}:${Math.round(box.height)}`;
+			if (stamp === last) return;
+			last = stamp;
+			void desktopBridge()?.placeEmbed?.({ x: box.x, y: box.y, width: box.width, height: box.height });
+		};
+		const schedule = () => {
+			if (frame) return;
+			frame = requestAnimationFrame(send);
+		};
+		schedule();
+		const observer = new ResizeObserver(schedule);
+		observer.observe(node);
+		window.addEventListener("resize", schedule);
+		const timer = window.setInterval(() => {
+			last = "";
+			schedule();
+		}, 700);
+		return () => {
+			if (frame) cancelAnimationFrame(frame);
+			observer.disconnect();
+			window.removeEventListener("resize", schedule);
+			window.clearInterval(timer);
+		};
+	}, [dockTitle]);
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState({});
@@ -3162,6 +3213,28 @@ export function Library() {
 			});
 		},
 		children: [
+			dockTitle ? /* @__PURE__ */ jsxs("div", {
+				className: "fixed top-3 right-3 bottom-3 z-30 flex w-[min(54vw,1040px)] flex-col overflow-hidden rounded-2xl border border-line bg-ink/95 shadow-[0_16px_50px_rgba(0,0,0,0.45)]",
+				children: [
+					/* @__PURE__ */ jsxs("div", {
+						className: "flex h-11 shrink-0 items-center gap-3 px-3",
+						children: [
+							/* @__PURE__ */ jsx("p", { className: "min-w-0 flex-1 truncate text-sm", children: dockTitle }),
+							/* @__PURE__ */ jsx("button", {
+								type: "button",
+								className: "grid size-8 place-items-center rounded-lg border border-line",
+								"aria-label": "關閉播放器",
+								onClick: () => {
+									setDockTitle("");
+									void desktopBridge()?.closeEmbed?.();
+								},
+								children: /* @__PURE__ */ jsx(X, { className: "size-4" })
+							})
+						]
+					}),
+					/* @__PURE__ */ jsx("div", { ref: dockRef, className: "min-h-0 flex-1 bg-black" })
+				]
+			}) : null,
 			dragOver ? /* @__PURE__ */ jsx("div", {
 				className: "pointer-events-none absolute inset-0 z-40 grid place-items-center bg-ink/75",
 				children: /* @__PURE__ */ jsx("p", {

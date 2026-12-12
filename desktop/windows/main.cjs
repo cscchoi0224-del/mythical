@@ -1,14 +1,15 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, shell, dialog } = require("electron");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { play, warm, shutdown } = require("./mpv.cjs");
+const { play, playEmbedded, stopDock, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
 const { startUpdate, pullLatest } = require("./update.cjs");
+const embedHost = require("./embed-host.cjs");
 const { thumbs, frameOf } = require("./thumb.cjs");
 const { previewFrames } = require("./preview.cjs");
 const { installBrowser } = require("./browser.cjs");
@@ -75,6 +76,79 @@ function readHome() {
   return "";
 }
 
+let shellWindow = null;
+let embedTarget = null;
+let embedCss = null;
+let embedTick = 0;
+
+function hwndOf(win) {
+  if (!win || win.isDestroyed()) return "0";
+  const buf = win.getNativeWindowHandle();
+  if (buf.length >= 8) return buf.readBigUInt64LE(0).toString();
+  return String(buf.readUInt32LE(0));
+}
+
+function viewOrigin(win, contents) {
+  if (!contents || contents === win.webContents) return { x: 0, y: 0 };
+  const views = typeof win.getBrowserViews === "function" ? win.getBrowserViews() : [];
+  const found = views.find((view) => view.webContents === contents);
+  if (!found) return { x: 0, y: 0 };
+  const box = found.getBounds();
+  return { x: box.x || 0, y: box.y || 0 };
+}
+
+function embedPixels(contents, rect) {
+  const win = BrowserWindow.fromWebContents(contents) || shellWindow;
+  if (!win || win.isDestroyed() || !rect) return null;
+  const width = Number(rect.width);
+  const height = Number(rect.height);
+  if (!(width >= 80) || !(height >= 45)) return null;
+  const origin = viewOrigin(win, contents);
+  const content = win.getContentBounds();
+  const scale = screen.getDisplayMatching(win.getBounds()).scaleFactor || 1;
+  const factor = embedHostDpi ? scale : 1;
+  return {
+    x: Math.round((content.x + origin.x + Number(rect.x || 0)) * factor),
+    y: Math.round((content.y + origin.y + Number(rect.y || 0)) * factor),
+    w: Math.max(80, Math.round(width * factor)),
+    h: Math.max(45, Math.round(height * factor)),
+  };
+}
+
+let embedHostDpi = false;
+
+async function moveEmbed() {
+  if (!embedTarget || embedTarget.isDestroyed() || !embedCss || !shellWindow || shellWindow.isDestroyed() || shellWindow.isMinimized()) {
+    embedHost.hide();
+    return;
+  }
+  const host = await embedHost.start(hwndOf(shellWindow));
+  if (!host?.hwnd) return;
+  embedHostDpi = Boolean(host.dpiAware);
+  const pixels = embedPixels(embedTarget, embedCss);
+  if (!pixels) return;
+  const stamp = `${pixels.x}:${pixels.y}:${pixels.w}:${pixels.h}`;
+  if (stamp === embedTick) return;
+  embedTick = stamp;
+  embedHost.place(pixels);
+}
+
+function rememberEmbed(contents, rect) {
+  if (!contents || contents.isDestroyed() || !rect) return;
+  embedTarget = contents;
+  embedCss = { x: Number(rect.x) || 0, y: Number(rect.y) || 0, width: Number(rect.width) || 0, height: Number(rect.height) || 0 };
+}
+
+function watchShell(win) {
+  const refresh = () => { void moveEmbed(); };
+  win.on("move", refresh);
+  win.on("resize", refresh);
+  win.on("maximize", refresh);
+  win.on("unmaximize", refresh);
+  win.on("restore", refresh);
+  win.on("minimize", () => embedHost.hide());
+}
+
 function createWindow() {
   const saved = readWindowSize();
   const win = new BrowserWindow({
@@ -96,6 +170,8 @@ function createWindow() {
     },
   });
   rememberWindow(win);
+  shellWindow = win;
+  watchShell(win);
   win.on("closed", () => {
     for (const other of BrowserWindow.getAllWindows()) {
       if (other.isDestroyed()) continue;
@@ -326,6 +402,36 @@ ipcMain.handle("pianxia:update", async (event, body) => {
 });
 
 ipcMain.handle("pianxia:play", (_event, body) => play(body || {}));
+
+ipcMain.handle("pianxia:play-embed", async (event, body) => {
+  rememberEmbed(event.sender, body?.rect);
+  await moveEmbed();
+  const host = await embedHost.start(hwndOf(shellWindow));
+  if (!host?.hwnd) return { ok: false, message: "播放區域沒有準備好。" };
+  const rest = { ...(body || {}) };
+  delete rest.rect;
+  const result = await playEmbedded(rest, host.hwnd);
+  if (!result?.ok) {
+    embedHost.hide();
+    embedTarget = null;
+  }
+  return result;
+});
+
+ipcMain.handle("pianxia:embed-rect", async (event, rect) => {
+  rememberEmbed(event.sender, rect);
+  await moveEmbed();
+  return { ok: true };
+});
+
+ipcMain.handle("pianxia:embed-close", async () => {
+  embedTarget = null;
+  embedCss = null;
+  embedTick = 0;
+  embedHost.hide();
+  await stopDock();
+  return { ok: true };
+});
 
 function saveUrl(url, dest) {
   return new Promise((resolve, reject) => {
