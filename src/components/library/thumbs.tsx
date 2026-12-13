@@ -60,16 +60,14 @@ function whenShown(node, run) {
     stopLater();
   };
 }
-async function decodeUrl(url) {
-  if (!url || (!url.startsWith("blob:") && !url.startsWith("data:"))) return;
-  try {
-    const img = new Image();
-    img.decoding = "async";
-    img.src = url;
-    if (img.decode) await img.decode();
-  } catch {
-    /* 解碼失敗就直接顯示 */
-  }
+function httpsUrl(value) {
+  const url = String(value || "").trim();
+  return /^https?:\/\//i.test(url) ? url : "";
+}
+function proxyOf(source) {
+  const url = httpsUrl(source);
+  if (!url) return "";
+  return withAppPrefix(`/api/thumb?u=${encodeURIComponent(url)}`);
 }
 export function LocalPlaceholder({ onAsk }) {
   const box = useRef(null);
@@ -92,19 +90,41 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
   const tried = useRef(false);
   const usedAlt = useRef(false);
   const played = useRef(false);
+  const stage = useRef("proxy");
+  const showing = useRef("");
   const fadeId = useRef(id);
   if (fadeId.current !== id) {
     fadeId.current = id;
     played.current = false;
     tried.current = false;
     usedAlt.current = false;
+    stage.current = "proxy";
+    showing.current = "";
+  }
+  function show(url, nextStage) {
+    showing.current = url;
+    stage.current = nextStage;
+    setSrc(url);
   }
   function useAlt() {
     if (usedAlt.current || !alt || alt === raw) return false;
     usedAlt.current = true;
-    const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(alt)}`);
-    void loadThumb(id, next).then((url) => {
-      if (url) setSrc(url);
+    const direct = httpsUrl(alt);
+    if (direct) {
+      show(direct, "direct");
+      return true;
+    }
+    return false;
+  }
+  function useProxy(stopped) {
+    const via = proxyOf(showing.current || raw || alt);
+    if (!via) return false;
+    stage.current = "proxy";
+    void loadThumb(id, via).then((url) => {
+      if (stopped?.()) return;
+      if (url) show(url, "proxy");
+      else if (cloud) void fallback(stopped);
+      else setSrc("");
     });
     return true;
   }
@@ -123,14 +143,11 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         if (!useAlt()) setSrc("");
         return;
       }
-      if (result.thumbnailLink) {
-        const next = withAppPrefix(`/api/thumb?u=${encodeURIComponent(result.thumbnailLink)}`);
-        const url = await loadThumb(id, next);
+      const direct = httpsUrl(result.thumbnailLink);
+      if (direct) {
         if (stopped?.()) return;
-        if (url) {
-          setSrc(url);
-          got = true;
-        }
+        show(direct, "direct");
+        got = true;
       }
     } catch {
       if (!useAlt()) setSrc("");
@@ -146,8 +163,9 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     const ctrl = new AbortController();
     tried.current = false;
     usedAlt.current = false;
+    const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
     if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
-      setSrc(remote);
+      show(remote, "proxy");
       return () => {
         stop = true;
         ctrl.abort();
@@ -155,6 +173,10 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     }
     setSrc("");
     const cancel = whenShown(node, (urgent) => {
+      if (direct) {
+        if (!stop) show(direct, "direct");
+        return;
+      }
       void (async () => {
         const known = peekThumb(id, remote);
         const url = known || (remote ? await loadThumb(id, remote, ctrl.signal, Boolean(urgent)) : "");
@@ -163,8 +185,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
           if (cloud) await fallback(() => stop);
           return;
         }
-        await decodeUrl(url);
-        if (!stop) setSrc(url);
+        show(url, "proxy");
       })();
     });
     return () => {
@@ -172,7 +193,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
       ctrl.abort();
       cancel();
     };
-  }, [id, remote, cloud]);
+  }, [id, remote, raw, cloud]);
   return jsx("div", {
     ref: box,
     className: "h-full w-full bg-panel-2",
@@ -183,12 +204,20 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
       width: 480,
       height: 270,
       draggable: false,
+      referrerPolicy: "no-referrer",
       fetchPriority: "low",
       className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
       onLoad: () => {
         played.current = true;
       },
       onError: () => {
+        if (stage.current === "direct") {
+          if (!useProxy()) {
+            if (cloud) void fallback();
+            else setSrc("");
+          }
+          return;
+        }
         if (!cloud || tried.current) {
           setSrc("");
           return;
@@ -200,28 +229,39 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
   });
 }
 export function FolderCover({ name, thumb, onFail }) {
-  const remote = thumb ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`) : "";
+  const direct = httpsUrl(thumb);
+  const remote = thumb ? proxyOf(thumb) || withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`) : "";
   const id = thumb ? coverId(thumb) : "";
   const box = useRef(null);
   const [src, setSrc] = useState("");
   const failed = useRef(false);
+  const proxied = useRef(false);
   useEffect(() => {
     const node = box.current;
     failed.current = false;
-    if (!remote || !node) {
+    proxied.current = false;
+    if (!thumb || !node) {
       setSrc("");
       return;
     }
     let stop = false;
     const ctrl = new AbortController();
     const cancel = whenShown(node, () => {
+      if (direct) {
+        if (!stop) setSrc(direct);
+        return;
+      }
       const known = id ? peekThumb(id, remote) : "";
       if (known) {
+        proxied.current = true;
         setSrc(known);
         return;
       }
       void loadThumb(id, remote, ctrl.signal).then((url) => {
-        if (!stop && url) setSrc(url);
+        if (!stop && url) {
+          proxied.current = true;
+          setSrc(url);
+        }
       });
     });
     return () => {
@@ -229,7 +269,7 @@ export function FolderCover({ name, thumb, onFail }) {
       ctrl.abort();
       cancel();
     };
-  }, [id, remote]);
+  }, [id, remote, direct]);
   return jsx("div", {
     ref: box,
     className: "relative grid h-full place-items-center bg-panel-2",
@@ -240,9 +280,23 @@ export function FolderCover({ name, thumb, onFail }) {
       width: 480,
       height: 270,
       draggable: false,
+      referrerPolicy: "no-referrer",
       fetchPriority: "low",
       className: "cover-in absolute inset-0 h-full w-full object-cover",
       onError: () => {
+        if (!proxied.current && remote) {
+          proxied.current = true;
+          void loadThumb(id, remote).then((url) => {
+            if (url) setSrc(url);
+            else {
+              setSrc("");
+              if (failed.current) return;
+              failed.current = true;
+              onFail?.();
+            }
+          });
+          return;
+        }
         setSrc("");
         if (failed.current) return;
         failed.current = true;

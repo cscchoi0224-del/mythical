@@ -123,54 +123,7 @@ function imageHeaders(hostname: string): Record<string, string> {
   return { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" };
 }
 
-const THUMB_TTL = 10 * 60 * 1000;
-const THUMB_MAX = 80;
-const THUMB_BYTES = 24 * 1024 * 1024;
-const thumbMemo = new Map<string, { at: number; type: string; body: ArrayBuffer }>();
-let thumbBytes = 0;
-
-function cachedThumb(target: string) {
-  const hit = thumbMemo.get(target);
-  if (!hit) return null;
-  if (Date.now() - hit.at > THUMB_TTL) {
-    thumbBytes -= hit.body.byteLength;
-    thumbMemo.delete(target);
-    return null;
-  }
-  thumbMemo.delete(target);
-  thumbMemo.set(target, hit);
-  return hit;
-}
-
-function storeThumb(target: string, type: string, body: ArrayBuffer) {
-  if (body.byteLength <= 0 || body.byteLength > 1_500_000) return;
-  const prev = thumbMemo.get(target);
-  if (prev) {
-    thumbBytes -= prev.body.byteLength;
-    thumbMemo.delete(target);
-  }
-  thumbMemo.set(target, { at: Date.now(), type, body });
-  thumbBytes += body.byteLength;
-  while (thumbMemo.size > THUMB_MAX || thumbBytes > THUMB_BYTES) {
-    const oldest = thumbMemo.keys().next().value;
-    if (!oldest) break;
-    const row = thumbMemo.get(oldest);
-    thumbMemo.delete(oldest);
-    if (row) thumbBytes -= row.body.byteLength;
-  }
-}
-
 export async function proxyThumb(target: string) {
-  const cached = cachedThumb(target);
-  if (cached) {
-    return new Response(cached.body.slice(0), {
-      status: 200,
-      headers: {
-        "Content-Type": cached.type,
-        "Cache-Control": "private, max-age=600",
-      },
-    });
-  }
   const parsed = parseHttps(target);
   const upstream = await follow(target, {
     headers: imageHeaders(parsed?.hostname || ""),
@@ -180,16 +133,12 @@ export async function proxyThumb(target: string) {
   if (!upstream.ok) return new Response("not an image", { status: upstream.status || 404 });
   const image = type.startsWith("image/") || type.includes("octet-stream") || type === "" || type.startsWith("binary/");
   if (!image) return new Response("not an image", { status: 404 });
-  const body = await upstream.arrayBuffer();
-  const contentType = type.startsWith("image/") ? type : "image/jpeg";
-  storeThumb(target, contentType, body);
-  return new Response(body.slice(0), {
-    status: 200,
-    headers: {
-      "Content-Type": contentType,
-      "Cache-Control": "private, max-age=600"
-    },
-  });
+  const headers = new Headers();
+  headers.set("Content-Type", type.startsWith("image/") ? type : "image/jpeg");
+  headers.set("Cache-Control", "private, max-age=600");
+  const length = upstream.headers.get("content-length");
+  if (length) headers.set("Content-Length", length);
+  return new Response(upstream.body, { status: 200, headers });
 }
 
 export async function proxyPhoto(target: string, ext: string) {
