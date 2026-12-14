@@ -405,6 +405,7 @@ type SheetFile = {
   modifiedTime?: string;
   local?: boolean;
   localPath?: string;
+  place?: string;
   extension?: string;
   thumbnailLink?: string;
 };
@@ -712,7 +713,7 @@ function PreviewStrip({ file }: { file?: SheetFile | null }) {
 
 function FileBrief({ file, tags, onAddTag, onPickTag, poster, onThumb, detected, shelf, onShelf }: { file: SheetFile; tags: SheetTag[]; onAddTag?: () => void; onPickTag?: (tag: SheetTag) => void; poster: string; onThumb?: () => void; detected: boolean; shelf: string; onShelf?: (name: string) => void }) {
   const rows = [
-    ["位置", file.local ? "本地" : "雲端"],
+    ["位置", file.local ? "本地" : (file.place || "雲端")],
     ["大小", sizeText(file.size)],
     ["修改", whenText(file.modifiedTime)],
     ["路徑", file.local ? file.localPath || "" : ""],

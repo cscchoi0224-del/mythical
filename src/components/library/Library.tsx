@@ -166,6 +166,12 @@ function localFileFrom(file, relative) {
 }
 
 
+function cloudPlace(view, crumbs) {
+	if (view !== "folder" && view !== "pins") return "";
+	const names = (crumbs || []).map((crumb) => crumb?.name).filter(Boolean);
+	return names.length > 1 ? names.join(" / ") : "";
+}
+
 function cardThumb(file) {
 	const link = file?.thumbnailLink || "";
 	if (!link) return "";
@@ -4210,7 +4216,7 @@ export function Library() {
 			}) }) : null,
 			detailFile ? /* @__PURE__ */ jsx(WorkLookupSheet, {
 				query: workQuery,
-				file: detailFile,
+				file: detailFile.place || detailFile.local ? detailFile : { ...detailFile, place: cloudPlace(view, inPinsFolder ? pinCrumbs : crumbs) },
 				poster: cardThumb(detailFile),
 				onThumb: () => cardBridge.current?.onLocalThumb?.(detailFile),
 				owned: true,

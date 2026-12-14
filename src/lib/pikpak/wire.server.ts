@@ -1066,6 +1066,26 @@ function underFolder(bucket, file, rootId) {
 	}
 	return false;
 }
+function folderPlace(bucket, file) {
+	const names = [];
+	let parent = file?.parentId || "";
+	const seen = new Set();
+	while (parent && names.length < 32 && !seen.has(parent)) {
+		seen.add(parent);
+		const folder = bucket.byId.get(parent);
+		if (!folder?.name) break;
+		names.push(folder.name);
+		parent = folder.parentId || "";
+	}
+	names.reverse();
+	return names.length ? `雲端 / ${names.join(" / ")}` : "";
+}
+function withPlace(bucket, files) {
+	return files.map((file) => {
+		const place = folderPlace(bucket, file);
+		return place ? { ...file, place } : file;
+	});
+}
 async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
 		limit: "500",
@@ -1115,7 +1135,7 @@ async function searchDeep(input) {
 		const page = take();
 		return {
 			ok: true,
-			files: page.files,
+			files: withPlace(bucket, page.files),
 			nextPageToken: nextWalk(page, query, input),
 			creds
 		};
@@ -1166,7 +1186,7 @@ async function searchDeep(input) {
 	if (!page.files.length && failure && !bucket.byId.size) return failure;
 	return {
 		ok: true,
-		files: page.files,
+		files: withPlace(bucket, page.files),
 		nextPageToken,
 		creds
 	};
