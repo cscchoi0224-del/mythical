@@ -52,7 +52,8 @@ import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
-import { arrange, isStarredFile, mergeFiles, orderOf, publishList, snapKey } from "@/lib/library/present";
+import { arrange, isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
+import { rankLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
 
 const LOCAL_PAGE = 250;
@@ -200,6 +201,10 @@ export function Library() {
 	const [files, setFiles] = useState([]);
 	const [homeLane, setHomeLane] = useState("rec");
 	const [homeLocal, setHomeLocal] = useState([]);
+	const [homeLocalDone, setHomeLocalDone] = useState(false);
+	const [cloudOpen, setCloudOpen] = useState(false);
+	const [recSnapshot, setRecSnapshot] = useState([]);
+	const [recReady, setRecReady] = useState(false);
 	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
 	const onlineGen = useRef(0);
@@ -606,6 +611,8 @@ export function Library() {
 			await walk(permitted, "local-root");
 		} catch {
 			if (homeGen.current === gen) setHomeLocal([]);
+		} finally {
+			if (homeGen.current === gen) setHomeLocalDone(true);
 		}
 	}, []);
 	const fillHomeOnline = useCallback(async (gen) => {
@@ -757,7 +764,10 @@ export function Library() {
 				}
 				return next;
 			});
-			if (page.done) cloudPage.current = null;
+			if (page.done) {
+				cloudPage.current = null;
+				setCloudOpen(false);
+			}
 		} catch (error) {
 			if (listAbort.current?.signal.aborted || error?.name === "AbortError") return;
 		} finally {
@@ -1010,7 +1020,11 @@ export function Library() {
 		const ctrl = new AbortController();
 		listAbort.current = ctrl;
 		const creds = useShelf.getState().creds;
-		if (!creds) return;
+		if (!creds) {
+			setCloudOpen(false);
+			return;
+		}
+		setCloudOpen(true);
 		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (cached) {
 			setFiles(cached.files.slice(0, LIST_LIMIT));
@@ -1039,6 +1053,8 @@ export function Library() {
 		if (view === "home") {
 			const gen = ++homeGen.current;
 			setHomeLocal([]);
+			setHomeLocalDone(false);
+			setRecReady(false);
 			void fillHomeLocal(gen);
 		}
 		let current = creds;
@@ -1055,6 +1071,7 @@ export function Library() {
 				done: false,
 				busy: false
 			};
+			setCloudOpen(!done);
 		};
 		try {
 			const result = await pikpakList({
@@ -1083,6 +1100,7 @@ export function Library() {
 					setSettled(true);
 					setReadyKey(navKey);
 				}
+				setCloudOpen(false);
 				return;
 			}
 			if (result.creds) current = result.creds;
@@ -1121,6 +1139,7 @@ export function Library() {
 			setError("讀取片庫失敗。");
 			setSettled(true);
 			setReadyKey(navKey);
+			setCloudOpen(false);
 		}
 	}, [
 		inPinsFolder,
@@ -1459,16 +1478,31 @@ export function Library() {
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
 	const contentLane = homeLane;
-	const orderKey = view === "home" && contentLane === "rec" ? "taste" : cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
+	const showingRec = view === "home" && contentLane === "rec";
+	const orderKey = cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
-	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
+	const visible = usePresentedFiles(showingRec ? [] : cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
 	const shownGrid = useRef(visible);
+	const gridSource = showingRec ? recSnapshot : visible;
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
 	const frameView = pageLeaving ? shownView : view;
-	const gridFiles = pageLeaving ? shownGrid.current : visible;
-	if (!pageLeaving) shownGrid.current = visible;
+	const gridFiles = pageLeaving ? shownGrid.current : gridSource;
+	if (!pageLeaving) shownGrid.current = gridSource;
+	const recSig = useRef("");
+	useEffect(() => {
+		if (view !== "home" || !settled || cloudOpen || !homeLocalDone) return;
+		const mark = `${files.map((file) => file.id).join("\n")}|${homeLocal.map((file) => file.id).join("\n")}|${fileKind}|${tagBook.films.map((film) => `${film.key}:${(film.tagIds || []).join(".")}`).join(",")}|${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}`;
+		if (mark === recSig.current) {
+			setRecReady(true);
+			return;
+		}
+		recSig.current = mark;
+		const pool = files.concat(homeLocal).filter((file) => keepKind(file, fileKind));
+		setRecSnapshot(presentFiles(rankLibrary(pool, tagBook), tagBook, "home", [], "", "keep"));
+		setRecReady(true);
+	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook]);
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
@@ -3725,11 +3759,11 @@ export function Library() {
 							},
 							score: scoreFilter,
 							onScore: setScoreFilter
-						}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
+						}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length) || (frameView === "home" && contentLane === "rec" && !recReady && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
-					}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
+					}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length && !(frameView === "home" && contentLane === "rec" && !recReady)) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
 						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? contentLane === "local" ? "本地還沒有檔案。" : contentLane === "cloud" ? "雲端還沒有檔案。" : contentLane === "rec" ? "還沒有可以推介的作品。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "home" && contentLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
