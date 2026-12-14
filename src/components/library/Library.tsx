@@ -35,7 +35,7 @@ import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, w
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
-import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, toggleFilmTag, writeTagBook } from "@/lib/tags";
+import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
@@ -343,6 +343,7 @@ export function Library() {
 	const [scoreFilter, setScoreFilter] = useState(null);
 	const [focusTag, setFocusTag] = useState("");
 	const [tagPanel, setTagPanel] = useState(null);
+	const [typePick, setTypePick] = useState(null);
 	const [tagDetail, setTagDetail] = useState(null);
 	const [typeName, setTypeName] = useState("");
 	const [newTagName, setNewTagName] = useState("");
@@ -2486,6 +2487,166 @@ export function Library() {
 		setTypeName("");
 		setNewTagName("");
 	}
+	function dedupeFilms(list) {
+		const out = [];
+		const seen = new Set();
+		for (const file of list) {
+			const key = filmKey(file) || file?.id;
+			if (!file || !key || seen.has(key)) continue;
+			seen.add(key);
+			out.push(file);
+		}
+		return out;
+	}
+	async function videosInside(folder) {
+		const out = [];
+		const seen = new Set();
+		const push = (file) => {
+			if (!file || file.kind === "drive#folder" || !isVideo(file) || out.length >= 800) return;
+			const key = filmKey(file) || file.id;
+			if (!key || seen.has(key)) return;
+			seen.add(key);
+			out.push(file);
+		};
+		if (folder?.local || String(folder?.id || "").startsWith("local-root")) await walkLocal(folder, 0);
+		else await walkCloud(folder?.id, 0);
+		return out;
+		async function walkCloud(parentId, depth) {
+			if (!parentId || depth > 8 || out.length >= 800) return;
+			const creds = useShelf.getState().creds;
+			if (!creds) return;
+			let token = "";
+			const nested = [];
+			for (let page = 0; page < 40 && out.length < 800; page += 1) {
+				const result = await pikpakList({
+					data: {
+						creds,
+						parentId,
+						scope: "folder",
+						pages: 1,
+						pageToken: token || void 0,
+						limit: 100,
+						thumb: "none"
+					}
+				});
+				noteAuth(result);
+				if (!result?.ok) break;
+				for (const file of result.files || []) {
+					if (file.kind === "drive#folder") nested.push(file);
+					else push(file);
+				}
+				token = result.nextPageToken || "";
+				if (!token) break;
+			}
+			for (const child of nested) {
+				if (out.length >= 800) break;
+				await walkCloud(child.id, depth + 1);
+			}
+		}
+		async function walkLocal(dir, depth) {
+			if (depth > 8 || out.length >= 800) return;
+			const downloads = await loadDownloads();
+			const listDir = desktopBridge()?.listDir;
+			const saved = localRootPath.current || downloads.readDownloadPath()?.path || "";
+			if (listDir && saved) {
+				const relative = !dir?.id || dir.id === "local-root" ? "" : String(dir.id).replace(/^local-root\//, "");
+				let offset = 0;
+				const nested = [];
+				for (let page = 0; page < 40 && out.length < 800; page += 1) {
+					const listed = asLocalPage(await listDir({
+						directory: saved,
+						relative,
+						limit: LOCAL_PAGE,
+						offset,
+						sort: "name"
+					}));
+					for (const item of listed.items) {
+						const file = localFileFrom(item, relative);
+						if (file.kind === "drive#folder") nested.push(file);
+						else push(file);
+					}
+					offset += listed.items.length;
+					if (listed.done || !listed.items.length) break;
+				}
+				for (const child of nested) {
+					if (out.length >= 800) break;
+					await walkLocal(child, depth + 1);
+				}
+				return;
+			}
+			let handle = dir?.handle || null;
+			if (!handle && dir?.id) handle = dir.id === "local-root" ? localRootRef.current : localDirRef.current.get(dir.id);
+			if (!handle && (!dir?.id || dir.id === "local-root")) handle = localRootRef.current ?? await downloads.readDownloadDir();
+			if (!handle) return;
+			const prefix = dir?.id || "local-root";
+			const listed = await downloads.listLocalDirectory(handle, prefix);
+			const nested = [];
+			for (const file of listed) {
+				if (file.handle) localDirRef.current.set(file.id, file.handle);
+				const row = {
+					...file,
+					local: true,
+					starred: false,
+					category: String(file.mimeType || "").startsWith("video/") ? "VIDEO" : "",
+					duration: 0,
+					width: 0,
+					height: 0
+				};
+				if (row.kind === "drive#folder") nested.push(row);
+				else push(row);
+			}
+			for (const child of nested) {
+				if (out.length >= 800) break;
+				await walkLocal(child, depth + 1);
+			}
+		}
+	}
+	async function openTypeClassify(targets) {
+		const list = Array.isArray(targets) ? targets : [];
+		const direct = [];
+		const folders = [];
+		const seen = new Set();
+		for (const file of list) {
+			if (!file?.id || seen.has(file.id)) continue;
+			seen.add(file.id);
+			if (file.kind === "drive#folder") folders.push(file);
+			else if (isVideo(file)) direct.push(file);
+		}
+		setFileMenu(null);
+		if (!direct.length && !folders.length) {
+			setNote("請先選取影片或資料夾。");
+			return;
+		}
+		if (!folders.length) {
+			setTypePick({ files: dedupeFilms(direct), busy: false });
+			return;
+		}
+		setTypePick({ files: dedupeFilms(direct), busy: true });
+		setNote("");
+		try {
+			const found = [];
+			for (const folder of folders) found.push(...await videosInside(folder));
+			const merged = dedupeFilms(direct.concat(found));
+			if (!merged.length) {
+				setTypePick(null);
+				setNote("這些資料夾裡沒有影片。");
+				return;
+			}
+			setTypePick({ files: merged, busy: false });
+		} catch {
+			setTypePick((current) => current?.files?.length ? { ...current, busy: false } : null);
+			setNote("沒有讀到資料夾裡的檔案。");
+		}
+	}
+	function applyShelfType(name) {
+		const files = typePick?.files || [];
+		if (!name || !files.length || typePick?.busy) return;
+		let book = readTagBook();
+		for (const file of files) book = setFilmShelf(book, file, name);
+		saveTags(book);
+		setTypePick(null);
+		setNote(`已把 ${files.length} 部影片分類為${name}。`);
+	}
 	function addTypeNamed(name) {
 		const names = String(name || "").split("、").map((part) => part.trim()).filter(Boolean);
 		if (!names.length) {
@@ -3050,6 +3211,8 @@ export function Library() {
 		name: view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
+	const typePool = menuTarget && selected.some((file) => file.id === menuTarget.id) ? selected : menuTarget ? [menuTarget] : selected;
+	const canType = view !== "trash" && typePool.some((file) => file.kind === "drive#folder" || isVideo(file));
 	const detailFile = workFile ? files.find((file) => file.id === workFile.id) || homeLocal.find((file) => file.id === workFile.id) || workFile : null;
 	if (view !== "tags") {
 		const pool = [];
@@ -3117,6 +3280,10 @@ export function Library() {
 				setTagDetail(null);
 				return;
 			}
+			if (typePick) {
+				setTypePick(null);
+				return;
+			}
 			stepHistory(-1);
 		},
 		forward: () => {
@@ -3147,6 +3314,10 @@ export function Library() {
 			}
 			if (tagPanel) {
 				setTagPanel(null);
+				return;
+			}
+			if (typePick) {
+				setTypePick(null);
 				return;
 			}
 			if (folderDraft != null) {
@@ -3877,6 +4048,13 @@ export function Library() {
 							onClick: () => openTagPanel(menuTarget && isVideo(menuTarget) ? selected.some((file) => file.id === menuTarget.id) ? selected : [menuTarget] : selected),
 							children: [/* @__PURE__ */ jsx(Tags, { className: "size-4" }), "標籤"]
 						}) : null,
+						canType ? /* @__PURE__ */ jsxs("button", {
+							type: "button",
+							role: "menuitem",
+							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm",
+							onClick: () => void openTypeClassify(typePool),
+							children: [/* @__PURE__ */ jsx(Film, { className: "size-4 text-brass" }), "類型"]
+						}) : null,
 						canMakeFolder ? /* @__PURE__ */ jsxs("button", {
 							type: "button",
 							role: "menuitem",
@@ -4313,6 +4491,51 @@ export function Library() {
 						]
 					});
 				})()
+			}) : null,
+			typePick ? /* @__PURE__ */ jsx("div", {
+				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4",
+				role: "dialog",
+				"aria-modal": "true",
+				"aria-label": "類型",
+				onMouseDown: () => {
+					if (!typePick.busy) setTypePick(null);
+				},
+				children: /* @__PURE__ */ jsxs("div", {
+					className: "w-full max-w-md rounded-card border border-line bg-panel p-5",
+					onMouseDown: (event) => event.stopPropagation(),
+					children: [
+						/* @__PURE__ */ jsxs("div", {
+							className: "mb-3 flex items-center justify-between gap-3",
+							children: [/* @__PURE__ */ jsx("h2", {
+								className: "font-display text-2xl",
+								children: "類型"
+							}), /* @__PURE__ */ jsx("button", {
+								type: "button",
+								className: "grid size-11 place-items-center",
+								"aria-label": "關閉",
+								onClick: () => setTypePick(null),
+								children: /* @__PURE__ */ jsx(X, {})
+							})]
+						}),
+						/* @__PURE__ */ jsx("p", {
+							className: "mb-4 text-sm text-mist",
+							children: typePick.busy ? "正在讀取資料夾裡的影片…" : `${typePick.files.length} 部影片。選一個類型，會套用到這一批。`
+						}),
+						/* @__PURE__ */ jsx("div", {
+							className: "flex flex-wrap gap-2",
+							children: SHELVES.map((name) => {
+								const on = !typePick.busy && typePick.files.length > 0 && typePick.files.every((file) => filmShelf(tagBook, file) === name);
+								return /* @__PURE__ */ jsx("button", {
+									type: "button",
+									disabled: typePick.busy || !typePick.files.length,
+									className: `h-10 rounded-full border px-3 text-sm disabled:opacity-40 ${on ? "glass-select text-brass" : "border-line text-ivory"}`,
+									onClick: () => applyShelfType(name),
+									children: name
+								}, name);
+							})
+						})
+					]
+				})
 			}) : null,
 			tagPanel ? /* @__PURE__ */ jsx("div", {
 				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4",
