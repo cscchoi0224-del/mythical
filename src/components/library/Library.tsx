@@ -198,7 +198,7 @@ export function Library() {
 		name: "常用"
 	}]);
 	const [files, setFiles] = useState([]);
-	const [homeLane, setHomeLane] = useState("all");
+	const [homeLane, setHomeLane] = useState("rec");
 	const [homeLocal, setHomeLocal] = useState([]);
 	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
@@ -1459,7 +1459,7 @@ export function Library() {
 	}, [noteAuth]);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
 	const contentLane = homeLane;
-	const orderKey = view === "home" && (contentLane === "all" || contentLane === "cloud" || contentLane === "local") ? "taste" : cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
+	const orderKey = view === "home" && contentLane === "rec" ? "taste" : cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
 	const visible = usePresentedFiles(cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
 	const shownGrid = useRef(visible);
@@ -3675,12 +3675,13 @@ export function Library() {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
-						"data-lane": String(["all", "cloud", "local", "discover"].indexOf(homeLane)),
+						"data-lane": String(["rec", "all", "cloud", "local", "discover"].indexOf(homeLane)),
 						role: "tablist",
 						"aria-label": "主頁分類",
 						children: [
 						/* @__PURE__ */ jsx("span", { className: "home-lane-glider", "aria-hidden": true }),
 						[
+							["rec", "推介"],
 							["all", "全部"],
 							["cloud", "雲端"],
 							["local", "本地"],
@@ -3730,7 +3731,7 @@ export function Library() {
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
 					}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? contentLane === "local" ? "本地還沒有檔案。" : contentLane === "cloud" ? "雲端還沒有檔案。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? contentLane === "local" ? "本地還沒有檔案。" : contentLane === "cloud" ? "雲端還沒有檔案。" : contentLane === "rec" ? "還沒有可以推介的作品。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "home" && contentLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",

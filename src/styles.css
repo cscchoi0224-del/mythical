@@ -445,8 +445,8 @@ html:not([data-theme="light"]) .settings-shell::before {
 .home-lanes {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(4.4rem, 1fr));
-  width: min(100%, 22rem);
+  grid-template-columns: repeat(5, minmax(3.4rem, 1fr));
+  width: min(100%, 26rem);
   padding: 0.2rem;
   border: 1px solid var(--color-line);
   border-radius: 999px;
@@ -456,16 +456,18 @@ html:not([data-theme="light"]) .settings-shell::before {
 .home-lanes[data-lane="1"] { --lane: 1; }
 .home-lanes[data-lane="2"] { --lane: 2; }
 .home-lanes[data-lane="3"] { --lane: 3; }
+.home-lanes[data-lane="4"] { --lane: 4; }
 .home-lanes:has(.home-lane:nth-child(2):hover) { --lane: 0; }
 .home-lanes:has(.home-lane:nth-child(3):hover) { --lane: 1; }
 .home-lanes:has(.home-lane:nth-child(4):hover) { --lane: 2; }
 .home-lanes:has(.home-lane:nth-child(5):hover) { --lane: 3; }
+.home-lanes:has(.home-lane:nth-child(6):hover) { --lane: 4; }
 .home-lane-glider {
   position: absolute;
   top: 0.2rem;
   bottom: 0.2rem;
   left: 0.2rem;
-  width: calc((100% - 0.4rem) / 4);
+  width: calc((100% - 0.4rem) / 5);
   border-radius: 999px;
   background: linear-gradient(180deg, rgb(212 168 96 / 0.34), rgb(92 58 24 / 0.22) 46%, rgb(28 18 10 / 0.36));
   box-shadow:
