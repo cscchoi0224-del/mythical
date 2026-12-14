@@ -1492,15 +1492,29 @@ export function Library() {
 	if (!pageLeaving) shownGrid.current = gridSource;
 	const recSig = useRef("");
 	useEffect(() => {
-		if (view !== "home" || !settled || cloudOpen || !homeLocalDone) return;
-		const mark = `${files.map((file) => file.id).join("\n")}|${homeLocal.map((file) => file.id).join("\n")}|${fileKind}|${tagBook.films.map((film) => `${film.key}:${(film.tagIds || []).join(".")}`).join(",")}|${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}`;
-		if (mark === recSig.current) {
-			setRecReady(true);
+		if (view !== "home" || !settled) return;
+		const taste = `${fileKind}|${tagBook.films.map((film) => `${film.key}:${(film.tagIds || []).join(".")}`).join(",")}|${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}`;
+		const pool = files.concat(homeLocal).filter((file) => keepKind(file, fileKind));
+		if (!pool.length) {
+			if (!cloudOpen && homeLocalDone) {
+				recSig.current = taste;
+				setRecSnapshot([]);
+				setRecReady(true);
+			}
 			return;
 		}
-		recSig.current = mark;
-		const pool = files.concat(homeLocal).filter((file) => keepKind(file, fileKind));
-		setRecSnapshot(presentFiles(rankLibrary(pool, tagBook), tagBook, "home", [], "", "keep"));
+		const tasteChanged = recSig.current !== taste;
+		recSig.current = taste;
+		setRecSnapshot((current) => {
+			if (tasteChanged || !current.length) return presentFiles(rankLibrary(pool, tagBook), tagBook, "home", [], "", "keep");
+			const have = new Set(pool.map((file) => file.id));
+			const kept = current.filter((file) => have.has(file.id));
+			const seen = new Set(kept.map((file) => file.id));
+			const fresh = pool.filter((file) => !seen.has(file.id));
+			if (!fresh.length && kept.length === current.length) return current;
+			const extra = presentFiles(rankLibrary(fresh, tagBook), tagBook, "home", [], "", "keep");
+			return kept.concat(extra);
+		});
 		setRecReady(true);
 	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook]);
 	useEffect(() => {
