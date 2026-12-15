@@ -1506,7 +1506,10 @@ export function Library() {
 	const showingRec = view === "home" && contentLane === "rec";
 	const orderKey = cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
-	const visible = usePresentedFiles(showingRec ? [] : cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
+	const hideFolders = view === "all" || (view === "home" && (contentLane === "all" || contentLane === "cloud"));
+	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
+	const presentedFiles = useMemo(() => hideFolders ? listing.filter((file) => file.kind !== "drive#folder") : listing, [hideFolders, listing]);
+	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
 	const shownGrid = useRef(visible);
 	const gridSource = showingRec ? recSnapshot.filter((file) => file.kind !== "drive#folder") : visible;
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
