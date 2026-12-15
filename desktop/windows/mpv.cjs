@@ -181,12 +181,17 @@ function gpuApiOf(body) {
 }
 
 const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const PIKPAK_ORIGIN = "https://mypikpak.com";
 
 function referrerFor(body, text) {
   const given = String(body?.referrer || "").trim();
   const custom = /^https:\/\/[^\s"]+$/i.test(given) && given.length < 300 ? given : "";
   if (custom) return custom;
   return /mypikpak\.(?:com|net|me)|pikpak\.me/i.test(text || "") ? "https://mypikpak.com/" : "";
+}
+
+function pikpakStream(text, referrer) {
+  return /mypikpak\.(?:com|net|me)|pikpak\.me/i.test(`${text || ""}\n${referrer || ""}`);
 }
 
 function streamHeaders(body, playlistPath) {
@@ -196,6 +201,7 @@ function streamHeaders(body, playlistPath) {
   const referrer = referrerFor(body, text);
   const args = [`--user-agent=${BROWSER_UA}`];
   if (referrer) args.push(`--referrer=${referrer}`);
+  if (pikpakStream(text, referrer)) args.push(`--http-header-fields=Origin: ${PIKPAK_ORIGIN}`);
   return args;
 }
 
@@ -217,6 +223,7 @@ function headerCmds(body) {
   const referrer = referrerFor(body, urls);
   const cmds = [["set", "user-agent", BROWSER_UA]];
   if (referrer) cmds.push(["set", "referrer", referrer]);
+  if (pikpakStream(urls, referrer)) cmds.push(["set", "http-header-fields", `Origin: ${PIKPAK_ORIGIN}`]);
   return cmds;
 }
 
@@ -1361,13 +1368,6 @@ function playOnce(body) {
   })();
 }
 
-async function settle(promise) {
-  let failure = null;
-  const done = promise.catch((error) => { failure = error; });
-  await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 1200))]);
-  if (failure) throw failure;
-}
-
 function play(body) {
   envBody = body || null;
   if (body?.fresh) return playOnce(body);
@@ -1380,13 +1380,15 @@ function play(body) {
       try {
         await ensure(body);
         await armDisplayHdr(body);
-        await settle(sendCmds(runtimeList(body).concat([
+        await sendCmds(runtimeList(body).concat([
           ["set", "ontop", "yes"],
           ["set", "window-minimized", "no"],
           ["script-message", "phoenix-open", body.fullscreen === false ? "no" : "yes"],
+        ]));
+        await sendCmds([
           ["loadlist", playlist, "replace"],
           ["set", "pause", body.autoplay === false ? "yes" : "no"],
-        ])));
+        ]);
         raisePlayer();
         setTimeout(raisePlayer, 700);
         return { ok: true, dlss: dlssNote, hdr: hdrNote };
@@ -1400,12 +1402,12 @@ function play(body) {
     try {
       await ensure(body);
       await armDisplayHdr(body);
-      await settle(applyRuntime(body));
-      await settle(ipc(["script-message", "phoenix-open", body.fullscreen === false ? "no" : "yes"]));
-      await settle(ipc(["set", "ontop", "yes"]));
-      await settle(ipc(["set", "window-minimized", "no"]));
-      await settle(ipc(["loadlist", playlist, "replace"]));
-      await settle(ipc(["set", "pause", body.autoplay === false ? "yes" : "no"]));
+      await applyRuntime(body);
+      await ipc(["script-message", "phoenix-open", body.fullscreen === false ? "no" : "yes"]);
+      await ipc(["set", "ontop", "yes"]);
+      await ipc(["set", "window-minimized", "no"]);
+      await ipc(["loadlist", playlist, "replace"]);
+      await ipc(["set", "pause", body.autoplay === false ? "yes" : "no"]);
       raisePlayer();
       setTimeout(raisePlayer, 700);
       return { ok: true, dlss: dlssNote, hdr: hdrNote };

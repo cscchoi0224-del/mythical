@@ -552,12 +552,25 @@ function isDavLink(url) {
 		return true;
 	}
 }
+function isPikpakCdnHost(host) {
+	return host.endsWith(".mypikpak.com") || host.endsWith(".mypikpak.net") || host.endsWith(".mypikpak.me") || host.endsWith(".pikpak.me") || host === "mypikpak.com" || host === "pikpak.me";
+}
 function isFastDownload(url) {
 	try {
 		const parsed = new URL(url);
+		if (parsed.protocol !== "https:") return false;
 		const host = parsed.hostname.toLowerCase();
-		const pikpak = host.endsWith(".mypikpak.com") || host.endsWith(".mypikpak.net");
-		return parsed.protocol === "https:" && pikpak && host.startsWith("dl-") && parsed.pathname.startsWith("/download") && parsed.searchParams.has("sign");
+		if (!isPikpakCdnHost(host)) return false;
+		if (host === "dav.mypikpak.com" || host.endsWith(".dav.mypikpak.com")) return false;
+		const dl = host.startsWith("dl-") || host.startsWith("dl.");
+		if (!dl) return false;
+		const path = parsed.pathname || "/";
+		const onDownload = path === "/download" || path.startsWith("/download/") || path.startsWith("/download");
+		const sign = parsed.searchParams.has("sign");
+		const pk = parsed.searchParams.has("pk");
+		const token = parsed.searchParams.has("token") || parsed.searchParams.has("auth_key");
+		if (onDownload && (sign || pk || token || parsed.search.length > 1 || path.startsWith("/download/"))) return true;
+		return (sign || pk) && parsed.search.length > 1;
 	} catch {
 		return false;
 	}
@@ -633,35 +646,47 @@ function isOriginMedia(media) {
 	const name = `${str(media.media_name)} ${str(media.resolution_name)}`.toLowerCase();
 	return name.includes("origin") || name.includes("原始") || name.includes("原檔");
 }
-function pickOriginalUrl(body) {
+function describePick(url, kind) {
+	if (!url) return { url: "", kind: "", host: "", fast: false };
+	let host = "";
+	try { host = new URL(url).hostname.toLowerCase(); } catch { host = ""; }
+	const fast = isFastDownload(url);
+	console.info(`[mythical] playback ${kind} host=${host || "?"} fast=${fast ? "yes" : "no"}`);
+	return { url, kind, host, fast };
+}
+function chooseOriginal(body) {
 	const row = asRecord(body);
 	const loose = looseOriginal(row);
 	const medias = Array.isArray(row?.medias) ? row.medias : [];
-	let originFast = "";
-	let originAny = "";
-	let fast = "";
-	let fastHeight = -1;
-	let any = "";
+	let originFast = null;
+	let fast = null;
+	let raw = null;
+	let any = null;
+	const better = (next, prev) => !prev || next.height >= prev.height;
 	for (const item of medias) {
 		const media = asRecord(item);
 		if (!media) continue;
 		const url = httpsFileUrl(str(asRecord(media.link)?.url) || str(media.redirect_link));
 		if (!url) continue;
-		if (!any) any = url;
 		const height = num(asRecord(media.video)?.height);
-		if (isFastDownload(url) && height >= fastHeight) {
-			fast = url;
-			fastHeight = height;
-		}
-		if (!isOriginMedia(media)) continue;
-		if (isFastDownload(url)) originFast = originFast || url;
-		else originAny = originAny || url;
+		const entry = { url, height };
+		if (better(entry, any)) any = entry;
+		if (!isTranscoded(url) && better(entry, raw)) raw = entry;
+		if (!isFastDownload(url)) continue;
+		if (better(entry, fast)) fast = entry;
+		if (isOriginMedia(media) && better(entry, originFast)) originFast = entry;
 	}
-	if (originFast) return originFast;
-	if (loose && isFastDownload(loose)) return loose;
-	if (originAny) return originAny;
-	if (loose) return loose;
-	return fast || any;
+	if (originFast) return describePick(originFast.url, "originFast");
+	if (loose && isFastDownload(loose)) return describePick(loose, "loose");
+	if (fast) return describePick(fast.url, "fast");
+	if (loose && !isTranscoded(loose)) return describePick(loose, "loose");
+	if (raw) return describePick(raw.url, "loose");
+	if (loose) return describePick(loose, "any");
+	if (any) return describePick(any.url, "any");
+	return describePick("", "");
+}
+function pickOriginalUrl(body) {
+	return chooseOriginal(body).url;
 }
 function linkQuery(url, key) {
 	try {
@@ -699,7 +724,7 @@ async function downloadFor(creds, fileId) {
 	}
 	return {
 		creds: fetched.creds,
-		url: pickDownloadUrl(fetched.body)
+		...describePick(pickDownloadUrl(fetched.body), "loose")
 	};
 }
 async function originalFor(creds, fileId) {
@@ -707,10 +732,10 @@ async function originalFor(creds, fileId) {
 	if ("ok" in played) {
 		if (played.code === "auth" || played.code === "captcha") return played;
 	} else {
-		const url = pickOriginalUrl(played.body);
-		if (url) return {
+		const picked = chooseOriginal(played.body);
+		if (picked.url) return {
 			creds: played.creds,
-			url
+			...picked
 		};
 		creds = played.creds;
 	}
@@ -719,12 +744,17 @@ async function originalFor(creds, fileId) {
 		if (fetched.code === "auth" || fetched.code === "captcha") return fetched;
 		return {
 			creds: fetched.creds ?? creds,
-			url: ""
+			url: "",
+			kind: "",
+			host: "",
+			fast: false
 		};
 	}
+	const downloaded = pickDownloadUrl(fetched.body);
+	const picked = downloaded ? describePick(downloaded, isFastDownload(downloaded) ? "loose" : isTranscoded(downloaded) ? "any" : "loose") : chooseOriginal(fetched.body);
 	return {
 		creds: fetched.creds,
-		url: pickDownloadUrl(fetched.body) || pickOriginalUrl(fetched.body)
+		...picked
 	};
 }
 async function originalLinks(input) {
@@ -747,7 +777,7 @@ async function originalLinks(input) {
 				continue;
 			}
 			creds = got.creds;
-			if (got.url) found.set(id, got.url);
+			if (got.url) found.set(id, got);
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(4, ids.length) }, () => worker()));
@@ -756,10 +786,13 @@ async function originalLinks(input) {
 		creds: gate.fail.creds ?? creds
 	};
 	const links = ids.flatMap((id) => {
-		const url = found.get(id);
-		return url ? [{
+		const got = found.get(id);
+		return got?.url ? [{
 			id,
-			url
+			url: got.url,
+			kind: got.kind || "",
+			host: got.host || "",
+			fast: Boolean(got.fast)
 		}] : [];
 	});
 	if (!links.length) return fail("api", "沒有拿到任何原檔直鏈。", { creds });
@@ -1853,6 +1886,8 @@ export {
   fileThumb,
   fileDetail,
   originalLinks,
+  isFastDownload,
+  chooseOriginal,
   about,
   setStar,
   openShare,

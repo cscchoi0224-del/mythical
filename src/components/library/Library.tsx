@@ -179,6 +179,27 @@ function cardThumb(file) {
 	return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
 }
 
+const LINK_KIND = { originFast: "原檔直鏈", loose: "原檔", fast: "直鏈", any: "備援" };
+
+function cloudLinkNote(links) {
+	const rows = (links || []).filter((link) => link?.url);
+	if (!rows.length) return "";
+	let fast = 0;
+	const hosts = new Set();
+	const kinds = new Set();
+	for (const link of rows) {
+		if (link.fast) fast += 1;
+		const host = String(link.host || "");
+		if (host) hosts.add(host);
+		const label = LINK_KIND[link.kind];
+		if (label) kinds.add(label);
+	}
+	const slow = rows.length - fast;
+	const host = hosts.size <= 1 ? ([...hosts][0] || "") : `${hosts.size} 個主機`;
+	const speed = slow === 0 ? `直鏈 ${rows.length}` : fast === 0 ? `非直鏈 ${rows.length}` : `直鏈 ${fast}／非直鏈 ${slow}`;
+	return [speed, [...kinds].join("/"), host].filter(Boolean).join(" · ");
+}
+
 export function Library() {
 	const expire = useShelf((s) => s.expire);
 	const setCreds = useShelf((s) => s.setCreds);
@@ -1200,7 +1221,8 @@ export function Library() {
 	}, [drawer, menu]);
 	useEffect(() => {
 		if (!note || note.startsWith("正在")) return;
-		const timer = window.setTimeout(() => setNote(""), 5000);
+		const hold = note.includes("直鏈") ? 12000 : 5000;
+		const timer = window.setTimeout(() => setNote(""), hold);
 		return () => window.clearTimeout(timer);
 	}, [note]);
 	useEffect(() => {
@@ -2955,6 +2977,7 @@ export function Library() {
 			setNote(result.message || "沒有拿到原檔直鏈。");
 			return;
 		}
+		const stamp = cloudLinkNote(result.links);
 		const payload = {
 			urls: result.links.map((link) => link.url),
 			titles: result.links.map(() => file.name),
@@ -2964,11 +2987,12 @@ export function Library() {
 		};
 		if (where === "page") {
 			showPagePlayer(file, result.links[0].url);
+			setNote(stamp);
 			return;
 		}
 		const local = await play(payload);
 		if (local?.ok) {
-			setNote([local.dlss, local.hdr].filter(Boolean).join(" "));
+			setNote([stamp, local.dlss, local.hdr].filter(Boolean).join(" "));
 			return;
 		}
 		if (where === "page") {
@@ -2979,7 +3003,7 @@ export function Library() {
 			items: result.links.map((link) => ({ url: link.url, title: file.name, blob: false })),
 			index: 0
 		});
-		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
+		setNote([stamp, local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : ""].filter(Boolean).join(" "));
 	}
 	function openInDetail(file) {
 		if (file.kind === "drive#folder") return;
@@ -3285,6 +3309,7 @@ export function Library() {
 		}
 		const titleOf = (link) => queue.find((file) => file.id === link.id)?.name ?? "影片";
 		const ordered = ids.map((id) => links.find((link) => link.id === id)).filter(Boolean);
+		const stamp = cloudLinkNote(ordered);
 		const payload = {
 			urls: ordered.map((link) => link.url),
 			titles: ordered.map(titleOf),
@@ -3294,7 +3319,7 @@ export function Library() {
 		};
 		const local = await desktopPlay(payload);
 		if (local?.ok) {
-			setNote([local.dlss, local.hdr].filter(Boolean).join(" "));
+			setNote([stamp, local.dlss, local.hdr].filter(Boolean).join(" "));
 			return;
 		}
 		setWebPlay({
@@ -3305,7 +3330,7 @@ export function Library() {
 			})),
 			index: 0
 		});
-		setNote(local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : "");
+		setNote([stamp, local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : ""].filter(Boolean).join(" "));
 	}
 	const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
 	const trail = view === "tags" ? [

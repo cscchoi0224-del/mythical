@@ -26,6 +26,20 @@ async function copyText(value: string) {
   }
 }
 
+function playbackHostNote(url: string) {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    const pikpak = /mypikpak\.(?:com|net|me)|pikpak\.me/i.test(host);
+    const dl = host.startsWith("dl-") || host.startsWith("dl.");
+    const path = parsed.pathname || "";
+    const fast = pikpak && dl && (path.startsWith("/download") || parsed.searchParams.has("sign") || parsed.searchParams.has("pk"));
+    return `${fast ? "直鏈" : "非直鏈"} · ${host}`;
+  } catch {
+    return "";
+  }
+}
+
 export function FilmSheet({
   file,
   share,
@@ -96,7 +110,9 @@ export function FilmSheet({
       titles: list.map(() => detail.name),
       theme: useShelf.getState().theme,
       ...picturePayload(),
+      referrer: "https://mypikpak.com/",
     };
+    const stamp = playbackHostNote(list[0] || "");
     setNote("");
     try {
       const local = await desktopPlay(payload);
@@ -105,8 +121,8 @@ export function FilmSheet({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       }).then((response) => response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
-      if (local?.ok && local.dlss) setNote(local.dlss);
-      else if (!data?.ok && !local?.ok) setNote(data?.message || "沒有打開 MPV。");
+      if (local?.ok) setNote([stamp, local.dlss, local.hdr].filter(Boolean).join(" "));
+      else if (!data?.ok && !local?.ok) setNote([stamp, data?.message || "沒有打開 MPV。"].filter(Boolean).join(" "));
     } catch {
       setNote("沒有打開 MPV。");
     }
