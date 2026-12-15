@@ -90,7 +90,7 @@ export function tasteFromBook(book: TagBook): Taste {
       taste.set(key, (taste.get(key) || 0) + weight);
     };
     for (const film of book.films) {
-      const starred = Boolean(stars[film.id]);
+      const starred = Boolean(stars[film.id] || stars[film.key]);
       const rate = rates[film.key] || rates[film.id] || 0;
       const weight = (starred ? 3 : 0) + rate * 0.8 + (film.tagIds.length || film.shelf ? 0.5 : 0);
       if (weight <= 0) continue;
@@ -116,18 +116,50 @@ export function rankByTaste<T>(items: T[], tags: (item: T) => string[], taste: T
     .map((row) => row.item);
 }
 
-function libraryTags<T extends { id?: string; local?: boolean; localPath?: string; key?: string }>(file: T, book: TagBook) {
-  const film = book.films.find((row) => row.key === filmKey(file) || row.id === file.id);
+function libraryTags<T extends { id?: string; local?: boolean; localPath?: string; key?: string }>(file: T, index: FilmIndex) {
+  const film = index.byKey.get(filmKey(file)) || (file.id ? index.byId.get(String(file.id)) : undefined);
   if (!film) return [];
-  const names = new Map(book.tags.map((tag) => [tag.id, tag.name]));
-  const tags = film.tagIds.map((id) => names.get(id) || "").filter(Boolean);
+  const tags: string[] = [];
+  for (const id of film.tagIds) {
+    const name = index.names.get(id);
+    if (name) tags.push(name);
+  }
   if (film.shelf) tags.push(film.shelf);
   return tags;
 }
 
+type FilmIndex = {
+  byKey: Map<string, { id: string; key: string; tagIds: string[]; shelf: string }>;
+  byId: Map<string, { id: string; key: string; tagIds: string[]; shelf: string }>;
+  names: Map<string, string>;
+};
+
+function indexFilms(book: TagBook): FilmIndex {
+  const names = new Map(book.tags.map((tag) => [tag.id, tag.name]));
+  const index: FilmIndex = { byKey: new Map(), byId: new Map(), names };
+  for (const film of book.films) {
+    if (film.key) index.byKey.set(film.key, film);
+    if (film.id) index.byId.set(film.id, film);
+  }
+  return index;
+}
+
 export function rankLibrary<T extends { id: string; local?: boolean; localPath?: string; key?: string }>(files: T[], book: TagBook) {
   const taste = tasteFromBook(book);
-  return rankByTaste(files, (file) => libraryTags(file, book), taste);
+  const index = indexFilms(book);
+  return rankByTaste(files, (file) => libraryTags(file, index), taste);
+}
+
+/** 只留下跟口味有關的作品，分數高的在前。沒有口味時是空的。 */
+export function recommendLibrary<T extends { id: string; local?: boolean; localPath?: string; key?: string }>(files: T[], book: TagBook) {
+  const taste = tasteFromBook(book);
+  if (!taste.size) return [];
+  const index = indexFilms(book);
+  return files
+    .map((file, indexAt) => ({ file, indexAt, score: tasteScore(libraryTags(file, index), taste) }))
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score || a.indexAt - b.indexAt)
+    .map((row) => row.file);
 }
 
 export function rankDiscover<T extends { id: string; actresses?: string[]; maker?: string }>(items: T[], book: TagBook) {

@@ -53,7 +53,7 @@ import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { arrange, isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
-import { rankLibrary } from "@/lib/recommend";
+import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
 
 const LOCAL_PAGE = 250;
@@ -1518,33 +1518,28 @@ export function Library() {
 	const frameView = pageLeaving ? shownView : view;
 	const gridFiles = pageLeaving ? shownGrid.current : gridSource;
 	if (!pageLeaving) shownGrid.current = gridSource;
-	const recSig = useRef("");
 	useEffect(() => {
 		if (view !== "home" || !settled) return;
-		const taste = `${fileKind}|${tagBook.films.map((film) => `${film.key}:${(film.tagIds || []).join(".")}`).join(",")}|${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}`;
-		const pool = files.concat(homeLocal).filter((file) => file.kind !== "drive#folder" && keepKind(file, fileKind));
+		const byId = new Map();
+		for (const file of files.concat(homeLocal)) {
+			if (!file || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
+			byId.set(file.id, file);
+		}
+		for (const film of filmsAsFiles(tagBook)) {
+			if (!film?.id || byId.has(film.id) || film.kind === "drive#folder" || !keepKind(film, fileKind)) continue;
+			byId.set(film.id, film);
+		}
+		const pool = [...byId.values()];
 		if (!pool.length) {
 			if (!cloudOpen && homeLocalDone) {
-				recSig.current = taste;
 				setRecSnapshot([]);
 				setRecReady(true);
 			}
 			return;
 		}
-		const tasteChanged = recSig.current !== taste;
-		recSig.current = taste;
-		setRecSnapshot((current) => {
-			if (tasteChanged || !current.length) return presentFiles(rankLibrary(pool, tagBook), tagBook, "home", [], "", "keep");
-			const have = new Set(pool.map((file) => file.id));
-			const kept = current.filter((file) => have.has(file.id));
-			const seen = new Set(kept.map((file) => file.id));
-			const fresh = pool.filter((file) => !seen.has(file.id));
-			if (!fresh.length && kept.length === current.length) return current;
-			const extra = presentFiles(rankLibrary(fresh, tagBook), tagBook, "home", [], "", "keep");
-			return kept.concat(extra);
-		});
+		setRecSnapshot(presentFiles(recommendLibrary(pool, tagBook), tagBook, "home", [], "", "keep"));
 		setRecReady(true);
-	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook]);
+	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook]);
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
