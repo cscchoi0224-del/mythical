@@ -169,8 +169,8 @@ function playerEnv() {
   };
 }
 
-function hwdecOf(body) {
-  return wantSvp(body) ? "d3d11va-copy" : "d3d11va";
+function hwdecOf() {
+  return "d3d11va";
 }
 
 function gpuApiOf(body) {
@@ -180,11 +180,51 @@ function gpuApiOf(body) {
   return "d3d11";
 }
 
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+function referrerFor(body, text) {
+  const given = String(body?.referrer || "").trim();
+  const custom = /^https:\/\/[^\s"]+$/i.test(given) && given.length < 300 ? given : "";
+  if (custom) return custom;
+  return /mypikpak\.(?:com|net|me)|pikpak\.me/i.test(text || "") ? "https://mypikpak.com/" : "";
+}
+
+function streamHeaders(body, playlistPath) {
+  let text = "";
+  try { text = fs.readFileSync(String(playlistPath || ""), "utf8"); } catch { text = ""; }
+  if (!/https?:\/\//i.test(text)) return [];
+  const referrer = referrerFor(body, text);
+  const args = [`--user-agent=${BROWSER_UA}`];
+  if (referrer) args.push(`--referrer=${referrer}`);
+  return args;
+}
+
+function bufferCmds() {
+  return [
+    ["set", "hwdec", hwdecOf()],
+    ["set", "vd-lavc-dr", "yes"],
+    ["set", "cache", "yes"],
+    ["set", "demuxer-max-bytes", "512MiB"],
+    ["set", "demuxer-readahead-secs", "30"],
+    ["set", "framedrop", "no"],
+    ["set", "video-sync", "audio"],
+  ];
+}
+
+function headerCmds(body) {
+  const urls = (Array.isArray(body?.urls) ? body.urls : []).map((item) => String(item || "")).join("\n");
+  if (!/https?:\/\//i.test(urls)) return [];
+  const referrer = referrerFor(body, urls);
+  const cmds = [["set", "user-agent", BROWSER_UA]];
+  if (referrer) cmds.push(["set", "referrer", referrer]);
+  return cmds;
+}
+
 function buildArgs(body, playlistPath, safe) {
   if (!safe && wantSvp(body)) return svpPlayArgs(body, playlistPath);
   const hdr = !safe && Boolean(body.hdr);
   const gpuApi = gpuApiOf(body);
-  const hwdec = hwdecOf(body);
+  const hwdec = hwdecOf();
   const args = [
     "--hwdec=" + hwdec,
     "--hwdec-codecs=all",
@@ -195,7 +235,7 @@ function buildArgs(body, playlistPath, safe) {
     "--cache=yes",
     "--demuxer-max-bytes=512MiB",
     "--demuxer-readahead-secs=30",
-    "--framedrop=vo",
+    "--framedrop=no",
     "--video-sync=audio",
     "--force-window=yes",
     "--focus-on=open",
@@ -240,11 +280,7 @@ function buildArgs(body, playlistPath, safe) {
     if (wantSvp(body)) opts.push("phoenix-sr-svp=yes");
   }
   if (!safe) args.push(`--script-opts=${opts.join(",")}`);
-  const referrer = String(body?.referrer || "");
-  if (/^https:\/\/[^\s"]+$/i.test(referrer) && referrer.length < 300) {
-    args.push(`--referrer=${referrer}`);
-    args.push(`--http-header-fields=Referer: ${referrer},User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`);
-  }
+  args.push(...streamHeaders(body, playlistPath));
   args.push(`--playlist=${playlistPath}`);
   return args;
 }
@@ -384,11 +420,16 @@ function svpPlayArgs(body, playlistPath) {
   ];
   const args = [
     "--input-ipc-server=mpvpipe",
-    "--hwdec=auto-copy",
+    "--hwdec=" + hwdecOf(),
     "--hwdec-codecs=all",
+    "--vd-lavc-dr=yes",
     "--hr-seek-framedrop=no",
     "--no-resume-playback",
     "--cache=yes",
+    "--demuxer-max-bytes=512MiB",
+    "--demuxer-readahead-secs=30",
+    "--framedrop=no",
+    "--video-sync=audio",
     "--force-window=yes",
     "--focus-on=open",
     "--ontop=yes",
@@ -401,6 +442,7 @@ function svpPlayArgs(body, playlistPath) {
   if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
   args.push(...picture.args);
   if (opts.length) args.push(`--script-opts=${opts.join(",")}`);
+  args.push(...streamHeaders(body, playlistPath));
   args.push(`--playlist=${playlistPath}`);
   return args;
 }
@@ -414,12 +456,16 @@ function svpIdleArgs(body) {
     "--force-window=no",
     "--keep-open=yes",
     "--input-ipc-server=mpvpipe",
-    "--hwdec=auto-copy",
+    "--hwdec=" + hwdecOf(),
     "--hwdec-codecs=all",
+    "--vd-lavc-dr=yes",
     "--hr-seek-framedrop=no",
     "--no-resume-playback",
     "--cache=yes",
     "--demuxer-max-bytes=512MiB",
+    "--demuxer-readahead-secs=30",
+    "--framedrop=no",
+    "--video-sync=audio",
     "--focus-on=open",
     "--no-terminal",
     "--term-osd=no",
@@ -453,7 +499,7 @@ function idleArgs(body, pipeName) {
     "--idle=yes",
     "--force-window=no",
     "--keep-open=yes",
-    `--hwdec=${svp ? "d3d11va-copy" : "d3d11va"}`,
+    `--hwdec=${hwdecOf()}`,
     "--hwdec-codecs=all",
     `--vd-lavc-dr=${svp ? "no" : "yes"}`,
     `--gpu-api=${hdr || body?.superResolution || body?.dlss5 ? "d3d11" : gpuApi}`,
@@ -474,7 +520,7 @@ function idleArgs(body, pipeName) {
     "--scaler-resizes-only=yes",
     "--dscale=mitchell",
     "--interpolation=no",
-    "--framedrop=vo",
+    "--framedrop=no",
     "--video-sync=audio",
   ];
   if (!svp) args.push("--no-config", "--load-scripts=no");
@@ -510,14 +556,15 @@ async function waitFile(file, proc) {
 }
 
 function runtimeList(body) {
+  const lead = bufferCmds().concat(headerCmds(body));
   if (wantSvp(body)) {
-    const list = [
+    const list = lead.concat([
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
       ["set", "pause", body.autoplay === false ? "yes" : "no"],
       ["set", "ontop", "yes"],
       ["set", "deband", "no"],
-    ];
+    ]);
     list.push(["change-list", "glsl-shaders", "clr", ""]);
     for (const file of svpShaderFiles()) list.push(["change-list", "glsl-shaders", "append", file]);
     list.push(["script-message", "phoenix-sr", wantNvidia(body) ? "yes" : "no", body.hdr ? "yes" : "no"]);
@@ -529,7 +576,7 @@ function runtimeList(body) {
     })]);
     return list;
   }
-  const list = [];
+  const list = lead.slice();
   const scale = scaleOf(body.scale);
   if (scale) list.push(["set", "scale", scale]);
   if (body.deband && body.deband !== "off") {
@@ -551,7 +598,7 @@ function runtimeList(body) {
   list.push(["set", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   list.push(["set", "keep-open", body.closeOnEnd ? "no" : "yes"]);
   list.push(["set", "pause", body.autoplay === false ? "yes" : "no"]);
-  list.push(["set", "framedrop", "vo"]);
+  list.push(["set", "framedrop", "no"]);
   list.push(["set", "video-sync", "audio"]);
   list.push(["set", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
   list.push(["set", "target-prim", "auto"]);
@@ -758,8 +805,14 @@ async function applyRuntime(body) {
   await tryIpc(["set_property", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   await tryIpc(["set_property", "keep-open", body.closeOnEnd ? "no" : "yes"]);
   await tryIpc(["set_property", "pause", body.autoplay === false ? "yes" : "no"]);
-  await tryIpc(["set_property", "framedrop", "vo"]);
+  await tryIpc(["set_property", "framedrop", "no"]);
   await tryIpc(["set_property", "video-sync", "audio"]);
+  await tryIpc(["set_property", "hwdec", hwdecOf()]);
+  await tryIpc(["set_property", "vd-lavc-dr", "yes"]);
+  await tryIpc(["set_property", "cache", "yes"]);
+  await tryIpc(["set_property", "demuxer-max-bytes", "512MiB"]);
+  await tryIpc(["set_property", "demuxer-readahead-secs", "30"]);
+  for (const cmd of headerCmds(body)) await tryIpc(["set_property", cmd[1], cmd[2]]);
   await tryIpc(["set_property", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
   await tryIpc(["set_property", "target-prim", "auto"]);
   await tryIpc(["set_property", "target-trc", "auto"]);
@@ -1136,6 +1189,9 @@ async function playEmbeddedNow(body, wid) {
   const key = `${processKey(body)}|${wid}`;
   if (!wantSvp(body) && dock && dock.key === key && alive(dock.proc)) {
     try {
+      for (const cmd of bufferCmds().concat(headerCmds(body))) {
+        try { await ipc(cmd, 800, dock.pipe); } catch { /* 這支播放器不吃這個選項 */ }
+      }
       await ipc(["loadlist", playlist, "replace"], 2500, dock.pipe);
       await ipc(["set", "pause", body.autoplay === false ? "yes" : "no"], 2500, dock.pipe);
       dockSawMedia = false;

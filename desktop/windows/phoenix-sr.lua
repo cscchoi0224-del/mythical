@@ -167,7 +167,6 @@ local function apply()
     append_nvidia_after_svp()
     return
   end
-  mp.set_property("framedrop", "vo")
   if o.hdr == "yes" then
     mp.set_property("target-colorspace-hint", "yes")
     o.hold = "yes"
@@ -313,7 +312,6 @@ mp.register_event("file-loaded", function()
   holds = 0
   scrubbing = false
   saved_vf = ""
-  if o.svp ~= "yes" then mp.set_property("framedrop", "vo") end
   apply()
   schedule()
 end)

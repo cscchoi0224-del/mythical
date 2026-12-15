@@ -260,11 +260,16 @@ fn svp_play_args(body: &PlayBody, playlist: &str, host: &PlayerHost) -> Vec<Stri
     }
     let mut args = vec![
         "--input-ipc-server=mpvpipe".into(),
-        "--hwdec=auto-copy".into(),
+        "--hwdec=d3d11va".into(),
         "--hwdec-codecs=all".into(),
+        "--vd-lavc-dr=yes".into(),
         "--hr-seek-framedrop=no".into(),
         "--no-resume-playback".into(),
         "--cache=yes".into(),
+        "--demuxer-max-bytes=512MiB".into(),
+        "--demuxer-readahead-secs=30".into(),
+        "--framedrop=no".into(),
+        "--video-sync=audio".into(),
         "--force-window=yes".into(),
         "--focus-on=open".into(),
         "--ontop=yes".into(),
@@ -294,7 +299,7 @@ pub fn build_args(body: &PlayBody, playlist: &str, safe: bool, host: &PlayerHost
     let hdr = !safe && body.hdr == Some(true);
     let gpu_api = gpu_api_of(body);
     let svp = want_svp(body, host);
-    let hwdec = if svp { "d3d11va-copy" } else { "d3d11va" };
+    let hwdec = "d3d11va";
     let forced_api = !safe && (body.hdr == Some(true) || body.super_resolution == Some(true) || body.dlss5 == Some(true));
     let vo = if svp {
         "gpu"
@@ -313,7 +318,7 @@ pub fn build_args(body: &PlayBody, playlist: &str, safe: bool, host: &PlayerHost
         "--cache=yes".into(),
         "--demuxer-max-bytes=512MiB".into(),
         "--demuxer-readahead-secs=30".into(),
-        "--framedrop=vo".into(),
+        "--framedrop=no".into(),
         "--video-sync=audio".into(),
         "--force-window=yes".into(),
         "--focus-on=open".into(),
@@ -509,7 +514,12 @@ mod tests {
         let mut host = host_with(&["C:/Program Files/SVP 4/mpv64/mpv.exe", "C:/mythical/phoenix-sr.lua", "C:/mythical/shaders/hdeband.glsl"]);
         host.svp_mpv = "C:/Program Files/SVP 4/mpv64/mpv.exe".into();
         let on = build_args(&PlayBody { hdr: Some(true), ..PlayBody::default() }, "list.m3u", false, &host);
-        assert!(has(&on, "--hwdec=auto-copy"));
+        assert!(has(&on, "--hwdec=d3d11va"));
+        assert!(has(&on, "--demuxer-max-bytes=512MiB"));
+        assert!(has(&on, "--demuxer-readahead-secs=30"));
+        assert!(has(&on, "--framedrop=no"));
+        assert!(!has(&on, "--hwdec=auto-copy"));
+        assert!(!has(&on, "--framedrop=vo"));
         assert!(has(&on, "--vo=gpu-next"));
         assert!(on.iter().any(|item| item.contains("phoenix-sr-svp=yes") && item.contains("phoenix-sr-hdr=yes")));
         let off = PlayBody { picture_rev: Some(2), interpolate: Some(false), ..PlayBody::default() };

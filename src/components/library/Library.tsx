@@ -2959,7 +2959,8 @@ export function Library() {
 			urls: result.links.map((link) => link.url),
 			titles: result.links.map(() => file.name),
 			theme,
-			...picturePayload()
+			...picturePayload(),
+			referrer: "https://mypikpak.com/"
 		};
 		if (where === "page") {
 			showPagePlayer(file, result.links[0].url);
@@ -3288,7 +3289,8 @@ export function Library() {
 			urls: ordered.map((link) => link.url),
 			titles: ordered.map(titleOf),
 			theme,
-			...picturePayload()
+			...picturePayload(),
+			referrer: "https://mypikpak.com/"
 		};
 		const local = await desktopPlay(payload);
 		if (local?.ok) {
