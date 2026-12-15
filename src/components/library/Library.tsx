@@ -51,7 +51,7 @@ import { TagFilter } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
-import { forgetCover, pinAsFile, readCovers, readHand, readSlidePref, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
+import { forgetCover, pinAsFile, readCovers, readHand, readRatings, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { arrange, isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
 import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
@@ -211,6 +211,8 @@ export function Library() {
 	const [cloudOpen, setCloudOpen] = useState(false);
 	const [recSnapshot, setRecSnapshot] = useState([]);
 	const [recReady, setRecReady] = useState(false);
+	const [recHint, setRecHint] = useState("");
+	const [rateRev, setRateRev] = useState(0);
 	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
 	const onlineGen = useRef(0);
@@ -1283,8 +1285,7 @@ export function Library() {
 			const slide = readSlidePref();
 			setSlideAuto(slide.auto);
 			setSlidePace(slide.pace);
-			writeStars({});
-			setStarBook({});
+			setStarBook(readStars());
 			const raw = readTagBook();
 			const book = localizeTagBook(raw);
 			if (book !== raw) writeTagBook(book);
@@ -1293,6 +1294,11 @@ export function Library() {
 			setCovers(readCovers());
 			setPrefsReady(true);
 		}, 80);
+	}, []);
+	useEffect(() => {
+		const bump = () => setRateRev((value) => value + 1);
+		window.addEventListener("mythical-ratings", bump);
+		return () => window.removeEventListener("mythical-ratings", bump);
 	}, []);
 	useEffect(() => {
 		let cancel = false;
@@ -1534,12 +1540,18 @@ export function Library() {
 			if (!cloudOpen && homeLocalDone) {
 				setRecSnapshot([]);
 				setRecReady(true);
+				setRecHint("");
 			}
 			return;
 		}
-		setRecSnapshot(presentFiles(recommendLibrary(pool, tagBook), tagBook, "home", [], "", "keep"));
+		const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
+		const presented = presentFiles(picked.files, tagBook, "home", [], "", "keep");
+		const order = new Map(picked.files.map((file, index) => [file.id, index]));
+		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+		setRecSnapshot(presented);
 		setRecReady(true);
-	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook]);
+		setRecHint(picked.mode === "shelf" ? "還沒有收藏、評分或標籤，先按類型錯開排了這些。收藏或評分之後會按你的口味排。" : "");
+	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, rateRev]);
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
@@ -4011,6 +4023,9 @@ export function Library() {
 							children: label
 						}, id))
 					]
+					}) : null, frameView === "home" && contentLane === "rec" && recHint ? /* @__PURE__ */ jsx("p", {
+						className: "text-center text-xs text-mist",
+						children: recHint
 					}) : null, frameView === "home" && contentLane === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
 						ownedNames: files.concat(homeLocal).map((file) => file?.name || ""),
 						onOpenLibrary: (code) => {

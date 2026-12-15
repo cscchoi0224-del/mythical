@@ -176,4 +176,5 @@ export function writeRating(key: string, score: number) {
   else delete all[key];
   rateCache = all;
   localStorage.setItem(RATE_KEY, JSON.stringify(all));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-ratings"));
 }
