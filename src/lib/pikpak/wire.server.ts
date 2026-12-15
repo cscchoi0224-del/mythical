@@ -839,7 +839,7 @@ const searchIndex = new Map();
 const searchLoads = new Map();
 const searchSaves = new Map();
 function emptyBucket() {
-	return { byId: new Map(), pending: [], queued: new Set(), done: new Set(), running: false, at: Date.now() };
+	return { byId: new Map(), pending: [], queued: new Set(), done: new Set(), running: false, at: Date.now(), nextSeq: 0 };
 }
 function indexFile(userId) {
 	const safe = String(userId || "user").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "user";
@@ -863,34 +863,47 @@ function packSearchFile(file) {
 		height: file.height || 0,
 		starred: Boolean(file.starred),
 		parentId: file.parentId || "",
-		platform: file.platform || ""
+		platform: file.platform || "",
+		seq: Number(file.seq) || 0
 	};
 }
-const INDEX_VERSION = 3;
+const INDEX_VERSION = 4;
 async function loadBucket(userId) {
 	try {
 		const data = JSON.parse(await readFile(indexFile(userId), "utf8"));
 		const bucket = emptyBucket();
 		const fresh = Number(data.version) === INDEX_VERSION;
 		bucket.at = Number(data.at) || Date.now();
+		let nextSeq = 0;
 		if (fresh) {
 			for (const id of data.done || []) {
 				if (id === "" || typeof id === "string") bucket.done.add(id);
 			}
 			for (const job of data.pending || []) {
 				if (!job || typeof job.id !== "string") continue;
-				bucket.pending.push({ id: job.id, token: String(job.token || "") });
+				bucket.pending.push({ id: job.id, token: String(job.token || ""), fails: Number(job.fails) || 0 });
 				bucket.queued.add(job.id);
 			}
 		} else {
-			bucket.pending.push({ id: "", token: "" });
+			bucket.pending.push({ id: "", token: "", fails: 0 });
 			bucket.queued.add("");
 		}
 		for (const file of data.files || []) {
 			if (!file?.id || !file?.name) continue;
+			const seq = Number(file.seq) || 0;
+			if (seq > nextSeq) nextSeq = seq;
 			bucket.byId.set(file.id, file);
 			if (fresh && file.kind === "drive#folder") bucket.queued.add(file.id);
 		}
+		let assigned = false;
+		for (const file of bucket.byId.values()) {
+			if (Number(file.seq) > 0) continue;
+			nextSeq += 1;
+			file.seq = nextSeq;
+			assigned = true;
+		}
+		bucket.nextSeq = nextSeq;
+		bucket.seqFilled = assigned;
 		if (fresh) for (const id of bucket.done) bucket.queued.add(id);
 		return bucket;
 	} catch {
@@ -903,7 +916,7 @@ async function writeBucket(userId, bucket) {
 		version: INDEX_VERSION,
 		at: bucket.at,
 		done: [...bucket.done],
-		pending: bucket.pending.map((job) => ({ id: job.id, token: job.token || "" })),
+		pending: bucket.pending.map((job) => ({ id: job.id, token: job.token || "", fails: Number(job.fails) || 0 })),
 		files: [...bucket.byId.values()].map(packSearchFile)
 	});
 	await mkdir(path.dirname(file), { recursive: true });
@@ -927,6 +940,7 @@ async function searchBucket(userId) {
 		loading = loadBucket(userId).then((bucket) => {
 			searchIndex.set(userId, bucket);
 			searchLoads.delete(userId);
+			if (bucket.seqFilled) scheduleSave(userId, bucket);
 			return bucket;
 		});
 		searchLoads.set(userId, loading);
@@ -935,8 +949,22 @@ async function searchBucket(userId) {
 }
 function queueFolder(bucket, id) {
 	if (bucket.done.has(id) || bucket.queued.has(id)) return;
-	bucket.pending.push({ id, token: "" });
+	bucket.pending.push({ id, token: "", fails: 0 });
 	bucket.queued.add(id);
+}
+function rememberFile(bucket, file) {
+	const prev = bucket.byId.get(file.id);
+	if (prev) {
+		if (!file.thumbnailLink && prev.thumbnailLink) file.thumbnailLink = prev.thumbnailLink;
+		if (!file.thumbAlt && prev.thumbAlt) file.thumbAlt = prev.thumbAlt;
+		file.seq = Number(prev.seq) || 0;
+	}
+	if (!Number(file.seq)) {
+		bucket.nextSeq = (Number(bucket.nextSeq) || 0) + 1;
+		file.seq = bucket.nextSeq;
+	}
+	bucket.byId.set(file.id, file);
+	if (file.kind === "drive#folder") queueFolder(bucket, file.id);
 }
 function searchQuery(input) {
 	const pick = input.searchFilter || "";
@@ -1015,6 +1043,40 @@ function readCursor(token) {
 function writeCursor(file, query) {
 	return `walk:${encodeURIComponent(JSON.stringify(rankKey(file, query)))}`;
 }
+function readSeq(token) {
+	const match = /^walk:seq:(\d+)$/.exec(String(token || ""));
+	return match ? Number(match[1]) || 0 : 0;
+}
+function pagingMode(bucket, token) {
+	const raw = String(token || "");
+	if (raw.startsWith("walk:seq:")) return "seq";
+	// 索引還沒走完時，排序游標會把後來才掃到、但比較新的檔案永遠丟掉。
+	if (bucket.pending.length) return "seq";
+	return "rank";
+}
+function takeSeq(bucket, query, rootId, after, limit) {
+	const hits = [];
+	for (const file of bucket.byId.values()) {
+		const seq = Number(file.seq) || 0;
+		if (seq <= after) continue;
+		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
+		hits.push(file);
+	}
+	hits.sort((a, b) => Number(a.seq) - Number(b.seq));
+	const files = hits.slice(0, limit);
+	return { files, more: hits.length > limit || bucket.pending.length > 0 };
+}
+function enoughSeq(bucket, query, rootId, after, limit) {
+	let count = 0;
+	for (const file of bucket.byId.values()) {
+		const seq = Number(file.seq) || 0;
+		if (seq <= after) continue;
+		if (!underFolder(bucket, file, rootId) || !pikpakHit(file, query)) continue;
+		count += 1;
+		if (count >= limit) return true;
+	}
+	return false;
+}
 function nextWalk(page, query, input) {
 	if (!page.more) return "";
 	const last = page.files[page.files.length - 1];
@@ -1088,7 +1150,7 @@ function withPlace(bucket, files) {
 }
 async function listFolderPage(creds, parentId, pageToken) {
 	const params = {
-		limit: "500",
+		limit: "100",
 		with_audit: "true",
 		thumbnail_size: "SIZE_LARGE",
 		filters: JSON.stringify({
@@ -1128,26 +1190,41 @@ async function searchDeep(input) {
 	const rootId = input.inFolder && input.parentId ? input.parentId : "";
 	queueFolder(bucket, rootId);
 	const query = searchQuery(input);
-	const cursor = readCursor(input.pageToken);
+	const token = String(input.pageToken || "");
+	const mode = pagingMode(bucket, token);
+	const seqAfter = mode === "seq" ? readSeq(token) : 0;
+	const cursor = mode === "rank" ? readCursor(token) : null;
 	const limit = Math.min(100, Math.max(1, Number(input.limit) || 48));
-	const take = () => topHits(bucket, query, rootId, cursor, limit);
+	const take = () => mode === "seq" ? takeSeq(bucket, query, rootId, seqAfter, limit) : topHits(bucket, query, rootId, cursor, limit);
+	const filled = () => mode === "seq" ? enoughSeq(bucket, query, rootId, seqAfter, limit) : enoughHits(bucket, query, rootId, cursor, limit);
+	const pageTokenFor = (page) => {
+		if (!page.more) return "";
+		if (mode === "seq") {
+			const last = page.files[page.files.length - 1];
+			const seq = last ? Number(last.seq) || seqAfter : seqAfter;
+			return `walk:seq:${seq}`;
+		}
+		return nextWalk(page, query, input);
+	};
 	if (bucket.running) {
 		const page = take();
 		return {
 			ok: true,
 			files: withPlace(bucket, page.files),
-			nextPageToken: nextWalk(page, query, input),
+			nextPageToken: pageTokenFor(page),
 			creds
 		};
 	}
 	bucket.running = true;
 	const started = Date.now();
-	const budget = cursor ? 1600 : 2800;
+	const follow = Boolean(token);
+	const budget = follow ? 5000 : 2800;
+	const hopCap = follow ? 80 : 24;
 	let hops = 0;
 	let failure = null;
 	try {
-	while (bucket.pending.length && Date.now() - started < budget && hops < 24) {
-		if (enoughHits(bucket, query, rootId, cursor, limit)) break;
+	while (bucket.pending.length && Date.now() - started < budget && hops < hopCap) {
+		if (filled()) break;
 		const batch = bucket.pending.splice(0, 4);
 		hops += batch.length;
 		const pages = await Promise.all(batch.map((job) => listFolderPage(creds, job.id, job.token)));
@@ -1155,23 +1232,22 @@ async function searchDeep(input) {
 			const page = pages[i];
 			const job = batch[i];
 			if (!page?.ok) {
-				if (page?.code === "auth" || page?.code === "captcha") return page;
-				failure = page;
-				bucket.done.add(job.id);
+				if (page?.code === "auth" || page?.code === "captcha") {
+					for (let j = batch.length - 1; j >= i; j -= 1) bucket.pending.unshift(batch[j]);
+					return page;
+				}
+				job.fails = (Number(job.fails) || 0) + 1;
+				if (job.fails < 2) bucket.pending.push(job);
+				else {
+					failure = page;
+					bucket.done.add(job.id);
+				}
 				continue;
 			}
 			creds = page.creds || creds;
 			if (!page.nextPageToken) bucket.done.add(job.id);
-			else bucket.pending.push({ id: job.id, token: page.nextPageToken });
-			for (const file of page.files) {
-				const prev = bucket.byId.get(file.id);
-				if (prev) {
-					if (!file.thumbnailLink && prev.thumbnailLink) file.thumbnailLink = prev.thumbnailLink;
-					if (!file.thumbAlt && prev.thumbAlt) file.thumbAlt = prev.thumbAlt;
-				}
-				bucket.byId.set(file.id, file);
-				if (file.kind === "drive#folder") queueFolder(bucket, file.id);
-			}
+			else bucket.pending.push({ id: job.id, token: page.nextPageToken, fails: 0 });
+			for (const file of page.files) rememberFile(bucket, file);
 		}
 	}
 	} finally {
@@ -1182,7 +1258,7 @@ async function searchDeep(input) {
 		}
 	}
 	const page = take();
-	const nextPageToken = nextWalk(page, query, input);
+	const nextPageToken = pageTokenFor(page);
 	if (!page.files.length && failure && !bucket.byId.size) return failure;
 	return {
 		ok: true,

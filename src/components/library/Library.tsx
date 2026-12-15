@@ -703,14 +703,18 @@ export function Library() {
 				noteAuth(result);
 				if (!result.ok) return;
 				if (result.creds) hunt.creds = result.creds;
+				const previous = hunt.token;
 				hunt.token = result.nextPageToken || "";
 				const found = result.files ?? [];
-				if (!found.length && hunt.token.startsWith("walk:") && (hunt.emptyRuns || 0) < 8) {
-					hunt.emptyRuns = (hunt.emptyRuns || 0) + 1;
-					chained = true;
-					hunt.busy = false;
-					void moreCloud();
-					return;
+				if (!found.length && hunt.token.startsWith("walk:")) {
+					if (hunt.token === previous) hunt.emptyRuns = (hunt.emptyRuns || 0) + 1;
+					else hunt.emptyRuns = 0;
+					if ((hunt.emptyRuns || 0) < 40) {
+						chained = true;
+						hunt.busy = false;
+						void moreCloud();
+						return;
+					}
 				}
 				setSearchHits((current) => mergeFiles(current, found));
 				if (!hunt.token) searchPage.current = null;
@@ -723,7 +727,7 @@ export function Library() {
 			return;
 		}
 		const page = cloudPage.current;
-		if (!page || page.done || page.busy || !page.token || page.id !== requestId.current) return;
+		if (!page || page.done || page.busy || page.hold || !page.token || page.id !== requestId.current) return;
 		page.busy = true;
 		setLocalPaging(true);
 		let chained = false;
@@ -749,15 +753,18 @@ export function Library() {
 			const seen = new Set(filesRef.current.map((file) => file.id));
 			const fresh = found.filter((file) => file?.id && !seen.has(file.id));
 			const token = result.nextPageToken || "";
-			if (!fresh.length && token.startsWith("walk:") && (page.emptyRuns || 0) < 12) {
-				page.emptyRuns = (page.emptyRuns || 0) + 1;
-				if (token !== "walk:1") page.token = token;
-				chained = true;
-				page.busy = false;
-				window.setTimeout(() => {
-					if (cloudPage.current === page) void moreCloud();
-				}, 120);
-				return;
+			if (!fresh.length && token.startsWith("walk:")) {
+				if (token === page.token) page.emptyRuns = (page.emptyRuns || 0) + 1;
+				else page.emptyRuns = 0;
+				if (!page.hold && (page.emptyRuns || 0) < 48) {
+					if (token !== "walk:1") page.token = token;
+					chained = true;
+					page.busy = false;
+					window.setTimeout(() => {
+						if (cloudPage.current === page) void moreCloud();
+					}, 120);
+					return;
+				}
 			}
 			page.emptyRuns = 0;
 			page.token = token;
@@ -774,6 +781,16 @@ export function Library() {
 			if (page.done) {
 				cloudPage.current = null;
 				setCloudOpen(false);
+			} else if (!page.hold && token.startsWith("walk:") && page.scope === "all") {
+				page.walks = (page.walks || 0) + 1;
+				if (page.walks < 800) {
+					chained = true;
+					page.busy = false;
+					window.setTimeout(() => {
+						if (cloudPage.current === page) void moreCloud();
+					}, 60);
+					return;
+				}
 			}
 		} catch (error) {
 			if (listAbort.current?.signal.aborted || error?.name === "AbortError") return;
@@ -812,7 +829,7 @@ export function Library() {
 				let token = "";
 				let all = [];
 				try {
-					for (let round = 0; round < 8 && seq === searchSeq.current; round += 1) {
+					for (let round = 0; round < 40 && seq === searchSeq.current; round += 1) {
 						const result = await pikpakList({
 							data: {
 								creds: credsNow,
@@ -1126,6 +1143,7 @@ export function Library() {
 			setSettled(true);
 			setReadyKey(navKey);
 			remember(!token);
+			if ((view === "all" || view === "home") && token.startsWith("walk:")) void moreCloud();
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
 				if (shown?.files.length) onIdle(() => {
@@ -3094,8 +3112,69 @@ export function Library() {
 		setNote("");
 	}
 	async function playList(mode) {
-		const videos = gridFiles.filter(isVideo);
-		const images = gridFiles.filter((file) => file.kind === "drive#file" && !isVideo(file) && (isImage(file) || file.thumbnailLink || file.localFile));
+		let pool = gridFiles;
+		if (mode === "shuffle" && view === "all") {
+			const page = cloudPage.current;
+			if (page?.token?.startsWith("walk:")) {
+				page.hold = true;
+				for (let wait = 0; wait < 80 && page.busy; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+				setNote("正在讀取全部影片…");
+				page.busy = true;
+				let token = page.token;
+				let credsNow = page.creds;
+				let emptyRuns = 0;
+				let merged = filesRef.current.slice();
+				try {
+					for (let round = 0; round < 500 && token; round += 1) {
+						const result = await pikpakList({
+							data: {
+								creds: credsNow,
+								parentId: page.parent,
+								scope: page.scope,
+								pages: 1,
+								pageToken: token,
+								order: orderOf(page.sort),
+								limit: LIST_LIMIT,
+								thumb: "medium"
+							}
+						});
+						noteAuth(result);
+						if (!result.ok) break;
+						if (result.creds) {
+							credsNow = result.creds;
+							page.creds = result.creds;
+						}
+						const found = result.files ?? [];
+						const next = result.nextPageToken || "";
+						if (!found.length) {
+							if (next === token) emptyRuns += 1;
+							else emptyRuns = 0;
+							token = next;
+							if (!String(token).startsWith("walk:") || emptyRuns >= 48) break;
+							continue;
+						}
+						emptyRuns = 0;
+						merged = mergeFiles(merged, found);
+						token = next;
+						if (round % 4 === 3) setNote(`正在讀取全部影片… ${merged.filter(isVideo).length}`);
+					}
+				} finally {
+					page.hold = false;
+					page.token = token || "";
+					page.done = !page.token;
+					page.busy = false;
+					if (page.done) {
+						cloudPage.current = null;
+						setCloudOpen(false);
+					}
+					publishList(listCache.current, page.navKey, merged, page.done);
+					setFiles(merged);
+				}
+				pool = merged.filter((file) => keepKind(file, fileKind));
+			}
+		}
+		const videos = pool.filter(isVideo);
+		const images = pool.filter((file) => file.kind === "drive#file" && !isVideo(file) && (isImage(file) || file.thumbnailLink || file.localFile));
 		if (!videos.length) {
 			if (!images.length) {
 				setNote("沒有可播放的影片或圖片。");
@@ -3163,27 +3242,41 @@ export function Library() {
 		}
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
-		const ids = queue.filter((file) => !file.local && !file.online).slice(0, 40).map((file) => file.id);
+		const ids = queue.filter((file) => !file.local && !file.online).map((file) => file.id);
 		if (!ids.length) {
 			setNote(queue.some((file) => file.online) ? "線上影片請點開單部。" : "沒有可播放的雲端影片。");
 			return;
 		}
 		setBusy(true);
 		setNote("正在取得直鏈…");
-		const result = await pikpakOriginals({ data: {
-			creds,
-			fileIds: ids
-		} });
-		noteAuth(result);
-		setBusy(false);
-		if (!result.ok || !result.links?.length) {
-			setNote(result.message || "沒有拿到任何原檔直鏈。");
+		const links = [];
+		let failure = "";
+		try {
+			for (let start = 0; start < ids.length; start += 40) {
+				setNote(`正在取得直鏈… ${Math.min(start + 40, ids.length)}/${ids.length}`);
+				const result = await pikpakOriginals({ data: {
+					creds: useShelf.getState().creds ?? creds,
+					fileIds: ids.slice(start, start + 40)
+				} });
+				noteAuth(result);
+				if (!result.ok) {
+					failure = result.message || "沒有拿到任何原檔直鏈。";
+					break;
+				}
+				for (const link of result.links ?? []) if (link?.id && link.url) links.push(link);
+			}
+		} finally {
+			setBusy(false);
+		}
+		if (!links.length) {
+			setNote(failure || "沒有拿到任何原檔直鏈。");
 			return;
 		}
 		const titleOf = (link) => queue.find((file) => file.id === link.id)?.name ?? "影片";
+		const ordered = ids.map((id) => links.find((link) => link.id === id)).filter(Boolean);
 		const payload = {
-			urls: result.links.map((link) => link.url),
-			titles: result.links.map(titleOf),
+			urls: ordered.map((link) => link.url),
+			titles: ordered.map(titleOf),
 			theme,
 			...picturePayload()
 		};
@@ -3193,7 +3286,7 @@ export function Library() {
 			return;
 		}
 		setWebPlay({
-			items: result.links.map((link) => ({
+			items: ordered.map((link) => ({
 				url: link.url,
 				title: titleOf(link),
 				blob: false
