@@ -783,9 +783,9 @@ export function Library() {
 			if (page.done) {
 				cloudPage.current = null;
 				setCloudOpen(false);
-			} else if (!page.hold && token.startsWith("walk:") && page.scope === "all") {
+			} else if (!page.hold && token && page.scope === "all") {
 				page.walks = (page.walks || 0) + 1;
-				if (page.walks < 800) {
+				if (page.walks < 8000) {
 					chained = true;
 					page.busy = false;
 					window.setTimeout(() => {
@@ -1137,7 +1137,7 @@ export function Library() {
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
-				if ((view === "all" || view === "home") && token.startsWith("walk:")) void moreCloud();
+				if ((view === "all" || view === "home") && token) void moreCloud();
 				return;
 			}
 			listCache.current.set(navKey, { files: incoming, done: !token });
@@ -1145,7 +1145,7 @@ export function Library() {
 			setSettled(true);
 			setReadyKey(navKey);
 			remember(!token);
-			if ((view === "all" || view === "home") && token.startsWith("walk:")) void moreCloud();
+			if ((view === "all" || view === "home") && token) void moreCloud();
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
 				if (shown?.files.length) onIdle(() => {
@@ -1550,7 +1550,7 @@ export function Library() {
 		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
 		setRecSnapshot(presented);
 		setRecReady(true);
-		setRecHint(picked.mode === "shelf" ? "還沒有收藏、評分或標籤，先按類型錯開排了這些。收藏或評分之後會按你的口味排。" : "");
+		setRecHint(picked.mode === "keep" ? "還沒有收藏、評分或標籤，先照原順序顯示全部。收藏或評分之後會按口味排。" : "");
 	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, rateRev]);
 	useEffect(() => {
 		const node = photoStage.current;

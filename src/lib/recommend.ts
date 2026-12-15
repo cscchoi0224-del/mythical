@@ -126,18 +126,6 @@ export function rankByTaste<T>(items: T[], tags: (item: T) => string[], taste: T
     .map((row) => row.item);
 }
 
-function libraryTags<T extends { id?: string; local?: boolean; localPath?: string; key?: string }>(file: T, index: FilmIndex) {
-  const film = index.byKey.get(filmKey(file)) || (file.id ? index.byId.get(String(file.id)) : undefined);
-  if (!film) return [];
-  const tags: string[] = [];
-  for (const id of film.tagIds) {
-    const name = index.names.get(id);
-    if (name) tags.push(name);
-  }
-  if (film.shelf) tags.push(film.shelf);
-  return tags;
-}
-
 type FilmIndex = {
   byKey: Map<string, { id: string; key: string; tagIds: string[]; shelf: string }>;
   byId: Map<string, { id: string; key: string; tagIds: string[]; shelf: string }>;
@@ -154,26 +142,20 @@ function indexFilms(book: TagBook): FilmIndex {
   return index;
 }
 
-export function rankLibrary<T extends { id: string; local?: boolean; localPath?: string; key?: string }>(files: T[], book: TagBook) {
-  const taste = tasteFromBook(book);
-  const index = indexFilms(book);
-  return rankByTaste(files, (file) => libraryTags(file, index), taste);
-}
-
 type RecFile = { id: string; local?: boolean; localPath?: string; key?: string; starred?: boolean };
 
-const SHELF_COMMON = 0.55;
-const SHELF_PICKS = 48;
-const SHELF_TAIL = 12;
+/** 片庫依口味排序，一部都不拿掉。分數相同就留在原來的位置。 */
+export function rankLibrary<T extends RecFile>(files: T[], book: TagBook) {
+  return recommendLibrary(files, book).files;
+}
 
-function mixId(id: string) {
-  let hash = 2166136261;
-  const text = String(id || "");
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
+/** 超過一半的庫都是同一個類型時開始降權，但不歸零、也不排除。 */
+const SHELF_COMMON = 0.55;
+
+function soften(share: number) {
+  if (!(share > SHELF_COMMON)) return 1;
+  const extra = (share - SHELF_COMMON) / (1 - SHELF_COMMON);
+  return 1 - extra * 0.65;
 }
 
 function lookupFilm<T extends RecFile>(file: T, index: FilmIndex) {
@@ -182,6 +164,7 @@ function lookupFilm<T extends RecFile>(file: T, index: FilmIndex) {
 
 type Profile<T> = {
   file: T;
+  index: number;
   tags: string[];
   shelf: string;
   rate: number;
@@ -190,6 +173,7 @@ type Profile<T> = {
 
 function profileOf<T extends RecFile>(
   file: T,
+  indexAt: number,
   index: FilmIndex,
   stars: Record<string, boolean>,
   rates: Record<string, number>,
@@ -208,58 +192,25 @@ function profileOf<T extends RecFile>(
     || (film && (stars[film.id] || stars[film.key]))
     || stars[String(file.id || "")],
   );
-  return { file, tags, shelf: (film?.shelf || "").trim().toLowerCase(), rate, starred };
+  return { file, index: indexAt, tags, shelf: (film?.shelf || "").trim().toLowerCase(), rate, starred };
 }
 
-function idf(count: number, total: number) {
-  return Math.log((total + 1) / (count + 1)) + 1;
-}
-
-/** 沒有個人口味時，按類型錯開，不要沿用雲端讀取順序。 */
-function mixByShelf<T extends RecFile>(profiles: Profile<T>[], skip: Set<string>, limit: number, common?: Map<string, number>) {
-  const groups = new Map<string, T[]>();
-  for (const row of profiles) {
-    if (!row.shelf || (row.rate > 0 && row.rate <= 2)) continue;
-    if (common && (common.get(row.shelf) || 0) >= SHELF_COMMON) continue;
-    const id = String(row.file.id || "");
-    if (skip.has(id)) continue;
-    const list = groups.get(row.shelf) || [];
-    list.push(row.file);
-    groups.set(row.shelf, list);
-  }
-  if (!groups.size) return [];
-  for (const list of groups.values()) list.sort((a, b) => mixId(String(a.id)) - mixId(String(b.id)));
-  const keys = [...groups.keys()].sort((a, b) => (groups.get(a)!.length - groups.get(b)!.length) || a.localeCompare(b, "zh-Hant"));
-  const mixed: T[] = [];
-  let hop = true;
-  while (hop && mixed.length < limit) {
-    hop = false;
-    for (const key of keys) {
-      const list = groups.get(key)!;
-      if (!list.length) continue;
-      const next = list.shift();
-      if (!next) continue;
-      mixed.push(next);
-      hop = true;
-      if (mixed.length >= limit) break;
-    }
-  }
-  return mixed;
-}
-
-/** 只留下跟口味有關的作品。收藏和評分在前；大批相同的類型不會整庫照抄。 */
+/**
+ * 依收藏、評分、標籤和類型把整份片庫排序。
+ * 常見類型只降權。低分排到後面，但仍留在清單裡。沒有口味時維持原順序。
+ */
 export function recommendLibrary<T extends RecFile>(
   files: T[],
   book: TagBook,
   stars?: Record<string, boolean>,
   rates?: Record<string, number>,
-): { files: T[]; mode: "taste" | "shelf" | "empty" } {
+): { files: T[]; mode: "taste" | "keep" } {
   const starBook = { ...(stars || readStars()) };
   for (const file of files) if (file?.starred && file.id) starBook[String(file.id)] = true;
   const rateBook = rates || readRatings();
   const taste = tasteFromBook(book, starBook, rateBook);
   const index = indexFilms(book);
-  const profiles = files.map((file) => profileOf(file, index, starBook, rateBook));
+  const profiles = files.map((file, indexAt) => profileOf(file, indexAt, index, starBook, rateBook));
   const shelfCount = new Map<string, number>();
   const tagCount = new Map<string, number>();
   let classified = 0;
@@ -271,77 +222,35 @@ export function recommendLibrary<T extends RecFile>(
     if (!row.tags.length) continue;
     for (const tag of new Set(row.tags)) tagCount.set(tag, (tagCount.get(tag) || 0) + 1);
   }
-  const primary: { file: T; score: number }[] = [];
-  const shelfTail = new Map<string, { file: T; score: number }[]>();
-  for (const row of profiles) {
-    if (row.rate > 0 && row.rate <= 2) continue;
-    const personal = row.starred || row.rate >= 3;
+  const total = Math.max(profiles.length, 1);
+  const ranked = profiles.map((row) => {
     let score = 0;
-    if (row.starred) score += 100;
-    if (row.rate >= 3) score += row.rate * 12;
-    let tagHit = false;
+    if (row.starred) score += 50;
+    if (row.rate >= 1) score += (row.rate - 3) * 12;
     for (const tag of row.tags) {
       const pref = taste.get(tag) || 0;
-      if (pref <= 0) continue;
-      const share = profiles.length ? (tagCount.get(tag) || 0) / profiles.length : 1;
-      if (share >= SHELF_COMMON) continue;
-      tagHit = true;
-      score += pref * idf(tagCount.get(tag) || 1, Math.max(profiles.length, 1)) * 2;
+      if (!pref) continue;
+      score += pref * soften((tagCount.get(tag) || 0) / total);
     }
-    const share = row.shelf && classified ? (shelfCount.get(row.shelf) || 0) / classified : 1;
-    const shelfPref = row.shelf ? taste.get(row.shelf) || 0 : 0;
-    const shelfHit = Boolean(row.shelf) && shelfPref > 0 && share < SHELF_COMMON;
-    if (shelfHit) score += shelfPref * idf(shelfCount.get(row.shelf) || 1, Math.max(classified, 1));
-    if (!personal && !tagHit && !shelfHit) continue;
-    if (score <= 0 && !personal) continue;
-    if (!personal && !tagHit && shelfHit && row.shelf) {
-      const bucket = shelfTail.get(row.shelf) || [];
-      bucket.push({ file: row.file, score });
-      shelfTail.set(row.shelf, bucket);
-      continue;
-    }
-    primary.push({ file: row.file, score });
-  }
-  primary.sort((a, b) => b.score - a.score || mixId(String(a.file.id)) - mixId(String(b.file.id)));
-  const picked = primary.map((row) => row.file);
-  const seen = new Set(picked.map((file) => String(file.id)));
-  if (shelfTail.size) {
-    for (const bucket of shelfTail.values()) {
-      bucket.sort((a, b) => b.score - a.score || mixId(String(a.file.id)) - mixId(String(b.file.id)));
-    }
-    const keys = [...shelfTail.keys()].sort((a, b) => a.localeCompare(b, "zh-Hant"));
-    const cursors = new Map(keys.map((key) => [key, 0]));
-    let hop = true;
-    let added = 0;
-    while (hop && added < SHELF_TAIL * keys.length) {
-      hop = false;
-      for (const key of keys) {
-        const bucket = shelfTail.get(key)!;
-        let cursor = cursors.get(key) || 0;
-        while (cursor < bucket.length && seen.has(String(bucket[cursor].file.id))) cursor += 1;
-        if (cursor >= bucket.length || cursor >= SHELF_TAIL) {
-          cursors.set(key, cursor);
-          continue;
-        }
-        picked.push(bucket[cursor].file);
-        seen.add(String(bucket[cursor].file.id));
-        cursors.set(key, cursor + 1);
-        added += 1;
-        hop = true;
+    if (row.shelf) {
+      const pref = taste.get(row.shelf) || 0;
+      if (pref) {
+        const share = classified ? (shelfCount.get(row.shelf) || 0) / classified : 1;
+        score += pref * soften(share);
       }
     }
-  }
-  if (picked.length >= 8) return { files: picked, mode: "taste" };
-  const shares = new Map([...shelfCount].map(([key, count]) => [key, classified ? count / classified : 1]));
-  const filler = picked.length
-    ? mixByShelf(profiles, seen, SHELF_PICKS - picked.length, shares)
-    : mixByShelf(profiles, seen, SHELF_PICKS);
-  if (picked.length || filler.length) {
-    return { files: picked.concat(filler), mode: picked.length ? "taste" : "shelf" };
-  }
-  return { files: [], mode: "empty" };
+    return { ...row, score };
+  });
+  ranked.sort((a, b) => {
+    const diff = b.score - a.score;
+    if (Math.abs(diff) > 1e-9) return diff;
+    return a.index - b.index;
+  });
+  const tasted = ranked.some((row) => Math.abs(row.score) > 1e-9);
+  return { files: ranked.map((row) => row.file), mode: tasted ? "taste" : "keep" };
 }
 
+/** 探索頁用同一套口味去對演員和片商，不排序使用者自己的片庫。 */
 export function rankDiscover<T extends { id: string; actresses?: string[]; maker?: string }>(items: T[], book: TagBook) {
   const taste = tasteFromBook(book);
   return rankByTaste(items, (item) => (item.actresses || []).concat(item.maker || ""), taste);
