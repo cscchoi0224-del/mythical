@@ -3116,19 +3116,19 @@ export function Library() {
 	}
 	async function playList(mode) {
 		let pool = gridFiles;
-		if (mode === "shuffle" && view === "all") {
+		if (mode === "shuffle" && view === "all" && gridFiles.filter(isVideo).length < 80) {
 			const page = cloudPage.current;
 			if (page?.token?.startsWith("walk:")) {
 				page.hold = true;
 				for (let wait = 0; wait < 80 && page.busy; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-				setNote("正在讀取全部影片…");
+				setNote("正在讀取影片…");
 				page.busy = true;
 				let token = page.token;
 				let credsNow = page.creds;
 				let emptyRuns = 0;
 				let merged = filesRef.current.slice();
 				try {
-					for (let round = 0; round < 500 && token; round += 1) {
+					for (let round = 0; round < 500 && token && merged.filter(isVideo).length < 80; round += 1) {
 						const result = await pikpakList({
 							data: {
 								creds: credsNow,
@@ -3159,7 +3159,7 @@ export function Library() {
 						emptyRuns = 0;
 						merged = mergeFiles(merged, found);
 						token = next;
-						if (round % 4 === 3) setNote(`正在讀取全部影片… ${merged.filter(isVideo).length}`);
+						setNote(`正在讀取影片… ${Math.min(80, merged.filter(isVideo).length)}/80`);
 					}
 				} finally {
 					page.hold = false;
@@ -3186,7 +3186,7 @@ export function Library() {
 			await playSlides(mode === "shuffle" ? images.slice().sort(() => Math.random() - .5) : images.slice());
 			return;
 		}
-		const queue = mode === "shuffle" ? videos.slice().sort(() => Math.random() - .5) : videos;
+		const queue = mode === "shuffle" ? videos.slice().sort(() => Math.random() - .5).slice(0, 80) : videos;
 		if (queue[0]?.online) {
 			const ready = [];
 			for (const file of queue.slice(0, 12)) {
