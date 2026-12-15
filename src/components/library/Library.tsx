@@ -1508,7 +1508,7 @@ export function Library() {
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
 	const visible = usePresentedFiles(showingRec ? [] : cloudSearch ? searchHits : shelfFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
 	const shownGrid = useRef(visible);
-	const gridSource = showingRec ? recSnapshot : visible;
+	const gridSource = showingRec ? recSnapshot.filter((file) => file.kind !== "drive#folder") : visible;
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
@@ -1519,7 +1519,7 @@ export function Library() {
 	useEffect(() => {
 		if (view !== "home" || !settled) return;
 		const taste = `${fileKind}|${tagBook.films.map((film) => `${film.key}:${(film.tagIds || []).join(".")}`).join(",")}|${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}`;
-		const pool = files.concat(homeLocal).filter((file) => keepKind(file, fileKind));
+		const pool = files.concat(homeLocal).filter((file) => file.kind !== "drive#folder" && keepKind(file, fileKind));
 		if (!pool.length) {
 			if (!cloudOpen && homeLocalDone) {
 				recSig.current = taste;
