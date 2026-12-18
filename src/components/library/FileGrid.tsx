@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
@@ -27,6 +27,8 @@ type FileGridProps = {
   onNearEnd?: () => void;
 };
 
+const COL_GAP = 12;
+
 function columnsFor(size: string, wide: boolean) {
   if (!wide) {
     if (size === "lg") return 1;
@@ -36,10 +38,11 @@ function columnsFor(size: string, wide: boolean) {
   return rowCount(size);
 }
 
-function rowHeight(size: string) {
-  if (size === "sm") return 180;
-  if (size === "md") return 208;
-  return 240;
+/** 卡片是 16:9，列高跟著欄寬走，量完再修正。 */
+function rowEstimate(width: number, cols: number) {
+  const safe = width > 0 ? width : 1024;
+  const col = (safe - COL_GAP * Math.max(0, cols - 1)) / Math.max(1, cols);
+  return Math.max(64, Math.round((col * 9) / 16));
 }
 
 /**
@@ -64,13 +67,29 @@ export const FileGrid = memo(function FileGrid({
   onNearEnd,
 }: FileGridProps) {
   const [wide, setWide] = useState(true);
+  const [laneWidth, setLaneWidth] = useState(0);
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const widthRef = useRef(0);
+  const observerRef = useRef<ResizeObserver | null>(null);
   useSmoothScroll(parentRef, 0.12, files.length > 0 || paging);
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
   const setParent = useCallback((node: HTMLDivElement | null) => {
     parentRef.current = node;
     if (scrollRef) scrollRef.current = node;
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!node) return;
+    const read = () => {
+      const next = node.clientWidth;
+      if (Math.abs(next - widthRef.current) < 2) return;
+      widthRef.current = next;
+      setLaneWidth(next);
+    };
+    const observer = new ResizeObserver(read);
+    observerRef.current = observer;
+    observer.observe(node);
+    read();
   }, [scrollRef]);
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
@@ -81,21 +100,26 @@ export const FileGrid = memo(function FileGrid({
   }, []);
   const cols = columnsFor(cardSize, wide);
   const rows = Math.ceil(files.length / cols);
+  const estimate = rowEstimate(laneWidth, cols);
   const virtualizer = useVirtualizer({
     count: rows,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => rowHeight(cardSize),
-    overscan: 4,
+    estimateSize: () => estimate,
+    overscan: 2,
+    gap: COL_GAP,
     initialRect: { width: 1024, height: 720 },
-    getItemKey: (index) => index,
+    getItemKey: (index) => files[index * cols]?.id ?? index,
   });
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [virtualizer, estimate, cols]);
   useEffect(() => {
     const node = parentRef.current;
     if (!node || !files.length || paging) return;
     const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
     if (gap > 700) return;
     endRef.current?.();
-  }, [files.length, paging]);
+  }, [files.length, paging, estimate]);
   if (!files.length && !paging) return null;
   const items = virtualizer.getVirtualItems();
   return (
@@ -115,12 +139,12 @@ export const FileGrid = memo(function FileGrid({
           <div
             key={row.key}
             data-index={row.index}
+            ref={virtualizer.measureElement}
             className="shelf-grid absolute top-0 left-0 w-full"
             data-size={cardSize}
             style={{
               ["--cols" as string]: String(cols),
               transform: `translateY(${row.start}px)`,
-              paddingBottom: "0.75rem",
             }}
           >
             {files.slice(row.index * cols, row.index * cols + cols).map((file) => {

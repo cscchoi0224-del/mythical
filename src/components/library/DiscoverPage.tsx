@@ -293,7 +293,7 @@ export function DiscoverPage({
                 onClick={() => { if (item.code) void run(item.code); else setNote("這部沒有番號，沒辦法走來源鏈。"); }}
               >
                 <span className="relative block overflow-hidden rounded-xl border border-line bg-ink">
-                  {item.cover ? <img src={thumb(item.cover)} alt="" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
+                  {item.cover ? <img src={thumb(item.cover)} alt="" loading="lazy" decoding="async" fetchPriority="low" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
                   {mark ? <span className="absolute left-1.5 top-1.5 rounded-full border border-line bg-ink/80 px-2 py-0.5 text-[10px] text-ivory">{mark}</span> : null}
                 </span>
                 <span className="mt-1 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>

@@ -39,7 +39,10 @@ export function usePresentedFiles<T extends ListedFile>(
   }
   headRef.current = stableHead;
   const [full, setFull] = useState<{ id: string; list: typeof stableHead } | null>(null);
-  const tagMark = `${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}|${tagBook.films.map((film) => `${film.key}:${film.tagIds.join(".")}`).join(",")}`;
+  const tagMark = useMemo(
+    () => `${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}|${tagBook.films.map((film) => `${film.key}:${film.tagIds.join(".")}`).join(",")}`,
+    [tagBook],
+  );
   const identity = `${view}|${sort}|${query}|${fileKind}|${pickedTags.join(",")}|${score ?? ""}|${tagMark}`;
   useEffect(() => {
     if (!screen.partial) return;

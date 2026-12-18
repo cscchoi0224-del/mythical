@@ -78,6 +78,7 @@ export function arrange<T extends ListedFile>(list: T[], needle: string, sort: s
   const filtered = needle
     ? list.filter((file) => file.name.toLowerCase().includes(needle) || String(file.tagNames || "").toLowerCase().includes(needle))
     : list.slice();
+  if (sort === "keep") return filtered;
   return filtered.sort(compareListed(sort));
 }
 

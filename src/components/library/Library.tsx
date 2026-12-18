@@ -1,7 +1,7 @@
 // @ts-nocheck
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Folder, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -41,6 +41,7 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
+import { MoveList } from "@/components/library/MoveList";
 import { DiscoverPage, WorkLookupSheet } from "@/components/library/DiscoverPage";
 import { codeInName } from "@/lib/discover/kind";
 import { discoverLookup } from "@/lib/discover/fns";
@@ -741,7 +742,9 @@ export function Library() {
 						return;
 					}
 				}
-				setSearchHits((current) => mergeFiles(current, found));
+				startTransition(() => {
+					setSearchHits((current) => mergeFiles(current, found));
+				});
 				if (!hunt.token) searchPage.current = null;
 			} catch (error) {
 				if (searchAbort.current?.signal.aborted || error?.name === "AbortError") return;
@@ -794,14 +797,16 @@ export function Library() {
 			page.emptyRuns = 0;
 			page.token = token;
 			page.done = !page.token;
-			setFiles((current) => {
-				const next = mergeFiles(current, found);
-				publishList(listCache.current, page.navKey, next, page.done);
-				if (desktopBridge() && !page.navKey.startsWith("all:") && !page.navKey.startsWith("home:") && !page.navKey.startsWith("star:")) {
-					const shown = listCache.current.get(page.navKey);
-					if (shown) void writeCachedList(page.navKey, shown);
-				}
-				return next;
+			startTransition(() => {
+				setFiles((current) => {
+					const next = mergeFiles(current, found);
+					publishList(listCache.current, page.navKey, next, page.done);
+					if (desktopBridge() && !page.navKey.startsWith("all:") && !page.navKey.startsWith("home:") && !page.navKey.startsWith("star:")) {
+						const shown = listCache.current.get(page.navKey);
+						if (shown) void writeCachedList(page.navKey, shown);
+					}
+					return next;
+				});
 			});
 			if (page.done) {
 				cloudPage.current = null;
@@ -1567,6 +1572,7 @@ export function Library() {
 	const shownGrid = useRef(visible);
 	const gridSource = showingRec ? recSnapshot.filter((file) => file.kind !== "drive#folder") : visible;
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
+	const ownedNames = useMemo(() => files.concat(homeLocal).map((file) => file?.name || ""), [files, homeLocal]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
 	const frameView = pageLeaving ? shownView : view;
@@ -1574,37 +1580,49 @@ export function Library() {
 	if (!pageLeaving) shownGrid.current = gridSource;
 	useEffect(() => {
 		if (view !== "home" || !settled) return;
-		const byId = new Map();
-		for (const file of files.concat(homeLocal)) {
-			if (!file || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
-			byId.set(file.id, file);
-		}
-		for (const film of filmsAsFiles(tagBook)) {
-			if (!film?.id || byId.has(film.id) || film.kind === "drive#folder" || !keepKind(film, fileKind)) continue;
-			byId.set(film.id, film);
-		}
-		for (const file of starFiles) {
-			if (!file?.id || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
-			const prev = byId.get(file.id);
-			byId.set(file.id, prev ? { ...prev, starred: true } : file);
-		}
-		const pool = [...byId.values()];
-		if (!pool.length) {
-			if (!cloudOpen && homeLocalDone && starReady) {
-				setRecSnapshot([]);
+		if (homeLane !== "rec" && recReady) return;
+		let cancel = false;
+		const wait = cloudOpen && files.length > 180 ? 280 : 0;
+		const timer = window.setTimeout(() => {
+			if (cancel) return;
+			const byId = new Map();
+			for (const file of files.concat(homeLocal)) {
+				if (!file || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
+				byId.set(file.id, file);
+			}
+			for (const film of filmsAsFiles(tagBook)) {
+				if (!film?.id || byId.has(film.id) || film.kind === "drive#folder" || !keepKind(film, fileKind)) continue;
+				byId.set(film.id, film);
+			}
+			for (const file of starFiles) {
+				if (!file?.id || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
+				const prev = byId.get(file.id);
+				byId.set(file.id, prev ? { ...prev, starred: true } : file);
+			}
+			const pool = [...byId.values()];
+			if (!pool.length) {
+				if (!cloudOpen && homeLocalDone && starReady) {
+					setRecSnapshot([]);
+					setRecReady(true);
+					setRecHint("");
+				} else if (!starReady) setRecHint("正在讀取收藏…");
+				return;
+			}
+			const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
+			const presented = presentFiles(picked.files, tagBook, "home", [], "", "keep");
+			const order = new Map(picked.files.map((file, index) => [file.id, index]));
+			presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+			startTransition(() => {
+				setRecSnapshot(presented);
 				setRecReady(true);
-				setRecHint("");
-			} else if (!starReady) setRecHint("正在讀取收藏…");
-			return;
-		}
-		const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
-		const presented = presentFiles(picked.files, tagBook, "home", [], "", "keep");
-		const order = new Map(picked.files.map((file, index) => [file.id, index]));
-		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
-		setRecSnapshot(presented);
-		setRecReady(true);
-		setRecHint(!starReady ? "正在讀取收藏…" : picked.mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
-	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, starFiles, starReady, rateRev]);
+				setRecHint(!starReady ? "正在讀取收藏…" : picked.mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
+			});
+		}, wait);
+		return () => {
+			cancel = true;
+			window.clearTimeout(timer);
+		};
+	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, starFiles, starReady, rateRev, homeLane, recReady]);
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
@@ -4053,7 +4071,7 @@ export function Library() {
 				},
 				children: /* @__PURE__ */ jsx("div", {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col ${panelPhase === "out" ? "is-out" : "is-in"}`,
-					children: downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "min-h-0 flex-1 overflow-y-auto", children: /* @__PURE__ */ jsx(MagnetsPage, {
+					children: downloadsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "flex min-h-0 flex-1 flex-col overflow-hidden", children: /* @__PURE__ */ jsx(DownloadsPage, {}) }) }) : magnetsOpen ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx("div", { className: "flex min-h-0 flex-1 flex-col overflow-hidden", children: /* @__PURE__ */ jsx(MagnetsPage, {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
@@ -4085,7 +4103,7 @@ export function Library() {
 						className: "text-center text-xs text-mist",
 						children: recHint
 					}) : null, frameView === "home" && contentLane === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
-						ownedNames: files.concat(homeLocal).map((file) => file?.name || ""),
+						ownedNames,
 						onOpenLibrary: (code) => {
 							setQuery(code);
 							setHomeLane("all");
@@ -4476,29 +4494,18 @@ export function Library() {
 							className: "mt-2 text-sm text-danger",
 							children: moveError
 						}) : null,
-						/* @__PURE__ */ jsx("div", {
+						/* @__PURE__ */ jsx(MoveList, {
 							className: "mt-3 min-h-40 flex-1 overflow-y-auto rounded-lg border border-line",
-							children: moveBusy && !moveFolders.length ? /* @__PURE__ */ jsx("p", {
-								className: "px-3 py-8 text-center text-sm text-mist",
-								children: "讀取中…"
-							}) : moveShown.length ? moveShown.map((folder) => /* @__PURE__ */ jsxs("button", {
-								type: "button",
-								className: "flex h-11 w-full items-center gap-2 px-3 text-left text-sm hover:bg-panel-2",
-								onClick: () => {
-									setMoveQuery("");
-									setMoveCrumbs((current) => [...current, {
-										id: folder.id,
-										name: folder.name
-									}]);
-								},
-								children: [
-									/* @__PURE__ */ jsx(Folder, { className: "size-4 shrink-0 text-brass" }),
-									/* @__PURE__ */ jsx("span", { className: "truncate", children: folder.name })
-								]
-							}, folder.id)) : /* @__PURE__ */ jsx("p", {
-								className: "px-3 py-8 text-center text-sm text-mist",
-								children: moveQuery.trim() ? "沒有符合的資料夾。" : "沒有子資料夾。可以移到這裡。"
-							})
+							folders: moveShown,
+							busy: moveBusy && !moveFolders.length,
+							empty: moveQuery.trim() ? "沒有符合的資料夾。" : "沒有子資料夾。可以移到這裡。",
+							onOpen: (folder) => {
+								setMoveQuery("");
+								setMoveCrumbs((current) => [...current, {
+									id: folder.id,
+									name: folder.name
+								}]);
+							}
 						}),
 						/* @__PURE__ */ jsxs("div", {
 							className: "mt-4 flex items-center gap-2",

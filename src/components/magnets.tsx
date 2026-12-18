@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { pikpakOfflineList, pikpakOfflineSave } from "@/lib/pikpak/fns";
 import { useShelf } from "@/lib/shelf";
 import { formatBytes } from "@/lib/files";
+import { VirtualRows } from "@/components/virtual-rows";
 
 type Task = {
   id: string;
@@ -106,8 +107,8 @@ export function MagnetsPage({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className="flex w-full flex-col gap-3 px-3 py-4 sm:px-4">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="flex w-full shrink-0 flex-col gap-3 px-3 pt-4 sm:px-4">
         <div>
           <h2 className="font-display text-lg">磁力</h2>
           <p className="text-sm text-mist">保存到{parentId ? "目前資料夾" : "雲端"}，進度會自動更新。</p>
@@ -131,25 +132,33 @@ export function MagnetsPage({
           </button>
         </form>
         {message ? <p className="text-sm text-danger">{message}</p> : null}
-        {!items.length ? <p className="py-16 text-center text-sm text-mist">還沒有保存任務。</p> : null}
-        {items.map((item) => {
-          const width = item.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(0, Math.min(100, item.progress || 0));
-          const failed = item.phase === "PHASE_TYPE_ERROR";
-          return (
-            <article key={item.id} className="rounded-xl border border-line bg-panel p-3">
-              <p className="truncate text-sm">{item.name || "未命名"}</p>
-              <p className={`mt-1 text-xs ${failed ? "text-danger" : "text-mist"}`}>
-                {phaseLabel(item.phase)}
-                {item.size ? ` · ${formatBytes(item.size)}` : ""}
-                {item.message ? ` · ${item.message}` : ""}
-              </p>
-              <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink">
-                <div className={`h-full ${failed ? "bg-danger" : "bg-brass"}`} style={{ width: `${width}%` }} />
-              </div>
-            </article>
-          );
-        })}
       </div>
+      {!items.length ? <p className="py-16 text-center text-sm text-mist">還沒有保存任務。</p> : (
+        <VirtualRows
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-4 sm:px-4"
+          items={items}
+          estimate={84}
+          gap={12}
+          getKey={(item) => item.id}
+          render={(item) => {
+            const width = item.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(0, Math.min(100, item.progress || 0));
+            const failed = item.phase === "PHASE_TYPE_ERROR";
+            return (
+              <article className="rounded-xl border border-line bg-panel p-3">
+                <p className="truncate text-sm">{item.name || "未命名"}</p>
+                <p className={`mt-1 text-xs ${failed ? "text-danger" : "text-mist"}`}>
+                  {phaseLabel(item.phase)}
+                  {item.size ? ` · ${formatBytes(item.size)}` : ""}
+                  {item.message ? ` · ${item.message}` : ""}
+                </p>
+                <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink">
+                  <div className={`h-full ${failed ? "bg-danger" : "bg-brass"}`} style={{ width: `${width}%` }} />
+                </div>
+              </article>
+            );
+          }}
+        />
+      )}
     </div>
   );
 }
