@@ -87,20 +87,24 @@ function httpsUrl(value) {
   const url = String(value || "").trim();
   return /^https?:\/\//i.test(url) ? url : "";
 }
+function isNetwork(url) {
+  return /^https?:\/\//i.test(String(url || ""));
+}
 function proxyOf(source) {
   const url = httpsUrl(source);
   if (!url) return "";
   return withAppPrefix(`/api/thumb?u=${encodeURIComponent(url)}`);
 }
-export function LocalPlaceholder({ onAsk }) {
+export function LocalPlaceholder({ onAsk, defer = false }) {
   const box = useRef(null);
   const ask = useRef(onAsk);
   ask.current = onAsk;
   useEffect(() => {
+    if (defer) return;
     const node = box.current;
     if (!node) return;
     return whenShown(node, () => ask.current?.());
-  }, []);
+  }, [defer]);
   return jsx("div", {
     ref: box,
     className: "grid h-full place-items-center text-mist",
@@ -118,9 +122,10 @@ function thumbReady(id, remote, raw) {
   if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) return remote;
   return httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
 }
-export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
+export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) {
   const ready = thumbReady(id, remote, raw);
-  const [src, setSrc] = useState(ready);
+  const heldBack = defer && isNetwork(ready);
+  const [src, setSrc] = useState(heldBack ? "" : ready);
   const tried = useRef(false);
   const usedAlt = useRef(false);
   const played = useRef(false);
@@ -136,10 +141,11 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     usedAlt.current = false;
     blobRetried.current = false;
     blocked.current = false;
-    stage.current = stageOf(ready);
-    showing.current = ready;
-    setSrc(ready);
-  } else if (ready && !src && !blocked.current) {
+    const next = defer && isNetwork(ready) ? "" : ready;
+    stage.current = stageOf(next);
+    showing.current = next;
+    setSrc(next);
+  } else if (ready && !src && !blocked.current && !(defer && isNetwork(ready))) {
     stage.current = stageOf(ready);
     showing.current = ready;
     setSrc(ready);
@@ -200,6 +206,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     if (!got && !stopped?.()) setSrc("");
   }
   useEffect(() => {
+    if (defer) return;
     if (src) return;
     let stop = false;
     const ctrl = new AbortController();
@@ -233,7 +240,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
       stop = true;
       ctrl.abort();
     };
-  }, [id, remote, raw, cloud, src]);
+  }, [id, remote, raw, cloud, src, defer]);
   return jsx("div", {
     className: "h-full w-full bg-panel-2",
     children: src ? jsx("img", {
@@ -282,7 +289,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     }) : null
   });
 }
-export function FolderCover({ name, thumb, onFail }) {
+export function FolderCover({ name, thumb, onFail, defer = false }) {
   const direct = httpsUrl(thumb);
   const remote = thumb ? proxyOf(thumb) || withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`) : "";
   const id = thumb ? coverId(thumb) : "";
@@ -291,6 +298,7 @@ export function FolderCover({ name, thumb, onFail }) {
   const failed = useRef(false);
   const proxied = useRef(false);
   useEffect(() => {
+    if (defer) return;
     const node = box.current;
     failed.current = false;
     proxied.current = false;
@@ -323,7 +331,7 @@ export function FolderCover({ name, thumb, onFail }) {
       ctrl.abort();
       cancel();
     };
-  }, [id, remote, direct]);
+  }, [id, remote, direct, defer]);
   return jsx("div", {
     ref: box,
     className: "relative grid h-full place-items-center bg-panel-2",

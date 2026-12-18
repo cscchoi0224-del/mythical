@@ -28,6 +28,8 @@ type FileGridProps = {
 
 const COL_GAP = 12;
 const OVERSCAN = 2;
+const FAST_PX_MS = 2.2;
+const FAST_SETTLE_MS = 160;
 
 function columnsFor(size: string, wide: boolean) {
   if (!wide) {
@@ -86,6 +88,34 @@ export const FileGrid = memo(function FileGrid({
   useSmoothScroll(parentRef, 0.12, files.length > 0 || paging);
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
+  const [deferThumbs, setDeferThumbs] = useState(false);
+  const speedRef = useRef({ top: 0, at: 0, timer: 0, fast: false });
+  const noteSpeed = useCallback((node: HTMLElement) => {
+    const now = performance.now();
+    const top = node.scrollTop;
+    const speed = speedRef.current;
+    const dt = now - speed.at;
+    if (speed.at > 0 && dt > 0 && dt < 200) {
+      const rate = Math.abs(top - speed.top) / dt;
+      if (rate >= FAST_PX_MS) {
+        if (!speed.fast) {
+          speed.fast = true;
+          setDeferThumbs(true);
+        }
+        if (speed.timer) window.clearTimeout(speed.timer);
+        speed.timer = window.setTimeout(() => {
+          speed.fast = false;
+          speed.timer = 0;
+          setDeferThumbs(false);
+        }, FAST_SETTLE_MS);
+      }
+    }
+    speed.top = top;
+    speed.at = now;
+  }, []);
+  useEffect(() => () => {
+    if (speedRef.current.timer) window.clearTimeout(speedRef.current.timer);
+  }, []);
   const cols = columnsFor(cardSize, wide);
   const estimate = rowEstimate(laneWidth, cols);
   const geomKey = `${cols}:${laneWidth}`;
@@ -178,6 +208,7 @@ export const FileGrid = memo(function FileGrid({
         onScroll={(event) => {
           const node = event.currentTarget;
           noteScroll(node);
+          noteSpeed(node);
           readFrame();
           if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
           endRef.current?.();
@@ -218,6 +249,7 @@ export const FileGrid = memo(function FileGrid({
                     view={view}
                     pinAt={pinAt}
                     fade={desktop}
+                    deferThumbs={deferThumbs}
                     starred={isStarredFile(file, starredOverride, starBook, view)}
                     bridge={bridge}
                   />

@@ -40,6 +40,7 @@ export type FileCardProps = {
   pinAt: string;
   fade: boolean;
   starred: boolean;
+  deferThumbs?: boolean;
   bridge: RefObject<FileCardBridge | null>;
 };
 
@@ -60,6 +61,7 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
     prev.pinAt === next.pinAt &&
     prev.fade === next.fade &&
     prev.starred === next.starred &&
+    prev.deferThumbs === next.deferThumbs &&
     prev.bridge === next.bridge
   );
 }
@@ -90,6 +92,7 @@ export const FileCard = memo(function FileCard({
   pinAt,
   fade,
   starred,
+  deferThumbs = false,
   bridge,
 }: FileCardProps) {
   const duration = formatDuration(file.duration);
@@ -118,9 +121,9 @@ export const FileCard = memo(function FileCard({
       >
         <div className="relative aspect-video bg-panel-2">
           {file.kind === "drive#folder" ? (
-            <FolderCover name={file.name} thumb={cover} onFail={() => bridge.current?.onCoverFail(file)} />
+            <FolderCover name={file.name} thumb={cover} defer={deferThumbs} onFail={() => bridge.current?.onCoverFail(file)} />
           ) : file.local && !thumb ? (
-            <LocalPlaceholder onAsk={() => bridge.current?.onLocalThumb?.(file)} />
+            <LocalPlaceholder defer={deferThumbs} onAsk={() => bridge.current?.onLocalThumb?.(file)} />
           ) : (
             <FilmThumb
               id={file.id}
@@ -129,6 +132,7 @@ export const FileCard = memo(function FileCard({
               alt={file.thumbAlt || ""}
               cloud={!file.local && !file.online}
               fade={fade}
+              defer={deferThumbs}
             />
           )}
           {duration ? (
