@@ -30,7 +30,7 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, thumbRevived } from "@/lib/thumb-cache";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -1697,6 +1697,7 @@ export function Library() {
 	tagThumbRef.current = { files };
 	useEffect(() => {
 		if (view !== "tags") return;
+		let cancel = false;
 		const bookLink = new Map(filmsAsFiles(readTagBook(), tagShelf).map((file) => [file.id, String(file.thumbnailLink || "")]));
 		setFiles((current) => {
 			let changed = false;
@@ -1707,6 +1708,54 @@ export function Library() {
 			});
 			return changed ? next : current;
 		});
+		const timer = window.setTimeout(() => {
+			const jobs = [];
+			for (const file of tagThumbRef.current.files) {
+				if (!file || file.kind === "drive#folder" || file.thumbId) continue;
+				jobs.push({ id: file.id, name: file.name });
+			}
+			const found = [];
+			let cursor = 0;
+			const flush = () => {
+				if (cancel || !found.length) return;
+				const batch = found.splice(0, found.length);
+				const byId = new Map(batch.map((item) => [item.id, item.thumbId]));
+				setFiles((current) => {
+					let changed = false;
+					const next = current.map((file) => {
+						const thumbId = byId.get(file.id);
+						if (!thumbId || file.thumbId === thumbId) return file;
+						changed = true;
+						const link = String(file.thumbnailLink || "").startsWith("blob:") ? bookLink.get(file.id) || "" : file.thumbnailLink;
+						return { ...file, thumbId, thumbnailLink: link };
+					});
+					return changed ? next : current;
+				});
+			};
+			const worker = async () => {
+				while (!cancel) {
+					const job = jobs[cursor];
+					cursor += 1;
+					if (!job) return;
+					let thumbId = "";
+					try {
+						thumbId = await thumbIdForName(job.name);
+					} catch {
+						thumbId = "";
+					}
+					if (!thumbId) continue;
+					found.push({ id: job.id, thumbId });
+					if (found.length >= 40) flush();
+				}
+			};
+			void Promise.all([worker(), worker(), worker(), worker()]).then(() => {
+				if (!cancel) flush();
+			});
+		}, 60);
+		return () => {
+			cancel = true;
+			window.clearTimeout(timer);
+		};
 	}, [view, tagShelf]);
 	useEffect(() => {
 		if (!photo) return;

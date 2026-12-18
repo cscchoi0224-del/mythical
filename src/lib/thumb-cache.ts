@@ -11,6 +11,32 @@ const COVER_EDGE = 480;
 
 const memory = new Map<string, string>();
 const memoryRemote = new Map<string, string>();
+const pinned = new Set<string>();
+
+function trimMemory() {
+  if (memory.size <= MAX_MEMORY) return;
+  const spare: string[] = [];
+  for (const id of memory.keys()) {
+    if (!pinned.has(id)) spare.push(id);
+  }
+  while (memory.size > MAX_MEMORY && spare.length) {
+    const id = spare.shift() || "";
+    const prev = memory.get(id) ?? "";
+    memory.delete(id);
+    memoryRemote.delete(id);
+    if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+  }
+}
+
+export function holdThumb(id: string) {
+  if (id) pinned.add(String(id));
+}
+
+export function releaseThumb(id: string) {
+  if (!id) return;
+  pinned.delete(String(id));
+  trimMemory();
+}
 const inflight = new Map<string, Flight>();
 
 type Flight = {
@@ -20,6 +46,7 @@ type Flight = {
 };
 
 export function dropThumb(id: string) {
+  if (pinned.has(String(id))) return;
   const prev = memory.get(id) ?? "";
   memory.delete(id);
   memoryRemote.delete(id);
@@ -101,14 +128,7 @@ function remember(id: string, url: string, remote: string) {
   memoryRemote.set(id, remote);
   if (memory.has(id)) memory.delete(id);
   memory.set(id, url);
-  while (memory.size > MAX_MEMORY) {
-    const oldest = memory.keys().next().value;
-    if (!oldest) break;
-    const prev = memory.get(oldest) ?? "";
-    memory.delete(oldest);
-    memoryRemote.delete(oldest);
-    if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-  }
+  trimMemory();
   return url;
 }
 

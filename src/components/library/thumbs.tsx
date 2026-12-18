@@ -6,7 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, peekThumb, dropThumb, recallLinkedThumb, recallNamedThumb, recallThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, dropThumb, holdThumb, releaseThumb, recallLinkedThumb, recallNamedThumb, recallThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
 const thumbWait = [];
@@ -154,9 +154,11 @@ function cacheKeys(remote, raw) {
 export function FilmThumb(props) {
   const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false } = props;
   const lookup = cacheId || id;
-  const ready = thumbReady(lookup, remote, raw);
+  const ready = blobFirst ? "" : thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
   const [src, setSrc] = useState(heldBack ? "" : ready);
+  const box = useRef(null);
+  const held = useRef("");
   const tried = useRef(false);
   const usedAlt = useRef(false);
   const played = useRef(false);
@@ -276,44 +278,25 @@ export function FilmThumb(props) {
   useEffect(() => {
     if (defer) return;
     if (blobFirst) {
-      if (src && src.startsWith("blob:")) return;
+      const node = box.current;
+      const thumbId = String(cacheId || "");
+      if (!node || !thumbId) return;
+      if (src && src.startsWith("blob:") && held.current === thumbId) return;
       let stop = false;
-      const ctrl = new AbortController();
-      void (async () => {
-        let known = cachedThumb(lookup, remote, raw);
-        if (!known && name) {
-          try {
-            known = await recallNamedThumb(name);
-          } catch {
-            known = "";
-          }
-        }
-        if (!known) {
-          try {
-            known = await recallThumb(lookup, cacheKeys(remote, raw));
-          } catch {
-            known = "";
-          }
-        }
+      const cancel = whenShown(node, () => {
         if (stop) return;
-        if (known && known.startsWith("blob:")) {
-          show(known, "proxy");
-          return;
+        if (held.current !== thumbId) {
+          if (held.current) releaseThumb(held.current);
+          held.current = thumbId;
+          holdThumb(thumbId);
         }
-        const via = proxyOf(raw || alt) || (String(remote || "").includes("/api/thumb?") ? remote : "");
-        if (!via) return;
-        let url = "";
-        try {
-          url = await loadThumb(lookup, via, ctrl.signal, eager);
-        } catch {
-          url = "";
-        }
-        if (stop || !url) return;
-        show(url, "proxy");
-      })();
+        void recallThumb(thumbId, []).then((url) => {
+          if (!stop && url) show(url, "proxy");
+        });
+      });
       return () => {
         stop = true;
-        ctrl.abort();
+        cancel();
       };
     }
     if (src) return;
@@ -384,6 +367,10 @@ export function FilmThumb(props) {
       ctrl.abort();
     };
   }, [lookup, name, remote, raw, cloud, src, defer, eager, blobFirst]);
+  useEffect(() => () => {
+    if (held.current) releaseThumb(held.current);
+    held.current = "";
+  }, []);
   useEffect(() => {
     if (defer || !src || stage.current !== "direct" || !isNetwork(src) || played.current) return;
     let stop = false;
@@ -398,6 +385,7 @@ export function FilmThumb(props) {
     };
   }, [src, defer, cloud, id]);
   return jsx("div", {
+    ref: box,
     className: "h-full w-full bg-panel-2",
     style: { aspectRatio: "16 / 9", contain: "layout paint" },
     children: src ? jsx("img", {
