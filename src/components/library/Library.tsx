@@ -83,6 +83,15 @@ function mergeThumbs(current, items) {
 	return changed ? next : current;
 }
 
+/** 標籤頁不能靠上次的 data／blob，本地 https 封面也會過期。雲端 http 連結仍可直接用。 */
+function usableThumb(file) {
+	const value = String(file?.thumbnailLink || "");
+	if (!value || value.startsWith("blob:")) return false;
+	if (value.startsWith("data:") || value.startsWith("/")) return true;
+	if (file?.local || file?.localPath) return false;
+	return /^https?:\/\//i.test(value);
+}
+
 function coverGuess(href) {
 	let last = "";
 	try { last = new URL(String(href || "")).pathname.split("/").filter(Boolean).pop() || ""; } catch { last = ""; }
@@ -925,6 +934,8 @@ export function Library() {
 		cloudPage.current = null;
 		if (view === "tags") {
 			++requestId.current;
+			thumbStop.current?.();
+			thumbStop.current = null;
 			setError("");
 			setFiles(filmsAsFiles(readTagBook(), tagShelf));
 			setSettled(true);
@@ -1649,6 +1660,59 @@ export function Library() {
 		node.addEventListener("wheel", onWheel, { passive: false });
 		return () => node.removeEventListener("wheel", onWheel);
 	}, [photo, gridFiles]);
+	const tagThumbRef = useRef({ files: [], homeLocal: [] });
+	tagThumbRef.current = { files, homeLocal };
+	useEffect(() => {
+		if (view !== "tags") return;
+		let cancel = false;
+		const stop = desktopBridge()?.onThumb?.((payload) => {
+			if (cancel || !payload?.path || !payload?.thumbnail) return;
+			setFiles((current) => mergeThumbs(current, [{ path: payload.path, thumbnail: payload.thumbnail }]));
+		}) ?? null;
+		const timer = window.setTimeout(() => {
+			if (cancel) return;
+			const live = tagThumbRef.current.homeLocal.concat(tagThumbRef.current.files);
+			const byPath = new Map();
+			const byId = new Map();
+			for (const file of live) {
+				if (!usableThumb(file)) continue;
+				const link = file.thumbnailLink;
+				if (file.localPath) byPath.set(String(file.localPath).replace(/[\\/]+/g, "/").toLowerCase(), link);
+				if (file.id) byId.set(file.id, link);
+			}
+			const pending = [];
+			setFiles((current) => {
+				let changed = false;
+				const next = current.map((file) => {
+					const pathKey = file.localPath ? String(file.localPath).replace(/[\\/]+/g, "/").toLowerCase() : "";
+					const found = (pathKey && byPath.get(pathKey)) || (!file.localPath && byId.get(file.id)) || "";
+					if (file.localPath || file.local) {
+						if (usableThumb(file)) return file;
+						if (found && found !== file.thumbnailLink) {
+							changed = true;
+							return { ...file, thumbnailLink: found };
+						}
+						if (file.localPath && (isImage(file) || isVideo(file))) pending.push(file);
+						return file;
+					}
+					if (found && found !== file.thumbnailLink) {
+						changed = true;
+						return { ...file, thumbnailLink: found };
+					}
+					return file;
+				});
+				return changed ? next : current;
+			});
+			for (const file of pending) {
+				if (!cancel) cardBridge.current?.onLocalThumb?.(file);
+			}
+		}, 80);
+		return () => {
+			cancel = true;
+			window.clearTimeout(timer);
+			stop?.();
+		};
+	}, [view, tagShelf]);
 	useEffect(() => {
 		if (!photo) return;
 		const list = gridFiles.filter((file) => isImage(file));
@@ -3593,7 +3657,7 @@ export function Library() {
 		onCancelName: () => setNaming(null),
 		onLocalThumb: (file) => {
 			const key = file?.localPath;
-			if (!key || file.thumbnailLink || localThumbFlight.current.has(key)) return;
+			if (!key || usableThumb(file) || localThumbFlight.current.has(key)) return;
 			if (!isImage(file) && !isVideo(file)) return;
 			localThumbFlight.current.add(key);
 			localThumbQueue.current.push(file);

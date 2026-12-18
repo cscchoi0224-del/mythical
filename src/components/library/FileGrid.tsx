@@ -245,7 +245,9 @@ export const FileGrid = memo(function FileGrid({
               {files.slice(index * cols, index * cols + cols).map((file) => {
                 const saved = covers[file.id];
                 const cover = saved && saved !== file.thumbnailLink ? saved : "";
-                const raw = file.thumbnailLink || file.thumbAlt || "";
+                const stored = file.thumbnailLink || file.thumbAlt || "";
+                const localFile = Boolean(file.local || file.localPath);
+                const raw = !localFile || stored.startsWith("data:") || stored.startsWith("blob:") || stored.startsWith("/") ? stored : "";
                 const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
                 const direct = link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || file.local;
                 const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
