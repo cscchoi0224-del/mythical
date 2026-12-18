@@ -65,6 +65,15 @@ function maskDates(upper: string) {
     .replace(/(?<![A-Z]{2,6}-)(?:[01]\d|2[0-3])[-_.][0-5]\d[-_.][0-5]\d/g, " ");
 }
 
+function vowelCount(letters: string) {
+  return letters.toUpperCase().match(/[AEIOUY]/g)?.length ?? 0;
+}
+
+/** 六個字母又有兩個以上母音，是創作者名字，不是廠牌縮寫。MyAnny、Aznyan。 */
+function nameLike(letters: string) {
+  return letters.length >= 6 && vowelCount(letters) >= 2;
+}
+
 function letterIndex(match: RegExpMatchArray) {
   const index = match.index ?? 0;
   return /[^A-Z0-9]/.test(match[0].charAt(0)) ? index + 1 : index;
@@ -79,7 +88,7 @@ function dottedInitial(upper: string, at: number) {
 
 function usable(upper: string, match: RegExpMatchArray, letters: string, digits: string) {
   if (digits.length < 3) return false;
-  if (NOISE.test(letters) || WORD.test(letters) || NOISE.test(digits)) return false;
+  if (NOISE.test(letters) || WORD.test(letters) || NOISE.test(digits) || nameLike(letters)) return false;
   if (dottedInitial(upper, letterIndex(match))) return false;
   return true;
 }
@@ -131,8 +140,16 @@ export function datedClipName(name: string) {
     || /(?:^|[^A-Za-z0-9])(?:video|vid|movie|mov|img|image|dsc|dscf|pxl|screen|rec|record|signal|gopr)[_\s.-]*20\d{2}/i.test(text);
 }
 
+/** 創作者名字加編號，例如 MyAnny-012、Aznyan 108。 */
+function creatorClipName(name: string) {
+  for (const match of String(name || "").matchAll(/(?:^|[^A-Za-z0-9])([A-Za-z]{6})[^A-Za-z0-9]{0,4}(\d{1,6})(?!\d)/g)) {
+    if (nameLike(match[1] || "")) return true;
+  }
+  return false;
+}
+
 /** 不該自動當成 AV 的檔名。已經抽得到真正番號的不算。 */
 export function falseAvName(name: string) {
   if (codeInName(name)) return false;
-  return performerClipName(name) || hashClipName(name) || dottedClipName(name) || datedClipName(name);
+  return performerClipName(name) || hashClipName(name) || dottedClipName(name) || datedClipName(name) || creatorClipName(name);
 }
