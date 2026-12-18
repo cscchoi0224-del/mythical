@@ -105,7 +105,7 @@ export const FileGrid = memo(function FileGrid({
     count: rows,
     getScrollElement: () => parentRef.current,
     estimateSize: () => estimate,
-    overscan: 2,
+    overscan: 5,
     gap: COL_GAP,
     initialRect: { width: 1024, height: 720 },
     getItemKey: (index) => files[index * cols]?.id ?? index,
@@ -140,11 +140,11 @@ export const FileGrid = memo(function FileGrid({
             key={row.key}
             data-index={row.index}
             ref={virtualizer.measureElement}
-            className="shelf-grid absolute top-0 left-0 w-full"
+            className="shelf-grid absolute left-0 w-full"
             data-size={cardSize}
             style={{
               ["--cols" as string]: String(cols),
-              transform: `translateY(${row.start}px)`,
+              top: row.start,
             }}
           >
             {files.slice(row.index * cols, row.index * cols + cols).map((file) => {

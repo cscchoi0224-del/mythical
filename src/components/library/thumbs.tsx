@@ -107,24 +107,42 @@ export function LocalPlaceholder({ onAsk }) {
     children: jsx(Folder, { className: "size-6" })
   });
 }
+function stageOf(url) {
+  if (!url) return "proxy";
+  if (url.startsWith("blob:") || url.startsWith("data:") || url.includes("/api/thumb?")) return "proxy";
+  return "direct";
+}
+function thumbReady(id, remote, raw) {
+  const known = remote ? peekThumb(id, remote) : "";
+  if (known) return known;
+  if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) return remote;
+  return httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
+}
 export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
-  const box = useRef(null);
-  const [src, setSrc] = useState("");
+  const ready = thumbReady(id, remote, raw);
+  const [src, setSrc] = useState(ready);
   const tried = useRef(false);
   const usedAlt = useRef(false);
   const played = useRef(false);
   const blobRetried = useRef(false);
-  const stage = useRef("proxy");
-  const showing = useRef("");
-  const fadeId = useRef(id);
-  if (fadeId.current !== id) {
-    fadeId.current = id;
+  const blocked = useRef(false);
+  const stage = useRef(stageOf(ready));
+  const showing = useRef(ready);
+  const seenId = useRef(id);
+  if (seenId.current !== id) {
+    seenId.current = id;
     played.current = false;
     tried.current = false;
     usedAlt.current = false;
     blobRetried.current = false;
-    stage.current = "proxy";
-    showing.current = "";
+    blocked.current = false;
+    stage.current = stageOf(ready);
+    showing.current = ready;
+    setSrc(ready);
+  } else if (ready && !src && !blocked.current) {
+    stage.current = stageOf(ready);
+    showing.current = ready;
+    setSrc(ready);
   }
   function show(url, nextStage) {
     showing.current = url;
@@ -182,54 +200,41 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     if (!got && !stopped?.()) setSrc("");
   }
   useEffect(() => {
-    const node = box.current;
-    if (!node) return;
+    if (src) return;
     let stop = false;
     const ctrl = new AbortController();
     tried.current = false;
     usedAlt.current = false;
     blobRetried.current = false;
-    const known = peekThumb(id, remote);
-    if (known) {
-      show(known, "proxy");
-      return () => {
-        stop = true;
-        ctrl.abort();
-      };
-    }
-    setSrc("");
     if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
       show(remote, "proxy");
       return () => {
         stop = true;
-        ctrl.abort();
       };
     }
     const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
-    const cancel = whenShown(node, (urgent) => {
-      if (direct) {
-        if (!stop) show(direct, "direct");
+    if (direct) {
+      show(direct, "direct");
+      return () => {
+        stop = true;
+      };
+    }
+    void (async () => {
+      const known = peekThumb(id, remote);
+      const url = known || (remote ? await loadThumb(id, remote, ctrl.signal, true) : "");
+      if (stop) return;
+      if (!url) {
+        if (cloud) await fallback(() => stop);
         return;
       }
-      void (async () => {
-        const known = peekThumb(id, remote);
-        const url = known || (remote ? await loadThumb(id, remote, ctrl.signal, Boolean(urgent)) : "");
-        if (stop) return;
-        if (!url) {
-          if (cloud) await fallback(() => stop);
-          return;
-        }
-        show(url, "proxy");
-      })();
-    });
+      show(url, "proxy");
+    })();
     return () => {
       stop = true;
       ctrl.abort();
-      cancel();
     };
-  }, [id, remote, raw, cloud]);
+  }, [id, remote, raw, cloud, src]);
   return jsx("div", {
-    ref: box,
     className: "h-full w-full bg-panel-2",
     children: src ? jsx("img", {
       src,
@@ -239,12 +244,12 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
       height: 270,
       draggable: false,
       referrerPolicy: "no-referrer",
-      fetchPriority: "low",
       className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
       onLoad: () => {
         played.current = true;
       },
       onError: () => {
+        if (stage.current === "direct") blocked.current = true;
         if (showing.current.startsWith("blob:")) {
           dropThumb(id);
           if (!blobRetried.current) {

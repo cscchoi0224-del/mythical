@@ -276,9 +276,6 @@ html[data-theme="light"] {
   .lane {
     overflow-anchor: none;
   }
-  .lane.is-scrolling > .relative > [data-index] {
-    will-change: transform;
-  }
   .shelf-grid {
     display: grid;
     gap: 0.75rem;
