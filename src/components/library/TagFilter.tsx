@@ -1,10 +1,98 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Filter, SlidersHorizontal, Star } from "lucide-react";
 import type { FilmTag, TagBook, TagType } from "@/lib/tags";
 import { SHELVES } from "@/lib/tags";
 
 const PRESET = new Set(["內容", "女優", "片商"]);
+const CHIP_GAP = 8;
+const CHIP_H = 36;
+
+function chipColumns(width: number) {
+  if (width < 420) return 2;
+  if (width < 720) return 3;
+  if (width < 1000) return 4;
+  return 6;
+}
+
+function TagWindow({
+  tags,
+  pickedTags,
+  onToggleTag,
+  onOpenTag,
+}: {
+  tags: FilmTag[];
+  pickedTags: string[];
+  onToggleTag: (tagId: string) => void;
+  onOpenTag: (tag: FilmTag) => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const countRef = useRef(tags.length);
+  countRef.current = tags.length;
+  const frameRef = useRef({ scrollTop: 0, height: 360, width: 640, start: 0, end: 0, cols: 2 });
+  const [frame, setFrame] = useState({ scrollTop: 0, height: 360, width: 640 });
+  const read = useCallback(() => {
+    const node = ref.current;
+    if (!node) return;
+    const scrollTop = node.scrollTop;
+    const height = node.clientHeight || 360;
+    const width = node.clientWidth || 640;
+    const cols = chipColumns(width);
+    const stride = CHIP_H + CHIP_GAP;
+    const rows = Math.ceil(countRef.current / cols);
+    const start = Math.max(0, Math.floor(scrollTop / stride) - 1);
+    const end = Math.min(rows, Math.ceil((scrollTop + height) / stride) + 2);
+    const prev = frameRef.current;
+    frameRef.current = { scrollTop, height, width, start, end, cols };
+    if (prev.start === start && prev.end === end && prev.cols === cols && Math.abs(prev.height - height) < 2 && Math.abs(prev.width - width) < 2) return;
+    setFrame({ scrollTop, height, width });
+  }, []);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new ResizeObserver(read);
+    observer.observe(node);
+    read();
+    return () => observer.disconnect();
+  }, [read, tags.length]);
+  const cols = chipColumns(frame.width);
+  const stride = CHIP_H + CHIP_GAP;
+  const rows = Math.ceil(tags.length / cols);
+  const start = Math.max(0, Math.floor(frame.scrollTop / stride) - 1);
+  const end = Math.min(rows, Math.ceil((frame.scrollTop + frame.height) / stride) + 2);
+  const indexes: number[] = [];
+  for (let index = start; index < end; index += 1) indexes.push(index);
+  const picked = new Set(pickedTags);
+  return (
+    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" onScroll={read}>
+      <div className="relative w-full" style={{ height: Math.max(stride, rows * stride - CHIP_GAP) }}>
+        {indexes.map((index) => (
+          <div
+            key={tags[index * cols]?.id ?? index}
+            className="absolute left-0 grid w-full"
+            style={{ top: index * stride, height: CHIP_H, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: CHIP_GAP }}
+          >
+            {tags.slice(index * cols, index * cols + cols).map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={() => onToggleTag(tag.id)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onOpenTag(tag);
+                }}
+                className={`h-9 min-w-0 truncate rounded-lg border px-3 text-sm ${picked.has(tag.id) ? "glass-select text-brass" : "border-line"}`}
+              >
+                {tag.name}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 type TagFilterProps = {
   tagBook: TagBook;
@@ -45,6 +133,7 @@ export function TagFilter({
 }: TagFilterProps) {
   const [manage, setManage] = useState(false);
   const [filtering, setFiltering] = useState(false);
+  const [typeId, setTypeId] = useState("");
   const used = new Set(tagBook.films.filter((film) => film.shelf === shelf).flatMap((film) => film.tagIds));
   const order = ["內容", "女優", "片商"];
   const types = [...tagBook.types].sort((a, b) => {
@@ -59,23 +148,23 @@ export function TagFilter({
     tags: tagBook.tags.filter((tag) => tag.typeId === type.id && used.has(tag.id)),
   })).filter((group) => group.tags.length);
   return (
-    <div data-tag-browser="" className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div data-tag-browser="" className="shrink-0 space-y-3">
+      <div className="flex items-center gap-2 overflow-x-auto">
         {SHELVES.map((name) => (
-          <button key={name} type="button" className={`h-9 rounded-full border px-3 text-sm ${shelf === name ? "glass-select text-brass" : "border-line"}`} aria-pressed={shelf === name} onClick={() => onShelf?.(name)}>
+          <button key={name} type="button" className={`h-9 shrink-0 rounded-full border px-3 text-sm ${shelf === name ? "glass-select text-brass" : "border-line"}`} aria-pressed={shelf === name} onClick={() => onShelf?.(name)}>
             {name}
           </button>
         ))}
-        <button type="button" className={`grid size-9 place-items-center rounded-lg border ${filtering || pickedTags.length || score != null ? "glass-select text-brass" : "border-line"}`} aria-label="標籤篩選" aria-pressed={filtering} onClick={() => setFiltering(true)}>
+        <button type="button" className={`grid size-9 shrink-0 place-items-center rounded-lg border ${filtering || pickedTags.length || score != null ? "glass-select text-brass" : "border-line"}`} aria-label="標籤篩選" aria-pressed={filtering} onClick={() => setFiltering(true)}>
           <Filter className="size-4" />
         </button>
-        <button type="button" className={`grid size-9 place-items-center rounded-lg border ${manage ? "glass-select text-brass" : "border-line"}`} aria-label="標籤管理" aria-pressed={manage} onClick={() => setManage((open) => !open)}>
+        <button type="button" className={`grid size-9 shrink-0 place-items-center rounded-lg border ${manage ? "glass-select text-brass" : "border-line"}`} aria-label="標籤管理" aria-pressed={manage} onClick={() => setManage((open) => !open)}>
           <SlidersHorizontal className="size-4" />
         </button>
         {pullingAv ? <span className="text-xs text-mist">正在讀取 AV 標籤…</span> : null}
       </div>
       {manage ? (
-        <div className="space-y-3 rounded-xl border border-line p-3">
+        <div className="max-h-52 space-y-3 overflow-y-auto rounded-xl border border-line p-3">
           <form
             className="flex flex-wrap items-center gap-2"
             onSubmit={(event) => {
@@ -140,7 +229,7 @@ export function TagFilter({
       ) : null}
       {filtering && typeof document !== "undefined" ? createPortal(
         <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="標籤篩選" onMouseDown={() => setFiltering(false)}>
-          <div className="rise-in max-h-full w-[min(64rem,calc(100vw-1.5rem))] min-w-0 max-w-full overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+          <div className="rise-in flex h-[min(36rem,calc(100dvh-1.5rem))] w-[min(64rem,calc(100vw-1.5rem))] min-h-0 max-w-full flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
             <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
               <p className="min-w-0 truncate text-sm text-brass">標籤篩選</p>
               <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={() => setFiltering(false)}>×</button>
@@ -158,38 +247,33 @@ export function TagFilter({
                 <button type="button" className="h-8 rounded-full border border-line px-3 text-xs text-mist" onClick={() => { onScore?.(null); onClearTags(); }}>清除篩選</button>
               ) : null}
             </div>
-            <div className="space-y-4 p-4">
-              {groups.length ? groups.map((group) => (
-                <div key={group.type.id} className="space-y-2">
-                  <span
-                    className="text-sm"
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onOpenType(group.type);
-                    }}
-                  >
-                    {group.type.name}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {group.tags.map((tag) => (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => onToggleTag(tag.id)}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          onOpenTag(tag);
-                        }}
-                        className={`h-9 rounded-lg border px-3 text-sm ${pickedTags.includes(tag.id) ? "glass-select text-brass" : "border-line"}`}
-                      >
-                        {tag.name}
-                      </button>
-                    ))}
+            <div className="flex min-h-0 flex-1 flex-col p-4">
+              {groups.length ? (() => {
+                const active = groups.find((group) => group.type.id === typeId) ?? groups[0];
+                return (
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    <div className="mb-3 flex shrink-0 gap-2 overflow-x-auto">
+                      {groups.map((group) => (
+                        <button
+                          key={group.type.id}
+                          type="button"
+                          aria-pressed={group.type.id === active.type.id}
+                          className={`h-9 shrink-0 rounded-full border px-3 text-sm ${group.type.id === active.type.id ? "glass-select text-brass" : "border-line"}`}
+                          onClick={() => setTypeId(group.type.id)}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            onOpenType(group.type);
+                          }}
+                        >
+                          {group.type.name}
+                        </button>
+                      ))}
+                    </div>
+                    <TagWindow key={active.type.id} tags={active.tags} pickedTags={pickedTags} onToggleTag={onToggleTag} onOpenTag={onOpenTag} />
                   </div>
-                </div>
-              )) : <p className="text-sm text-mist">這個類型還沒有標籤。</p>}
+                );
+              })() : <p className="text-sm text-mist">這個類型還沒有標籤。</p>}
             </div>
           </div>
         </div>,

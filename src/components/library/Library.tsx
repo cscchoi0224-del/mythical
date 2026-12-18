@@ -4129,6 +4129,8 @@ export function Library() {
 							onShelf: (name) => {
 								setTagShelf(name);
 								setPickedTags([]);
+								setFiles(filmsAsFiles(tagBook, name));
+								scrollerRef.current?.scrollTo({ top: 0 });
 							},
 							score: scoreFilter,
 							onScore: setScoreFilter
