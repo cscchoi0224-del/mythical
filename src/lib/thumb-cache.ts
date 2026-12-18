@@ -1,3 +1,5 @@
+import { withAppPrefix } from "@/lib/prefix";
+
 const DB_NAME = "phoenix-thumbs";
 const STORE = "thumbs";
 const META = "meta";
@@ -22,6 +24,50 @@ export function dropThumb(id: string) {
   memory.delete(id);
   memoryRemote.delete(id);
   if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+}
+
+const thumbWanted = new Set<string>();
+const thumbRevive = new Set<string>();
+
+/** 還原之後，下次再看到這部片子就重新存 blob。 */
+export function reviveThumb(id: string) {
+  if (id) thumbRevive.add(id);
+}
+
+export function thumbRevived(id: string) {
+  return thumbRevive.has(String(id || ""));
+}
+
+/** 刪除檔案時連本機 blob 一起清掉。 */
+export function forgetThumb(id: string) {
+  if (!id) return;
+  thumbWanted.delete(id);
+  dropThumb(id);
+  void openDb().then((db) => {
+    if (db) return drop(db, id);
+  });
+}
+
+/** 新出現、而且還沒有 blob 的雲端檔案，低優先存起來。 */
+export function keepCloudThumbs(files: Array<{ id?: string; kind?: string; local?: boolean; online?: boolean; thumbnailLink?: string }>) {
+  for (const file of files || []) {
+    const id = String(file?.id || "");
+    if (!id || file.local || file.online || file.kind === "drive#folder") continue;
+    thumbRevive.delete(id);
+    if (thumbWanted.has(id) || peekThumb(id)) continue;
+    const link = String(file.thumbnailLink || "");
+    if (!/^https?:\/\//i.test(link)) continue;
+    thumbWanted.add(id);
+    const remote = withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
+    void recallThumb(id, [remote])
+      .then((hit) => hit || loadThumb(id, remote, undefined, false))
+      .then((url) => {
+        if (!url) thumbWanted.delete(id);
+      })
+      .catch(() => {
+        thumbWanted.delete(id);
+      });
+  }
 }
 let opening: Promise<IDBDatabase | null> | null = null;
 

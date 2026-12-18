@@ -30,7 +30,7 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { withAppPrefix } from "@/lib/prefix";
+import { forgetThumb, keepCloudThumbs, reviveThumb, thumbRevived } from "@/lib/thumb-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
@@ -441,6 +441,7 @@ export function Library() {
 	const searchPage = useRef(null);
 	const searchLive = useRef(false);
 	const filesRef = useRef([]);
+	const listedKeyRef = useRef("");
 	const viewRef = useRef("home");
 	const navKeyRef = useRef("");
 	const readyRef = useRef("");
@@ -802,6 +803,7 @@ export function Library() {
 			const found = result.files ?? [];
 			const seen = new Set(filesRef.current.map((file) => file.id));
 			const fresh = found.filter((file) => file?.id && !seen.has(file.id));
+			keepCloudThumbs(fresh.filter((file) => thumbRevived(file.id)));
 			const token = result.nextPageToken || "";
 			if (!fresh.length && token.startsWith("walk:")) {
 				if (token === page.token) page.emptyRuns = (page.emptyRuns || 0) + 1;
@@ -1135,6 +1137,8 @@ export function Library() {
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const scope = view === "home" ? "all" : view === "all" || view === "star" || view === "trash" ? view : "folder";
+		const folderKey = navKey;
+		const baseline = listedKeyRef.current === folderKey ? filesRef.current.slice() : null;
 		if (view === "home") {
 			const gen = ++homeGen.current;
 			setHomeLocal([]);
@@ -1191,6 +1195,13 @@ export function Library() {
 			if (result.creds) current = result.creds;
 			const incoming = result.files ?? [];
 			token = result.nextPageToken ?? "";
+			if (baseline) {
+				const prevIds = new Set(baseline.map((file) => file?.id).filter(Boolean));
+				keepCloudThumbs(incoming.filter((file) => file?.id && (!prevIds.has(file.id) || thumbRevived(file.id))));
+			} else {
+				keepCloudThumbs(incoming.filter((file) => file?.id && thumbRevived(file.id)));
+			}
+			listedKeyRef.current = folderKey;
 			if (!incoming.length) {
 				if (!listCache.current.get(navKey)?.files.length) setFiles([]);
 				setSettled(true);
@@ -1948,6 +1959,7 @@ export function Library() {
 				if (started.instant) {
 					done += 1;
 					setNote(`秒傳成功：${file.name}${mark}`);
+					if (started.fileId) warmCloudFile(started.fileId);
 					continue;
 				}
 				if (!started.oss) {
@@ -1959,6 +1971,7 @@ export function Library() {
 				try {
 					await putOss(file, started.oss, (ratio) => setNote(`正在上傳：${file.name}${mark} ${Math.round(ratio * 100)}%`));
 					done += 1;
+					if (started.fileId) warmCloudFile(started.fileId);
 				} catch (error) {
 					failed += 1;
 					lastError = error instanceof Error ? error.message : "上傳沒有完成。";
@@ -2472,7 +2485,19 @@ export function Library() {
 			setBusy(false);
 		}
 	}
-	async function runChunks(call, ids, okNote) {
+	function warmCloudFile(fileId) {
+		const pull = async () => {
+			const creds = useShelf.getState().creds;
+			if (!creds || !fileId) return;
+			const result = await pikpakThumb({ data: { creds, fileId } });
+			noteAuth(result);
+			if (!result?.ok || !result.thumbnailLink) return;
+			keepCloudThumbs([{ id: fileId, kind: "drive#file", thumbnailLink: result.thumbnailLink }]);
+		};
+		void pull();
+		window.setTimeout(() => void pull(), 4000);
+	}
+	async function runChunks(call, ids, okNote, onOk) {
 		const list = ids.filter(Boolean).slice(0, 2000);
 		if (!list.length) return;
 		await mutate(async (creds) => {
@@ -2482,6 +2507,7 @@ export function Library() {
 				if (!result?.ok) return result;
 				if (result.creds) current = result.creds;
 			}
+			onOk?.();
 			return { ok: true, creds: current };
 		}, okNote);
 	}
@@ -4185,7 +4211,9 @@ export function Library() {
 									onDownload: () => startDownloads(selected),
 									onTag: () => openTagPanel(selected),
 									onDelete: () => setDeleteAsk(view === "trash" ? "purge" : "trash"),
-									onRestore: () => void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。"),
+									onRestore: () => void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。", () => {
+										for (const file of selected) reviveThumb(file.id);
+									}),
 									onClear: () => setPicked(/* @__PURE__ */ new Set())
 								}) : null
 					]
@@ -4548,7 +4576,9 @@ export function Library() {
 							className: "flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm disabled:opacity-40",
 							onClick: () => {
 								setFileMenu(null);
-								void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。");
+								void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。", () => {
+									for (const file of selected) reviveThumb(file.id);
+								});
 							},
 							children: [/* @__PURE__ */ jsx(Undo2, { className: "size-4" }), "還原"]
 						}) : null,
@@ -5019,7 +5049,9 @@ export function Library() {
 									} }) : pikpakPurge({ data: {
 										creds,
 										fileIds
-									} }), ids, mode === "empty" ? "已清空垃圾桶。" : mode === "purge" ? "已永久刪除。" : "已移到垃圾桶。");
+									} }), ids, mode === "empty" ? "已清空垃圾桶。" : mode === "purge" ? "已永久刪除。" : "已移到垃圾桶。", () => {
+										for (const id of ids) forgetThumb(id);
+									});
 								},
 								children: deleteAsk === "empty" ? "清空" : deleteAsk === "purge" ? "永久刪除" : "刪除"
 							})]
