@@ -465,9 +465,7 @@ export function MagnetDock() {
           {card.phase === "PHASE_TYPE_ERROR" ? (
             <div className="mt-2 flex gap-2">
               {card.captchaUrl ? (
-                <a href={card.captchaUrl} target="_blank" rel="noreferrer" className="text-xs text-brass underline underline-offset-2">
-                  前往驗證
-                </a>
+                <span className="text-xs text-mist">驗證頁打不開，請稍後再試。</span>
               ) : null}
               <button
                 type="button"

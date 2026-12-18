@@ -30,10 +30,9 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, reviveThumb, thumbRevived } from "@/lib/thumb-cache";
-import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, reviveThumb, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
-import { loadThumb, peekThumb } from "@/lib/thumb-cache";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -1697,70 +1696,59 @@ export function Library() {
 		if (view !== "tags") return;
 		let cancel = false;
 		const timer = window.setTimeout(() => {
-			const creds = useShelf.getState().creds;
-			if (!creds || cancel) return;
 			const byName = new Map();
 			const addCloud = (file) => {
 				if (!file || file.kind === "drive#folder" || file.local || file.online) return;
 				const id = cloudFileId(file);
 				const name = String(file.name || "").trim().toLowerCase();
 				if (!id || !name || byName.has(name)) return;
-				byName.set(name, { id, thumbnailLink: String(file.thumbnailLink || "") });
+				byName.set(name, { id });
 			};
 			for (const file of savedFiles.current) addCloud(file);
 			for (const entry of listCache.current.values()) {
 				for (const file of entry?.files || []) addCloud(file);
 			}
 			const jobs = [];
-			const known = [];
 			for (const file of tagThumbRef.current.files) {
 				if (!file || file.kind === "drive#folder") continue;
+				if (String(file.thumbnailLink || "").startsWith("blob:")) continue;
 				const named = byName.get(String(file.name || "").trim().toLowerCase());
 				const pikpakId = cloudFileId(file) || named?.id || "";
-				if (!pikpakId) continue;
-				const link = String(named?.thumbnailLink || "");
-				if (link.startsWith("http") && !String(file.thumbnailLink || "").startsWith("http")) known.push({ id: file.id, thumbnailLink: link });
-				jobs.push({ id: file.id, pikpakId });
+				if (pikpakId) jobs.push({ id: file.id, pikpakId });
 			}
-			if (known.length) {
+			void (async () => {
+				const patches = [];
+				let cursor = 0;
+				const worker = async () => {
+					while (!cancel) {
+						const job = jobs[cursor];
+						cursor += 1;
+						if (!job) return;
+						let url = peekThumb(job.pikpakId);
+						if (!url) {
+							try {
+								url = await recallThumb(job.pikpakId, []);
+							} catch {
+								url = "";
+							}
+						}
+						if (cancel || !url || !url.startsWith("blob:")) continue;
+						patches.push({ id: job.id, thumbnailLink: url });
+					}
+				};
+				await Promise.all([worker(), worker(), worker(), worker()]);
+				if (cancel || !patches.length) return;
 				setFiles((current) => {
 					let changed = false;
 					const next = current.map((file) => {
-						const hit = known.find((item) => item.id === file.id);
+						const hit = patches.find((item) => item.id === file.id);
 						if (!hit || file.thumbnailLink === hit.thumbnailLink) return file;
 						changed = true;
 						return { ...file, thumbnailLink: hit.thumbnailLink };
 					});
 					return changed ? next : current;
 				});
-			}
-			let cursor = 0;
-			const worker = async () => {
-				while (!cancel) {
-					const job = jobs[cursor];
-					cursor += 1;
-					if (!job) return;
-					try {
-						const result = await pikpakThumb({ data: { creds: useShelf.getState().creds, fileId: job.pikpakId } });
-						if (cancel) return;
-						if (result?.creds) useShelf.getState().setCreds(result.creds);
-						const link = String(result?.thumbnailLink || "");
-						if (!/^https?:\/\//i.test(link)) continue;
-						setFiles((current) => {
-							let changed = false;
-							const next = current.map((file) => {
-								if (file.id !== job.id || file.thumbnailLink === link) return file;
-								changed = true;
-								return { ...file, thumbnailLink: link };
-							});
-							return changed ? next : current;
-						});
-					} catch {
-						/* 下一張 */
-					}
-				}
-			};
-			void Promise.all([worker(), worker(), worker(), worker()]);
+			})();
 		}, 60);
 		return () => {
 			cancel = true;
@@ -4134,19 +4122,9 @@ export function Library() {
 								})
 							]
 						}),
-						captchaUrl ? /* @__PURE__ */ jsxs("p", {
+						captchaUrl ? /* @__PURE__ */ jsx("p", {
 							className: "text-sm text-brass",
-							children: [
-								"需要驗證。",
-								/* @__PURE__ */ jsx("a", {
-									className: "underline underline-offset-4",
-									href: captchaUrl,
-									target: "_blank",
-									rel: "noreferrer",
-									children: "打開驗證頁"
-								}),
-								"，完成後按重新整理。"
-							]
+							children: "PikPak 要求驗證，但驗證頁目前打不開。已存的縮圖仍會顯示。"
 						}) : null,
 						error ? /* @__PURE__ */ jsx("p", {
 							className: "text-sm text-danger",
