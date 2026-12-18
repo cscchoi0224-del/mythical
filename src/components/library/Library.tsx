@@ -2,7 +2,7 @@
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
-import { InitPage } from "@/components/library/InitPage";
+import { InitDock, InitPage } from "@/components/library/InitPage";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -3822,6 +3822,15 @@ export function Library() {
 					children: "放開即可上傳到這個資料夾"
 				})
 			}) : null,
+			/* @__PURE__ */ jsx(InitDock, {
+				onAuth: noteAuth,
+				hidden: frameView === "init",
+				onOpen: () => {
+					showPanel("");
+					setView("init");
+					setQuery("");
+				}
+			}),
 			/* @__PURE__ */ jsx("button", {
 				type: "button",
 				className: "shelf-rail-veil",
