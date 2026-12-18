@@ -3,7 +3,7 @@ import { withAppPrefix } from "@/lib/prefix";
 const DB_NAME = "phoenix-thumbs";
 const STORE = "thumbs";
 const META = "meta";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const MAX_MEMORY = 240;
 const MAX_ROWS = 80000;
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -73,6 +73,8 @@ let opening: Promise<IDBDatabase | null> | null = null;
 
 type Meta = { at: number; bytes: number; remote: string };
 
+const NAME = "names";
+
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
   if (opening) return opening;
@@ -80,10 +82,9 @@ function openDb(): Promise<IDBDatabase | null> {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const name of [STORE, META]) {
-        if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
-        db.createObjectStore(name);
-      }
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
+      if (!db.objectStoreNames.contains(NAME)) db.createObjectStore(NAME);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => {
@@ -179,6 +180,8 @@ async function writeBlob(id: string, blob: Blob, remote: string) {
   });
   writes += 1;
   if (writes % 48 === 0) await prune(db);
+  const key = thumbIdentity(remote);
+  if (key && thumbIdentities) thumbIdentities.set(key, id);
 }
 
 export function shareThumb(fromId: string, toId: string) {
@@ -203,6 +206,95 @@ export async function recallThumb(id: string, remotes: string[]): Promise<string
   const meta = (await readRecord(db, META, id)) as Meta | null;
   const remote = meta?.remote || remotes.find(Boolean) || "";
   return remember(id, URL.createObjectURL(blob), remote);
+}
+
+const thumbNames = new Map<string, string>();
+let thumbIdentities: Map<string, string> | null = null;
+let thumbIdentityLoad: Promise<Map<string, string>> | null = null;
+
+export function thumbNameKey(name: string) {
+  return String(name || "").trim().toLowerCase();
+}
+
+/** 簽名會變，檔案本身的網址不會。用這個把舊連結對回已存的 blob。 */
+export function thumbIdentity(value: string) {
+  let text = String(value || "").trim();
+  if (!text) return "";
+  try {
+    const outer = new URL(text, "http://local");
+    const inner = outer.searchParams.get("u");
+    if (inner) text = inner;
+    const pic = new URL(text);
+    const drop = /^(sign|signature|expire|expires|token|auth_key|timestamp|ts)$/i;
+    const keep = [...pic.searchParams.entries()].filter(([key]) => !drop.test(key) && !/^x-(amz|oss)-/i.test(key));
+    keep.sort((a, b) => a[0].localeCompare(b[0]));
+    return `${pic.origin}${pic.pathname}?${keep.map(([key, item]) => `${key}=${item}`).join("&")}`;
+  } catch {
+    return "";
+  }
+}
+
+export function rememberThumbName(id: string, name: string) {
+  const key = thumbNameKey(name);
+  if (!id || !key) return;
+  thumbNames.set(key, id);
+  void openDb().then((db) => {
+    if (!db || !db.objectStoreNames.contains(NAME)) return;
+    const tx = db.transaction(NAME, "readwrite");
+    tx.objectStore(NAME).put({ id }, key);
+  });
+}
+
+async function identityIndex() {
+  if (thumbIdentities) return thumbIdentities;
+  if (!thumbIdentityLoad) {
+    thumbIdentityLoad = (async () => {
+      const map = new Map<string, string>();
+      const db = await openDb();
+      if (db) {
+        await new Promise<void>((resolve) => {
+          const request = db.transaction(META).objectStore(META).openCursor();
+          request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) {
+              resolve();
+              return;
+            }
+            const meta = cursor.value as Meta | null;
+            const key = thumbIdentity(meta?.remote || "");
+            if (key && typeof cursor.key === "string") map.set(key, cursor.key);
+            cursor.continue();
+          };
+          request.onerror = () => resolve();
+        });
+      }
+      thumbIdentities = map;
+      return map;
+    })();
+  }
+  return thumbIdentityLoad;
+}
+
+export async function recallNamedThumb(name: string) {
+  const key = thumbNameKey(name);
+  if (!key) return "";
+  let id = thumbNames.get(key) || "";
+  if (!id) {
+    const db = await openDb();
+    if (db && db.objectStoreNames.contains(NAME)) {
+      const row = (await readRecord(db, NAME, key)) as { id?: string } | null;
+      id = String(row?.id || "");
+      if (id) thumbNames.set(key, id);
+    }
+  }
+  return id ? recallThumb(id, []) : "";
+}
+
+export async function recallLinkedThumb(link: string) {
+  const key = thumbIdentity(link);
+  if (!key) return "";
+  const id = (await identityIndex()).get(key) || "";
+  return id ? recallThumb(id, []) : "";
 }
 
 const URGENT_CAP = 14;

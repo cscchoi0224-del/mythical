@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { pikpakList } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, recallThumb } from "@/lib/thumb-cache";
+import { loadThumb, recallThumb, rememberThumbName } from "@/lib/thumb-cache";
 
 type AuthResult = { creds?: unknown; code?: string; captchaUrl?: string; ok?: boolean; message?: string; files?: Array<{ id?: string; kind?: string; thumbnailLink?: string }>; nextPageToken?: string };
 type Count = { seen: number; saved: number; hit: number; empty: number; fail: number };
@@ -92,6 +92,7 @@ export async function startInit() {
           count.seen += 1;
           if (count.seen % 4 === 0) patch({ count: { ...count }, note: "正在把縮圖存成 blob…" });
           const link = String(file.thumbnailLink || "");
+          if (file.id && file.name) rememberThumbName(file.id, file.name);
           if (!/^https?:\/\//i.test(link)) {
             count.empty += 1;
             continue;

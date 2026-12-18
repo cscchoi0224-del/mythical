@@ -125,7 +125,7 @@ export function readTagBook(): TagBook {
       return {
         ...next,
         kind: "drive#file" as const,
-        thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
+        thumbnailLink: /^(data|blob):/i.test(String(film.thumbnailLink || "")) ? "" : String(film.thumbnailLink || ""),
         tagIds: next.tagIds.filter((id) => tagIds.has(id)),
       };
     }).filter(keepFilm);
@@ -157,7 +157,7 @@ function snapshot(file: NamedFile, tagIds: string[]): TaggedFilm {
     kind: "drive#file",
     size: Number(file.size) || 0,
     modifiedTime: String(file.modifiedTime || ""),
-    thumbnailLink: thumb.startsWith("data:") ? "" : thumb,
+    thumbnailLink: /^(data|blob):/i.test(thumb) ? "" : thumb,
     category: String(file.category || ""),
     mimeType: String(file.mimeType || ""),
     extension: String(file.extension || ""),
@@ -290,7 +290,7 @@ export function toggleFilmTag(book: TagBook, file: NamedFile, tagId: string, on:
     found.tagIds = [...ids];
     found.name = String(file.name || found.name);
     const thumb = String(file.thumbnailLink || "");
-    if (thumb && !thumb.startsWith("data:")) found.thumbnailLink = thumb;
+    if (thumb && !/^(data|blob):/i.test(thumb)) found.thumbnailLink = thumb;
   }
   return { ...book, films: films.filter(keepFilm) };
 }
@@ -367,7 +367,7 @@ export function applyTypedTags(book: TagBook, file: NamedFile, typeName: string,
   if (nextShelf) found.shelf = nextShelf;
   found.name = String(file.name || found.name);
   const thumb = String(file.thumbnailLink || "");
-  if (thumb && !thumb.startsWith("data:")) found.thumbnailLink = thumb;
+  if (thumb && !/^(data|blob):/i.test(thumb)) found.thumbnailLink = thumb;
   return { ...next, films: films.filter(keepFilm) };
 }
 

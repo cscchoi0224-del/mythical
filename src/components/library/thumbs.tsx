@@ -6,7 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, peekThumb, dropThumb, recallThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, dropThumb, recallLinkedThumb, recallNamedThumb, recallThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
 const thumbWait = [];
@@ -152,7 +152,7 @@ function cacheKeys(remote, raw) {
   return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
-  const { id, cacheId, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
+  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
   const lookup = cacheId || id;
   const ready = thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
@@ -292,6 +292,20 @@ export function FilmThumb(props) {
           known = "";
         }
       }
+      if (!known && raw) {
+        try {
+          known = await recallLinkedThumb(raw);
+        } catch {
+          known = "";
+        }
+      }
+      if (!known && name) {
+        try {
+          known = await recallNamedThumb(name);
+        } catch {
+          known = "";
+        }
+      }
       if (stop) return;
       if (known) {
         show(known, "proxy");
@@ -323,7 +337,7 @@ export function FilmThumb(props) {
       stop = true;
       ctrl.abort();
     };
-  }, [lookup, remote, raw, cloud, src, defer, eager]);
+  }, [lookup, name, remote, raw, cloud, src, defer, eager]);
   useEffect(() => {
     if (defer || !src || stage.current !== "direct" || !isNetwork(src) || played.current) return;
     let stop = false;

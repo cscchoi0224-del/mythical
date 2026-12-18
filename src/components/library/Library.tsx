@@ -30,7 +30,7 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, reviveThumb, shareThumb, thumbRevived } from "@/lib/thumb-cache";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallLinkedThumb, recallNamedThumb, recallThumb, rememberThumbName, reviveThumb, shareThumb, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -802,6 +802,7 @@ export function Library() {
 			if (!result.ok) return;
 			if (result.creds) page.creds = result.creds;
 			const found = result.files ?? [];
+			for (const file of found) rememberThumbName(file?.id, file?.name);
 			const seen = new Set(filesRef.current.map((file) => file.id));
 			const fresh = found.filter((file) => file?.id && !seen.has(file.id));
 			keepCloudThumbs(fresh.filter((file) => thumbRevived(file.id)));
@@ -1195,6 +1196,7 @@ export function Library() {
 			}
 			if (result.creds) current = result.creds;
 			const incoming = result.files ?? [];
+			for (const file of incoming) rememberThumbName(file?.id, file?.name);
 			token = result.nextPageToken ?? "";
 			if (baseline) {
 				const prevIds = new Set(baseline.map((file) => file?.id).filter(Boolean));
@@ -1725,8 +1727,13 @@ export function Library() {
 					const named = byName.get(String(file.name || "").trim().toLowerCase());
 					const fromKey = String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "";
 					const pikpakId = cloudFileId(file) || (fromKey && !/[\\/]/.test(fromKey) ? fromKey : "") || named?.id || "";
-					if (!pikpakId && !named?.thumbnailLink) continue;
-					jobs.push({ id: file.id, pikpakId, link: String(named?.thumbnailLink || "") });
+					jobs.push({
+						id: file.id,
+						name: file.name,
+						pikpakId,
+						own: String(file.thumbnailLink || ""),
+						link: String(named?.thumbnailLink || "")
+					});
 				}
 				const patches = [];
 				let cursor = 0;
@@ -1751,13 +1758,34 @@ export function Library() {
 								if (url) break;
 							}
 						}
+						if (!url && job.own) {
+							try {
+								url = await recallLinkedThumb(job.own);
+							} catch {
+								url = "";
+							}
+						}
+						if (!url && job.link) {
+							try {
+								url = await recallLinkedThumb(job.link);
+							} catch {
+								url = "";
+							}
+						}
+						if (!url && job.name) {
+							try {
+								url = await recallNamedThumb(job.name);
+							} catch {
+								url = "";
+							}
+						}
 						if (cancel) return;
 						if (url && url.startsWith("blob:")) {
 							if (job.pikpakId) shareThumb(job.pikpakId, job.id);
 							patches.push({ id: job.id, thumbnailLink: url });
 							continue;
 						}
-						if (/^https?:\/\//i.test(job.link)) patches.push({ id: job.id, thumbnailLink: job.link });
+						if (!/^https?:\/\//i.test(job.own) && /^https?:\/\//i.test(job.link)) patches.push({ id: job.id, thumbnailLink: job.link });
 					}
 				};
 				await Promise.all([worker(), worker(), worker(), worker()]);
