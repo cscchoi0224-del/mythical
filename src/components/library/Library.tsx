@@ -1572,7 +1572,7 @@ export function Library() {
 		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
 		setRecSnapshot(presented);
 		setRecReady(true);
-		setRecHint(picked.mode === "keep" ? "還沒有收藏、評分或標籤，先照原順序顯示全部。收藏或評分之後會按口味排。" : "");
+		setRecHint(picked.mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
 	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, rateRev]);
 	useEffect(() => {
 		const node = photoStage.current;

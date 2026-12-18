@@ -127,14 +127,12 @@ export function rankByTaste<T>(items: T[], tags: (item: T) => string[], taste: T
 }
 
 type FilmIndex = {
-  byKey: Map<string, { id: string; key: string; tagIds: string[]; shelf: string }>;
-  byId: Map<string, { id: string; key: string; tagIds: string[]; shelf: string }>;
-  names: Map<string, string>;
+  byKey: Map<string, TagBook["films"][number]>;
+  byId: Map<string, TagBook["films"][number]>;
 };
 
 function indexFilms(book: TagBook): FilmIndex {
-  const names = new Map(book.tags.map((tag) => [tag.id, tag.name]));
-  const index: FilmIndex = { byKey: new Map(), byId: new Map(), names };
+  const index: FilmIndex = { byKey: new Map(), byId: new Map() };
   for (const film of book.films) {
     if (film.key) index.byKey.set(film.key, film);
     if (film.id) index.byId.set(film.id, film);
@@ -144,18 +142,9 @@ function indexFilms(book: TagBook): FilmIndex {
 
 type RecFile = { id: string; local?: boolean; localPath?: string; key?: string; starred?: boolean };
 
-/** 片庫依口味排序，一部都不拿掉。分數相同就留在原來的位置。 */
+/** 片庫依收藏和評分排序，一部都不拿掉。分數相同就留在原來的位置。 */
 export function rankLibrary<T extends RecFile>(files: T[], book: TagBook) {
   return recommendLibrary(files, book).files;
-}
-
-/** 超過一半的庫都是同一個類型時開始降權，但不歸零、也不排除。 */
-const SHELF_COMMON = 0.55;
-
-function soften(share: number) {
-  if (!(share > SHELF_COMMON)) return 1;
-  const extra = (share - SHELF_COMMON) / (1 - SHELF_COMMON);
-  return 1 - extra * 0.65;
 }
 
 function lookupFilm<T extends RecFile>(file: T, index: FilmIndex) {
@@ -165,8 +154,6 @@ function lookupFilm<T extends RecFile>(file: T, index: FilmIndex) {
 type Profile<T> = {
   file: T;
   index: number;
-  tags: string[];
-  shelf: string;
   rate: number;
   starred: boolean;
 };
@@ -179,25 +166,20 @@ function profileOf<T extends RecFile>(
   rates: Record<string, number>,
 ): Profile<T> {
   const film = lookupFilm(file, index);
-  const tags: string[] = [];
-  if (film) {
-    for (const id of film.tagIds) {
-      const name = index.names.get(id);
-      if (name) tags.push(name.trim().toLowerCase());
-    }
-  }
-  const rate = Number(rates[film?.key || ""] || rates[film?.id || ""] || rates[String(file.id || "")] || 0) || 0;
+  const key = film?.key || filmKey(file);
+  const rate = Number(rates[key] || rates[film?.id || ""] || rates[String(file.id || "")] || 0) || 0;
   const starred = Boolean(
     file.starred
     || (film && (stars[film.id] || stars[film.key]))
+    || stars[key]
     || stars[String(file.id || "")],
   );
-  return { file, index: indexAt, tags, shelf: (film?.shelf || "").trim().toLowerCase(), rate, starred };
+  return { file, index: indexAt, rate, starred };
 }
 
 /**
- * 依收藏、評分、標籤和類型把整份片庫排序。
- * 常見類型只降權。低分排到後面，但仍留在清單裡。沒有口味時維持原順序。
+ * 推介只按收藏和評分排序，不看標籤，也不看類型。
+ * 低分排到後面，但仍留在清單裡。沒有收藏或評分時維持原順序。
  */
 export function recommendLibrary<T extends RecFile>(
   files: T[],
@@ -208,37 +190,12 @@ export function recommendLibrary<T extends RecFile>(
   const starBook = { ...(stars || readStars()) };
   for (const file of files) if (file?.starred && file.id) starBook[String(file.id)] = true;
   const rateBook = rates || readRatings();
-  const taste = tasteFromBook(book, starBook, rateBook);
   const index = indexFilms(book);
-  const profiles = files.map((file, indexAt) => profileOf(file, indexAt, index, starBook, rateBook));
-  const shelfCount = new Map<string, number>();
-  const tagCount = new Map<string, number>();
-  let classified = 0;
-  for (const row of profiles) {
-    if (row.shelf) {
-      classified += 1;
-      shelfCount.set(row.shelf, (shelfCount.get(row.shelf) || 0) + 1);
-    }
-    if (!row.tags.length) continue;
-    for (const tag of new Set(row.tags)) tagCount.set(tag, (tagCount.get(tag) || 0) + 1);
-  }
-  const total = Math.max(profiles.length, 1);
-  const ranked = profiles.map((row) => {
+  const ranked = files.map((file, indexAt) => {
+    const row = profileOf(file, indexAt, index, starBook, rateBook);
     let score = 0;
     if (row.starred) score += 50;
     if (row.rate >= 1) score += (row.rate - 3) * 12;
-    for (const tag of row.tags) {
-      const pref = taste.get(tag) || 0;
-      if (!pref) continue;
-      score += pref * soften((tagCount.get(tag) || 0) / total);
-    }
-    if (row.shelf) {
-      const pref = taste.get(row.shelf) || 0;
-      if (pref) {
-        const share = classified ? (shelfCount.get(row.shelf) || 0) / classified : 1;
-        score += pref * soften(share);
-      }
-    }
     return { ...row, score };
   });
   ranked.sort((a, b) => {
@@ -250,7 +207,7 @@ export function recommendLibrary<T extends RecFile>(
   return { files: ranked.map((row) => row.file), mode: tasted ? "taste" : "keep" };
 }
 
-/** 探索頁用同一套口味去對演員和片商，不排序使用者自己的片庫。 */
+/** 探索頁仍用標籤去對演員和片商。推介頁不走這裡。 */
 export function rankDiscover<T extends { id: string; actresses?: string[]; maker?: string }>(items: T[], book: TagBook) {
   const taste = tasteFromBook(book);
   return rankByTaste(items, (item) => (item.actresses || []).concat(item.maker || ""), taste);
