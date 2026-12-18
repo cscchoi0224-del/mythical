@@ -1737,13 +1737,39 @@ export function Library() {
 				}
 				const patches = [];
 				let cursor = 0;
+				const paint = (id, thumbnailLink) => {
+					if (cancel || !id || !thumbnailLink) return;
+					setFiles((current) => {
+						let changed = false;
+						const next = current.map((file) => {
+							if (file.id !== id) return file;
+							if (String(file.thumbnailLink || "").startsWith("blob:")) return file;
+							if (file.thumbnailLink === thumbnailLink) return file;
+							changed = true;
+							return { ...file, thumbnailLink };
+						});
+						return changed ? next : current;
+					});
+				};
 				const worker = async () => {
 					while (!cancel) {
 						const job = jobs[cursor];
 						cursor += 1;
 						if (!job) return;
-						const ids = [job.pikpakId, job.id].filter(Boolean);
 						let url = "";
+						if (job.name) {
+							try {
+								url = await recallNamedThumb(job.name);
+							} catch {
+								url = "";
+							}
+						}
+						if (url && url.startsWith("blob:")) {
+							if (job.pikpakId) shareThumb(job.pikpakId, job.id);
+							paint(job.id, url);
+							continue;
+						}
+						const ids = [job.pikpakId, job.id].filter(Boolean);
 						for (const id of ids) {
 							url = peekThumb(id);
 							if (url) break;
@@ -1772,17 +1798,10 @@ export function Library() {
 								url = "";
 							}
 						}
-						if (!url && job.name) {
-							try {
-								url = await recallNamedThumb(job.name);
-							} catch {
-								url = "";
-							}
-						}
 						if (cancel) return;
 						if (url && url.startsWith("blob:")) {
 							if (job.pikpakId) shareThumb(job.pikpakId, job.id);
-							patches.push({ id: job.id, thumbnailLink: url });
+							paint(job.id, url);
 							continue;
 						}
 						if (!/^https?:\/\//i.test(job.own) && /^https?:\/\//i.test(job.link)) patches.push({ id: job.id, thumbnailLink: job.link });
