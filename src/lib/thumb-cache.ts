@@ -181,6 +181,13 @@ async function writeBlob(id: string, blob: Blob, remote: string) {
   if (writes % 48 === 0) await prune(db);
 }
 
+export function shareThumb(fromId: string, toId: string) {
+  if (!fromId || !toId || fromId === toId) return "";
+  const hit = memory.get(fromId) || "";
+  if (!hit) return "";
+  return remember(toId, hit, memoryRemote.get(fromId) || "");
+}
+
 export function peekThumb(id: string, _remote = "") {
   return memory.get(id) ?? "";
 }

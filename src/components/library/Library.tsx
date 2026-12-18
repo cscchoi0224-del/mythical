@@ -30,8 +30,8 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, reviveThumb, thumbRevived } from "@/lib/thumb-cache";
-import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, reviveThumb, shareThumb, thumbRevived } from "@/lib/thumb-cache";
+import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
@@ -94,10 +94,12 @@ function reuseThumbs(fresh, sources) {
 	const byId = new Map();
 	for (const file of sources || []) {
 		const link = String(file?.thumbnailLink || "");
-		if (!/^https?:\/\//i.test(link) || !file?.id) continue;
+		if (!file?.id) continue;
+		if (!link.startsWith("blob:") && !/^https?:\/\//i.test(link)) continue;
 		byId.set(file.id, link);
 	}
 	return fresh.map((file) => {
+		if (String(file?.thumbnailLink || "").startsWith("blob:")) return file;
 		const found = byId.get(file?.id);
 		if (!found || found === file.thumbnailLink) return file;
 		return { ...file, thumbnailLink: found };
@@ -1702,21 +1704,30 @@ export function Library() {
 				const id = cloudFileId(file);
 				const name = String(file.name || "").trim().toLowerCase();
 				if (!id || !name || byName.has(name)) return;
-				byName.set(name, { id });
+				byName.set(name, { id, thumbnailLink: String(file.thumbnailLink || "") });
 			};
 			for (const file of savedFiles.current) addCloud(file);
 			for (const entry of listCache.current.values()) {
 				for (const file of entry?.files || []) addCloud(file);
 			}
-			const jobs = [];
-			for (const file of tagThumbRef.current.files) {
-				if (!file || file.kind === "drive#folder") continue;
-				if (String(file.thumbnailLink || "").startsWith("blob:")) continue;
-				const named = byName.get(String(file.name || "").trim().toLowerCase());
-				const pikpakId = cloudFileId(file) || named?.id || "";
-				if (pikpakId) jobs.push({ id: file.id, pikpakId });
-			}
 			void (async () => {
+				try {
+					const stored = await readCachedCloudFiles();
+					if (cancel) return;
+					for (const file of stored) addCloud(file);
+				} catch {
+					/* 沒有清單也能用已經對上的 */
+				}
+				const jobs = [];
+				for (const file of tagThumbRef.current.files) {
+					if (!file || file.kind === "drive#folder") continue;
+					if (String(file.thumbnailLink || "").startsWith("blob:")) continue;
+					const named = byName.get(String(file.name || "").trim().toLowerCase());
+					const fromKey = String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "";
+					const pikpakId = cloudFileId(file) || (fromKey && !/[\\/]/.test(fromKey) ? fromKey : "") || named?.id || "";
+					if (!pikpakId && !named?.thumbnailLink) continue;
+					jobs.push({ id: file.id, pikpakId, link: String(named?.thumbnailLink || "") });
+				}
 				const patches = [];
 				let cursor = 0;
 				const worker = async () => {
@@ -1724,16 +1735,29 @@ export function Library() {
 						const job = jobs[cursor];
 						cursor += 1;
 						if (!job) return;
-						let url = peekThumb(job.pikpakId);
+						const ids = [job.pikpakId, job.id].filter(Boolean);
+						let url = "";
+						for (const id of ids) {
+							url = peekThumb(id);
+							if (url) break;
+						}
 						if (!url) {
-							try {
-								url = await recallThumb(job.pikpakId, []);
-							} catch {
-								url = "";
+							for (const id of ids) {
+								try {
+									url = await recallThumb(id, []);
+								} catch {
+									url = "";
+								}
+								if (url) break;
 							}
 						}
-						if (cancel || !url || !url.startsWith("blob:")) continue;
-						patches.push({ id: job.id, thumbnailLink: url });
+						if (cancel) return;
+						if (url && url.startsWith("blob:")) {
+							if (job.pikpakId) shareThumb(job.pikpakId, job.id);
+							patches.push({ id: job.id, thumbnailLink: url });
+							continue;
+						}
+						if (/^https?:\/\//i.test(job.link)) patches.push({ id: job.id, thumbnailLink: job.link });
 					}
 				};
 				await Promise.all([worker(), worker(), worker(), worker()]);
@@ -1741,6 +1765,7 @@ export function Library() {
 				setFiles((current) => {
 					let changed = false;
 					const next = current.map((file) => {
+						if (String(file.thumbnailLink || "").startsWith("blob:")) return file;
 						const hit = patches.find((item) => item.id === file.id);
 						if (!hit || file.thumbnailLink === hit.thumbnailLink) return file;
 						changed = true;

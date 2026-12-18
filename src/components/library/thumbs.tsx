@@ -152,8 +152,9 @@ function cacheKeys(remote, raw) {
   return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
-  const { id, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
-  const ready = thumbReady(id, remote, raw);
+  const { id, cacheId, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
+  const lookup = cacheId || id;
+  const ready = thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
   const [src, setSrc] = useState(heldBack ? "" : ready);
   const tried = useRef(false);
@@ -175,6 +176,10 @@ export function FilmThumb(props) {
     stage.current = stageOf(next);
     showing.current = next;
     setSrc(next);
+  } else if (ready && (ready.startsWith("blob:") || ready.startsWith("data:")) && src !== ready) {
+    stage.current = "proxy";
+    showing.current = ready;
+    setSrc(ready);
   } else if (ready && !src && !blocked.current && !(defer && isNetwork(ready))) {
     stage.current = stageOf(ready);
     showing.current = ready;
@@ -198,7 +203,7 @@ export function FilmThumb(props) {
   function useProxy(stopped) {
     const via = proxyOf(showing.current || raw || alt);
     if (!via) return false;
-    const known = peekThumb(id, via);
+    const known = peekThumb(lookup, via);
     if (known) {
       show(known, "proxy");
       return true;
@@ -207,7 +212,7 @@ export function FilmThumb(props) {
     void (async () => {
       await takeDecode();
       try {
-        const url = await loadThumb(id, via);
+        const url = await loadThumb(lookup, via);
         if (stopped?.()) return;
         if (url) show(url, "proxy");
         else if (cloud) void fallback(stopped);
@@ -227,7 +232,7 @@ export function FilmThumb(props) {
     await thumbSlot();
     let got = false;
     try {
-      const result = await pikpakThumb({ data: { creds, fileId: id, skip: raw || "" } });
+      const result = await pikpakThumb({ data: { creds, fileId: lookup, skip: raw || "" } });
       if (result?.creds) useShelf.getState().setCreds(result.creds);
       if (stopped?.() || !result?.ok) {
         if (!useAlt()) setSrc("");
@@ -239,7 +244,7 @@ export function FilmThumb(props) {
         return;
       }
       const via = proxyOf(direct);
-      const known = peekThumb(id, via) || peekThumb(id, direct);
+      const known = peekThumb(lookup, via) || peekThumb(lookup, direct);
       if (known) {
         show(known, "proxy");
         got = true;
@@ -247,7 +252,7 @@ export function FilmThumb(props) {
       }
       await takeDecode();
       try {
-        const url = via ? await loadThumb(id, via) : "";
+        const url = via ? await loadThumb(lookup, via) : "";
         if (stopped?.()) return;
         if (url) {
           show(url, "proxy");
@@ -279,10 +284,10 @@ export function FilmThumb(props) {
     }
     const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
     void (async () => {
-      let known = cachedThumb(id, remote, raw);
+      let known = cachedThumb(lookup, remote, raw);
       if (!known) {
         try {
-          known = await recallThumb(id, cacheKeys(remote, raw));
+        known = await recallThumb(lookup, cacheKeys(remote, raw));
         } catch {
           known = "";
         }
@@ -303,7 +308,7 @@ export function FilmThumb(props) {
       await takeDecode();
       let url = "";
       try {
-        url = await loadThumb(id, remote, ctrl.signal, eager);
+        url = await loadThumb(lookup, remote, ctrl.signal, eager);
       } finally {
         releaseDecode();
       }
@@ -318,7 +323,7 @@ export function FilmThumb(props) {
       stop = true;
       ctrl.abort();
     };
-  }, [id, remote, raw, cloud, src, defer, eager]);
+  }, [lookup, remote, raw, cloud, src, defer, eager]);
   useEffect(() => {
     if (defer || !src || stage.current !== "direct" || !isNetwork(src) || played.current) return;
     let stop = false;
@@ -353,12 +358,12 @@ export function FilmThumb(props) {
       onError: () => {
         if (stage.current === "direct") blocked.current = true;
         if (showing.current.startsWith("blob:")) {
-          dropThumb(id);
+          dropThumb(lookup);
           if (!blobRetried.current) {
             blobRetried.current = true;
             const via = remote || proxyOf(raw || alt);
             if (via) {
-              void loadThumb(id, via).then((url) => {
+              void loadThumb(lookup, via).then((url) => {
                 if (url) show(url, "proxy");
                 else if (cloud) void fallback();
                 else setSrc("");

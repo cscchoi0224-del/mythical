@@ -69,6 +69,29 @@ export async function writeCachedList(key: string, entry: CachedList): Promise<v
   });
 }
 
+export async function readCachedCloudFiles(): Promise<Array<{ id: string; name: string; thumbnailLink: string }>> {
+  const db = await openDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    const out: Array<{ id: string; name: string; thumbnailLink: string }> = [];
+    const request = db.transaction(STORE).objectStore(STORE).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(out);
+        return;
+      }
+      const files = Array.isArray(cursor.value?.files) ? cursor.value.files : [];
+      for (const file of files) {
+        if (!file?.id || !file?.name || file.kind === "drive#folder") continue;
+        out.push({ id: String(file.id), name: String(file.name), thumbnailLink: String(file.thumbnailLink || "") });
+      }
+      cursor.continue();
+    };
+    request.onerror = () => resolve(out);
+  });
+}
+
 export async function deleteCachedList(key: string): Promise<void> {
   if (!key) return;
   const db = await openDb();
