@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { InitPage } from "@/components/library/InitPage";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -855,7 +856,7 @@ export function Library() {
 	}, []);
 	useEffect(() => {
 		const word = query.trim();
-		const cloud = view !== "local" && view !== "tags" && view !== "home";
+		const cloud = view !== "local" && view !== "tags" && view !== "home" && view !== "init";
 		searchLive.current = cloud && Boolean(word || searchFilter);
 		searchAbort.current?.abort();
 		if (!cloud || (!word && !searchFilter)) {
@@ -944,6 +945,13 @@ export function Library() {
 		replaceList.current = false;
 		if (view !== "local") localPage.current = null;
 		cloudPage.current = null;
+		if (view === "init") {
+			++requestId.current;
+			setError("");
+			setSettled(true);
+			setReadyKey(navKey);
+			return;
+		}
 		if (view === "tags") {
 			++requestId.current;
 			thumbStop.current?.();
@@ -3493,7 +3501,7 @@ export function Library() {
 		...pickedTagRows.map((tag) => ({ id: tag.id, name: tag.name }))
 	] : view === "local" ? localCrumbs : view === "pins" ? pinCrumbs : view === "folder" ? crumbs : [{
 		id: view,
-		name: view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
+		name: view === "init" ? "初始化" : view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	const typePool = menuTarget && selected.some((file) => file.id === menuTarget.id) ? selected : menuTarget ? [menuTarget] : selected;
@@ -3878,6 +3886,23 @@ export function Library() {
 									]
 								}, id))
 							]
+						}),
+						/* @__PURE__ */ jsxs("button", {
+							type: "button",
+							title: "初始化",
+							"aria-label": "初始化",
+							"aria-current": view === "init" ? "page" : undefined,
+							className: `shelf-rail-item ${view === "init" ? "is-on" : ""}`,
+							onClick: () => {
+								showPanel("");
+								setView("init");
+								setQuery("");
+								if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+							},
+							children: [
+								/* @__PURE__ */ jsx(Database, { className: "size-5 shrink-0" }),
+								/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "初始化" })
+							]
 						})
 					]
 				})
@@ -4181,7 +4206,7 @@ export function Library() {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
-				}) }) }) : /* @__PURE__ */ jsxs("div", {
+				}) }) }) : frameView === "init" ? /* @__PURE__ */ jsx(InitPage, { onAuth: noteAuth }) : /* @__PURE__ */ jsxs("div", {
 					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
