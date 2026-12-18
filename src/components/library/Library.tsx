@@ -83,6 +83,40 @@ function mergeThumbs(current, items) {
 	return changed ? next : current;
 }
 
+function pathKey(value) {
+	return String(value || "").replace(/[\\/]+/g, "/").toLowerCase();
+}
+
+/** 標籤頁能直接顯示的封面。本地檔上的 http 連結會過期，而且這頁會把它當直連，所以不算。 */
+function keptThumb(file) {
+	const link = String(file?.thumbnailLink || "");
+	if (!link || /^blob:/i.test(link)) return "";
+	if (file?.local || file?.localPath) return link.startsWith("data:") || link.startsWith("/") ? link : "";
+	return link;
+}
+
+function reuseThumbs(fresh, sources) {
+	const byPath = new Map();
+	const byId = new Map();
+	for (const file of sources || []) {
+		const link = keptThumb(file);
+		if (!link) continue;
+		const key = pathKey(file?.localPath);
+		if (key) byPath.set(key, link);
+		if (file?.id) byId.set(file.id, link);
+	}
+	return fresh.map((file) => {
+		const own = keptThumb(file);
+		const found = own || byPath.get(pathKey(file?.localPath)) || byId.get(file?.id) || "";
+		if (found === String(file?.thumbnailLink || "")) return file;
+		if (!found) {
+			if (!(file?.local || file?.localPath) || !file?.thumbnailLink) return file;
+			return { ...file, thumbnailLink: "" };
+		}
+		return { ...file, thumbnailLink: found };
+	});
+}
+
 function coverGuess(href) {
 	let last = "";
 	try { last = new URL(String(href || "")).pathname.split("/").filter(Boolean).pop() || ""; } catch { last = ""; }
@@ -229,6 +263,8 @@ export function Library() {
 	const [files, setFiles] = useState([]);
 	const [homeLane, setHomeLane] = useState("rec");
 	const [homeLocal, setHomeLocal] = useState([]);
+	const homeLocalRef = useRef([]);
+	homeLocalRef.current = homeLocal;
 	const [homeLocalDone, setHomeLocalDone] = useState(false);
 	const [cloudOpen, setCloudOpen] = useState(false);
 	const [recSnapshot, setRecSnapshot] = useState([]);
@@ -928,7 +964,7 @@ export function Library() {
 			thumbStop.current?.();
 			thumbStop.current = null;
 			setError("");
-			setFiles(filmsAsFiles(readTagBook(), tagShelf));
+			setFiles((current) => reuseThumbs(filmsAsFiles(readTagBook(), tagShelf), current.concat(homeLocalRef.current)));
 			setSettled(true);
 			setReadyKey(navKey);
 			return;
@@ -1662,32 +1698,14 @@ export function Library() {
 		}) ?? null;
 		const timer = window.setTimeout(() => {
 			if (cancel) return;
-			const norm = (value) => String(value || "").replace(/[\\/]+/g, "/").toLowerCase();
-			const byPath = new Map();
-			const byId = new Map();
-			for (const file of tagThumbRef.current.homeLocal) {
-				const link = String(file?.thumbnailLink || "");
-				if (!link || link.startsWith("blob:")) continue;
-				if (file.localPath) byPath.set(norm(file.localPath), link);
-				if (file.id) byId.set(file.id, link);
-			}
 			const pending = [];
 			setFiles((current) => {
-				let changed = false;
-				const next = current.map((file) => {
-					const link = String(file.thumbnailLink || "");
-					if (link && !link.startsWith("blob:")) return file;
-					const found = (file.localPath && byPath.get(norm(file.localPath))) || byId.get(file.id) || "";
-					if (found) {
-						changed = true;
-						return { ...file, thumbnailLink: found };
-					}
-					if (file.localPath && (isImage(file) || isVideo(file))) pending.push({ ...file, thumbnailLink: "" });
-					if (!link.startsWith("blob:")) return file;
-					changed = true;
-					return { ...file, thumbnailLink: "" };
-				});
-				return changed ? next : current;
+				const next = reuseThumbs(current, tagThumbRef.current.homeLocal.concat(current));
+				for (const file of next) {
+					if (keptThumb(file) || !file.localPath || (!isImage(file) && !isVideo(file))) continue;
+					pending.push({ ...file, thumbnailLink: "" });
+				}
+				return next;
 			});
 			for (const file of pending) {
 				if (!cancel) cardBridge.current?.onLocalThumb?.(file);
@@ -1820,7 +1838,7 @@ export function Library() {
 		setTrackKey(navKey);
 		const cached = view === "tags" || view === "pins" && !pinAt ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (view === "tags") {
-			setFiles(filmsAsFiles(readTagBook(), tagShelf));
+			setFiles((current) => reuseThumbs(filmsAsFiles(readTagBook(), tagShelf), current.concat(homeLocal)));
 			setSettled(true);
 			setReadyKey(navKey);
 			setError("");
@@ -2548,7 +2566,7 @@ export function Library() {
 	function saveTags(next) {
 		writeTagBook(next);
 		setTagBook(next);
-		if (view === "tags") setFiles(filmsAsFiles(next, tagShelf));
+		if (view === "tags") setFiles((current) => reuseThumbs(filmsAsFiles(next, tagShelf), current.concat(homeLocal)));
 	}
 	function avTagNames(tags) {
 		const seen = new Set();
@@ -4186,7 +4204,7 @@ export function Library() {
 							onShelf: (name) => {
 								setTagShelf(name);
 								setPickedTags([]);
-								setFiles(filmsAsFiles(tagBook, name));
+								setFiles((current) => reuseThumbs(filmsAsFiles(tagBook, name), current.concat(homeLocal)));
 								scrollerRef.current?.scrollTo({ top: 0 });
 							},
 							score: scoreFilter,
