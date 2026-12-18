@@ -9,6 +9,21 @@ import { useShelf } from "@/lib/shelf";
 import { loadThumb, peekThumb, dropThumb, holdThumb, releaseThumb, recallLinkedThumb, recallNamedThumb, recallThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
+const tagRefreshWait = [];
+let tagRefreshActive = 0;
+
+function takeTagRefresh() {
+  if (tagRefreshActive < 2) {
+    tagRefreshActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => tagRefreshWait.push(resolve));
+}
+function doneTagRefresh() {
+  const next = tagRefreshWait.shift();
+  if (next) next();
+  else tagRefreshActive -= 1;
+}
 const thumbWait = [];
 let thumbActive = 0;
 
@@ -152,7 +167,7 @@ function cacheKeys(remote, raw) {
   return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
-  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, keepBlob = false } = props;
+  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, keepBlob = false, paced = false } = props;
   const lookup = cacheId || id;
   const ready = blobFirst ? "" : thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
@@ -236,6 +251,7 @@ export function FilmThumb(props) {
     tried.current = true;
     const creds = useShelf.getState().creds;
     if (!creds) return;
+    if (paced) await takeTagRefresh();
     await thumbSlot();
     let got = false;
     try {
@@ -272,6 +288,7 @@ export function FilmThumb(props) {
       if (!useAlt()) setSrc("");
     } finally {
       thumbDone();
+      if (paced) doneTagRefresh();
     }
     if (!got && !stopped?.()) setSrc("");
   }

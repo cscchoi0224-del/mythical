@@ -423,6 +423,21 @@ async function fitCover(blob: Blob): Promise<Blob> {
   }
 }
 
+export async function storeThumbData(id: string, dataUrl: string) {
+  if (!id || !String(dataUrl || "").startsWith("data:")) return "";
+  const known = await recallThumb(id, []);
+  if (known) return known;
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    if (!blob.type.startsWith("image/") || blob.size < 32) return "";
+    const fitted = await fitCover(blob);
+    await writeBlob(id, fitted, `local:${id}`);
+    return remember(id, URL.createObjectURL(fitted), `local:${id}`);
+  } catch {
+    return "";
+  }
+}
+
 export function loadThumb(id: string, remote: string, signal?: AbortSignal, urgent = false): Promise<string> {
   const hit = memory.get(id);
   if (hit) return Promise.resolve(hit);

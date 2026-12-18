@@ -30,7 +30,7 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -501,6 +501,7 @@ export function Library() {
 	const localThumbQueue = useRef([]);
 	const localThumbActive = useRef(0);
 	const localThumbFlight = useRef(new Set());
+	const tagThumbMiss = useRef(new Set());
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
 	const starredOverrideRef = useRef({});
@@ -3735,8 +3736,30 @@ export function Library() {
 		onCancelName: () => setNaming(null),
 		onLocalThumb: (file) => {
 			const key = file?.localPath;
-			if (!key || file.thumbnailLink || localThumbFlight.current.has(key)) return;
+			if (!key || localThumbFlight.current.has(key)) return;
 			if (!isImage(file) && !isVideo(file)) return;
+			if (view === "tags" && !file.thumbnailLink && !tagThumbMiss.current.has(key)) {
+				localThumbFlight.current.add(key);
+				void recallThumb(key, []).then((url) => {
+					localThumbFlight.current.delete(key);
+					if (url) {
+						setFiles((current) => mergeThumbs(current, [{ path: key, thumbnail: url }]));
+						return;
+					}
+					tagThumbMiss.current.add(key);
+					cardBridge.current?.onLocalThumb?.(file);
+				});
+				return;
+			}
+			if (file.thumbnailLink) return;
+			const keepFrames = (items) => {
+				if (view !== "tags") return;
+				for (const item of items || []) {
+					const path = String(item?.path || "");
+					const thumb = String(item?.thumbnail || "");
+					if (path && thumb.startsWith("data:")) void storeThumbData(path, thumb);
+				}
+			};
 			localThumbFlight.current.add(key);
 			localThumbQueue.current.push(file);
 			const pump = () => {
@@ -3758,6 +3781,7 @@ export function Library() {
 									});
 									if (done?.items?.length) {
 										ok = true;
+										keepFrames(done.items);
 										setFiles((current) => mergeThumbs(current, done.items));
 										setHomeLocal((current) => mergeThumbs(current, done.items));
 										return;
@@ -3777,6 +3801,7 @@ export function Library() {
 							});
 							if (done?.items?.length) {
 								ok = true;
+								keepFrames(done.items);
 								setFiles((current) => mergeThumbs(current, done.items));
 								setHomeLocal((current) => mergeThumbs(current, done.items));
 							}
