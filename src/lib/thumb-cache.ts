@@ -9,7 +9,20 @@ const COVER_EDGE = 480;
 
 const memory = new Map<string, string>();
 const memoryRemote = new Map<string, string>();
-const inflight = new Map<string, Promise<string>>();
+const inflight = new Map<string, Flight>();
+
+type Flight = {
+  task: Promise<string>;
+  ac: AbortController;
+  users: number;
+};
+
+export function dropThumb(id: string) {
+  const prev = memory.get(id) ?? "";
+  memory.delete(id);
+  memoryRemote.delete(id);
+  if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+}
 let opening: Promise<IDBDatabase | null> | null = null;
 
 type Meta = { at: number; bytes: number; remote: string };
@@ -216,41 +229,58 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal, urge
   const hit = memory.get(id);
   if (hit && memoryRemote.get(id) === remote) return Promise.resolve(hit);
   if (signal?.aborted) return Promise.resolve("");
-  const flight = `${id}\n${remote}`;
-  const running = inflight.get(flight);
-  if (running) return running;
-  const box: { task: Promise<string> | null } = { task: null };
-  const task = (async () => {
-    try {
-      if (signal?.aborted) return "";
-      const cached = await readBlob(id, remote);
-      if (signal?.aborted) return "";
-      if (cached) return remember(id, URL.createObjectURL(cached), remote);
-      if (!remote) return "";
-      if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote, remote);
-      await takeThumbSlot(urgent);
-      let blob: Blob | null = null;
+  const key = `${id}\n${remote}`;
+  let flight = inflight.get(key);
+  if (!flight || flight.ac.signal.aborted) {
+    const ac = new AbortController();
+    const box: { flight: Flight | null } = { flight: null };
+    const task = (async () => {
+      const live = ac.signal;
       try {
-        if (signal?.aborted) return "";
-        const response = await fetch(remote, { signal });
-        if (!response.ok) return "";
-        blob = await response.blob();
+        if (live.aborted) return "";
+        const cached = await readBlob(id, remote);
+        if (live.aborted) return "";
+        if (cached) return remember(id, URL.createObjectURL(cached), remote);
+        if (!remote) return "";
+        if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote, remote);
+        await takeThumbSlot(urgent);
+        let blob: Blob | null = null;
+        try {
+          if (live.aborted) return "";
+          const response = await fetch(remote, { signal: live });
+          if (!response.ok) return "";
+          blob = await response.blob();
+        } finally {
+          releaseThumbSlot();
+        }
+        if (live.aborted || !blob) return "";
+        if (!blob.type.startsWith("image/") || blob.size < 32) return "";
+        const fitted = await fitCover(blob);
+        if (live.aborted) return "";
+        await writeBlob(id, fitted, remote);
+        return remember(id, URL.createObjectURL(fitted), remote);
+      } catch {
+        return "";
       } finally {
-        releaseThumbSlot();
+        if (box.flight && inflight.get(key) === box.flight) inflight.delete(key);
       }
-      if (signal?.aborted || !blob) return "";
-      if (!blob.type.startsWith("image/") || blob.size < 32) return "";
-      const fitted = await fitCover(blob);
-      if (signal?.aborted) return "";
-      await writeBlob(id, fitted, remote);
-      return remember(id, URL.createObjectURL(fitted), remote);
-    } catch {
-      return "";
-    } finally {
-      if (box.task && inflight.get(flight) === box.task) inflight.delete(flight);
-    }
-  })();
-  box.task = task;
-  inflight.set(flight, task);
-  return task;
+    })();
+    flight = { task, ac, users: 0 };
+    box.flight = flight;
+    inflight.set(key, flight);
+  }
+  const current = flight;
+  current.users += 1;
+  let dropped = false;
+  const drop = () => {
+    if (dropped) return;
+    dropped = true;
+    current.users -= 1;
+    if (current.users <= 0) current.ac.abort();
+  };
+  if (signal) {
+    if (signal.aborted) drop();
+    else signal.addEventListener("abort", drop, { once: true });
+  }
+  return current.task;
 }

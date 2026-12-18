@@ -6,7 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, peekThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, dropThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
 const thumbWait = [];
@@ -24,13 +24,27 @@ function thumbDone() {
   if (next) next();
   else thumbActive -= 1;
 }
+function scrollParent(node) {
+  let el = node.parentElement;
+  while (el && el !== document.documentElement) {
+    const overflow = getComputedStyle(el).overflowY;
+    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") return el;
+    el = el.parentElement;
+  }
+  return null;
+}
 function whenShown(node, run) {
   let started = false;
   let obs = null;
   let stopLater = () => {};
+  let frames = 0;
+  let frame = 0;
+  const root = scrollParent(node);
   const finish = () => {
     started = true;
+    if (frame) cancelAnimationFrame(frame);
     obs?.disconnect();
+    root?.removeEventListener("scroll", look);
     window.removeEventListener("scroll", look, true);
   };
   const fire = (urgent) => {
@@ -42,7 +56,7 @@ function whenShown(node, run) {
   const look = () => {
     if (started) return;
     const box = node.getBoundingClientRect();
-    if (box.width <= 0) return;
+    if (box.width <= 0 || box.height <= 0) return;
     if (box.bottom > 0 && box.top < window.innerHeight + 80) fire(true);
     else if (box.bottom > -640 && box.top < window.innerHeight + 640) fire(false);
   };
@@ -50,11 +64,20 @@ function whenShown(node, run) {
     obs = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting || entry.intersectionRatio > 0)) return;
       look();
-    }, { rootMargin: "640px 0px" });
+    }, { root, rootMargin: "640px 0px" });
     obs.observe(node);
   }
-  look();
+  const pump = () => {
+    frame = 0;
+    if (started) return;
+    look();
+    if (started) return;
+    frames += 1;
+    if (frames < 8) frame = requestAnimationFrame(pump);
+  };
+  root?.addEventListener("scroll", look, { passive: true });
   window.addEventListener("scroll", look, true);
+  pump();
   return () => {
     finish();
     stopLater();
@@ -90,6 +113,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
   const tried = useRef(false);
   const usedAlt = useRef(false);
   const played = useRef(false);
+  const blobRetried = useRef(false);
   const stage = useRef("proxy");
   const showing = useRef("");
   const fadeId = useRef(id);
@@ -98,6 +122,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     played.current = false;
     tried.current = false;
     usedAlt.current = false;
+    blobRetried.current = false;
     stage.current = "proxy";
     showing.current = "";
   }
@@ -163,7 +188,16 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
     const ctrl = new AbortController();
     tried.current = false;
     usedAlt.current = false;
-    const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
+    blobRetried.current = false;
+    const known = peekThumb(id, remote);
+    if (known) {
+      show(known, "proxy");
+      return () => {
+        stop = true;
+        ctrl.abort();
+      };
+    }
+    setSrc("");
     if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
       show(remote, "proxy");
       return () => {
@@ -171,7 +205,7 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         ctrl.abort();
       };
     }
-    setSrc("");
+    const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
     const cancel = whenShown(node, (urgent) => {
       if (direct) {
         if (!stop) show(direct, "direct");
@@ -211,6 +245,21 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade }) {
         played.current = true;
       },
       onError: () => {
+        if (showing.current.startsWith("blob:")) {
+          dropThumb(id);
+          if (!blobRetried.current) {
+            blobRetried.current = true;
+            const via = remote || proxyOf(raw || alt);
+            if (via) {
+              void loadThumb(id, via).then((url) => {
+                if (url) show(url, "proxy");
+                else if (cloud) void fallback();
+                else setSrc("");
+              });
+              return;
+            }
+          }
+        }
         if (stage.current === "direct") {
           if (!useProxy()) {
             if (cloud) void fallback();
