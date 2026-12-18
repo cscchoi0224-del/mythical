@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
 import type { CarryHit, LibraryFile } from "@/lib/library/types";
@@ -28,6 +27,7 @@ type FileGridProps = {
 };
 
 const COL_GAP = 12;
+const OVERSCAN = 2;
 
 function columnsFor(size: string, wide: boolean) {
   if (!wide) {
@@ -38,15 +38,23 @@ function columnsFor(size: string, wide: boolean) {
   return rowCount(size);
 }
 
-/** 卡片是 16:9，列高跟著欄寬走，量完再修正。 */
+/** 卡片是 16:9，列高跟著欄寬走。 */
 function rowEstimate(width: number, cols: number) {
   const safe = width > 0 ? width : 1024;
   const col = (safe - COL_GAP * Math.max(0, cols - 1)) / Math.max(1, cols);
   return Math.max(64, Math.round((col * 9) / 16));
 }
 
+function windowOf(scrollTop: number, height: number, stride: number, rows: number) {
+  if (rows <= 0 || stride <= 0) return { start: 0, end: 0 };
+  const start = Math.max(0, Math.floor(scrollTop / stride) - OVERSCAN);
+  const end = Math.min(rows, Math.ceil((scrollTop + height) / stride) + OVERSCAN);
+  return { start: Math.min(start, Math.max(0, rows - 1)), end: Math.max(start, end) };
+}
+
 /**
- * 列表自己捲動，只畫看得見的列。捲近底部時通知外面繼續載入。
+ * 只畫目前捲到的列。第 i 列永遠是列表的第 i 段，位置是 i * 列距。
+ * 列高若和估計不同，同步把捲動位置按同一比例改，避免整段跳到別的影片。
  */
 export const FileGrid = memo(function FileGrid({
   files,
@@ -68,12 +76,40 @@ export const FileGrid = memo(function FileGrid({
 }: FileGridProps) {
   const [wide, setWide] = useState(true);
   const [laneWidth, setLaneWidth] = useState(0);
+  const [frame, setFrame] = useState({ scrollTop: 0, height: 720 });
   const parentRef = useRef<HTMLDivElement | null>(null);
   const widthRef = useRef(0);
   const observerRef = useRef<ResizeObserver | null>(null);
+  const frameRef = useRef(frame);
+  const placedRef = useRef(0);
+  frameRef.current = frame;
   useSmoothScroll(parentRef, 0.12, files.length > 0 || paging);
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
+  const cols = columnsFor(cardSize, wide);
+  const estimate = rowEstimate(laneWidth, cols);
+  const geomKey = `${cols}:${laneWidth}`;
+  const [lock, setLock] = useState({ key: geomKey, height: 0 });
+  if (lock.key !== geomKey) setLock({ key: geomKey, height: 0 });
+  const rowHeight = (lock.key === geomKey ? lock.height : 0) || estimate;
+  const stride = rowHeight + COL_GAP;
+  const rows = Math.ceil(files.length / Math.max(1, cols));
+  const geomRef = useRef({ key: geomKey, estimate, stride, rows });
+  geomRef.current = { key: geomKey, estimate, stride, rows };
+  const readFrame = useCallback(() => {
+    const node = parentRef.current;
+    if (!node) return;
+    const scrollTop = node.scrollTop;
+    const height = node.clientHeight || 720;
+    const metrics = geomRef.current;
+    const prev = frameRef.current;
+    const before = windowOf(prev.scrollTop, prev.height, metrics.stride, metrics.rows);
+    const after = windowOf(scrollTop, height, metrics.stride, metrics.rows);
+    const next = { scrollTop, height };
+    frameRef.current = next;
+    if (before.start === after.start && before.end === after.end && Math.abs(prev.height - height) < 2) return;
+    setFrame(next);
+  }, []);
   const setParent = useCallback((node: HTMLDivElement | null) => {
     parentRef.current = node;
     if (scrollRef) scrollRef.current = node;
@@ -82,15 +118,41 @@ export const FileGrid = memo(function FileGrid({
     if (!node) return;
     const read = () => {
       const next = node.clientWidth;
-      if (Math.abs(next - widthRef.current) < 2) return;
-      widthRef.current = next;
-      setLaneWidth(next);
+      if (Math.abs(next - widthRef.current) >= 2) {
+        widthRef.current = next;
+        setLaneWidth(next);
+      }
+      readFrame();
     };
     const observer = new ResizeObserver(read);
     observerRef.current = observer;
     observer.observe(node);
     read();
-  }, [scrollRef]);
+  }, [readFrame, scrollRef]);
+  const measureRow = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const height = Math.round(node.getBoundingClientRect().height);
+    if (height < 48) return;
+    const metrics = geomRef.current;
+    setLock((prev) => {
+      if (prev.key !== metrics.key) return prev;
+      const basis = prev.height || metrics.estimate;
+      if (Math.abs(basis - height) < 2) return prev;
+      return { key: metrics.key, height };
+    });
+  }, []);
+  useLayoutEffect(() => {
+    const node = parentRef.current;
+    const prev = placedRef.current;
+    placedRef.current = stride;
+    if (!node || prev <= 0 || Math.abs(prev - stride) < 0.5) return;
+    const top = node.scrollTop * (stride / prev);
+    if (Math.abs(node.scrollTop - top) < 0.5) return;
+    node.scrollTop = top;
+    const next = { scrollTop: node.scrollTop, height: node.clientHeight || frameRef.current.height };
+    frameRef.current = next;
+    setFrame(next);
+  }, [stride]);
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
     const apply = () => setWide(query.matches);
@@ -98,30 +160,16 @@ export const FileGrid = memo(function FileGrid({
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
   }, []);
-  const cols = columnsFor(cardSize, wide);
-  const rows = Math.ceil(files.length / cols);
-  const estimate = rowEstimate(laneWidth, cols);
-  const virtualizer = useVirtualizer({
-    count: rows,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => estimate,
-    overscan: 5,
-    gap: COL_GAP,
-    initialRect: { width: 1024, height: 720 },
-    getItemKey: (index) => files[index * cols]?.id ?? index,
-  });
-  useLayoutEffect(() => {
-    virtualizer.measure();
-  }, [virtualizer, estimate, cols]);
+  const { start, end } = windowOf(frame.scrollTop, frame.height, stride, rows);
   useEffect(() => {
     const node = parentRef.current;
     if (!node || !files.length || paging) return;
-    const gap = node.scrollHeight - node.scrollTop - node.clientHeight;
-    if (gap > 700) return;
+    if (node.scrollHeight - node.scrollTop - node.clientHeight > 700) return;
     endRef.current?.();
-  }, [files.length, paging, estimate]);
+  }, [files.length, paging, end]);
   if (!files.length && !paging) return null;
-  const items = virtualizer.getVirtualItems();
+  const indexes: number[] = [];
+  for (let index = start; index < end; index += 1) indexes.push(index);
   return (
     <div className="relative h-0 min-h-0 w-full flex-1">
       <div
@@ -130,52 +178,53 @@ export const FileGrid = memo(function FileGrid({
         onScroll={(event) => {
           const node = event.currentTarget;
           noteScroll(node);
+          readFrame();
           if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
           endRef.current?.();
         }}
       >
-        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-        {items.map((row) => (
-          <div
-            key={row.key}
-            data-index={row.index}
-            ref={virtualizer.measureElement}
-            className="shelf-grid absolute left-0 w-full"
-            data-size={cardSize}
-            style={{
-              ["--cols" as string]: String(cols),
-              top: row.start,
-            }}
-          >
-            {files.slice(row.index * cols, row.index * cols + cols).map((file) => {
-              const saved = covers[file.id];
-              const cover = saved && saved !== file.thumbnailLink ? saved : "";
-              const raw = file.thumbnailLink || file.thumbAlt || "";
-              const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
-              const direct = link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || file.local;
-              const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
-              return (
-                <FileCard
-                  key={file.id}
-                  file={file}
-                  selected={picked.has(file.id)}
-                  held={Boolean(carry?.ids.includes(file.id))}
-                  intoHere={carry?.overMode === "into" && carry.overId === file.id}
-                  placeHere={carry?.overMode === "place" && carry.overId === file.id}
-                  thumb={thumb}
-                  cover={cover}
-                  naming={naming === file.id}
-                  draft={draft}
-                  view={view}
-                  pinAt={pinAt}
-                  fade={desktop}
-                  starred={isStarredFile(file, starredOverride, starBook, view)}
-                  bridge={bridge}
-                />
-              );
-            })}
-          </div>
-        ))}
+        <div className="relative w-full" style={{ height: Math.max(stride, rows * stride - COL_GAP) }}>
+          {indexes.map((index) => (
+            <div
+              key={files[index * cols]?.id ?? `row-${index}`}
+              data-index={index}
+              ref={index === start ? measureRow : undefined}
+              className="shelf-grid absolute left-0 w-full"
+              data-size={cardSize}
+              style={{
+                ["--cols" as string]: String(cols),
+                top: index * stride,
+              }}
+            >
+              {files.slice(index * cols, index * cols + cols).map((file) => {
+                const saved = covers[file.id];
+                const cover = saved && saved !== file.thumbnailLink ? saved : "";
+                const raw = file.thumbnailLink || file.thumbAlt || "";
+                const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
+                const direct = link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || file.local;
+                const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
+                return (
+                  <FileCard
+                    key={file.id}
+                    file={file}
+                    selected={picked.has(file.id)}
+                    held={Boolean(carry?.ids.includes(file.id))}
+                    intoHere={carry?.overMode === "into" && carry.overId === file.id}
+                    placeHere={carry?.overMode === "place" && carry.overId === file.id}
+                    thumb={thumb}
+                    cover={cover}
+                    naming={naming === file.id}
+                    draft={draft}
+                    view={view}
+                    pinAt={pinAt}
+                    fade={desktop}
+                    starred={isStarredFile(file, starredOverride, starBook, view)}
+                    bridge={bridge}
+                  />
+                );
+              })}
+            </div>
+          ))}
         </div>
         {paging ? <p className="py-3 text-center text-sm text-mist">載入更多…</p> : null}
       </div>
