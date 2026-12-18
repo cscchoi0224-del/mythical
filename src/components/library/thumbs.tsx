@@ -13,7 +13,7 @@ const thumbWait = [];
 let thumbActive = 0;
 
 function thumbSlot() {
-  if (thumbActive < 4) {
+  if (thumbActive < 6) {
     thumbActive += 1;
     return Promise.resolve();
   }
@@ -116,13 +116,39 @@ function stageOf(url) {
   if (url.startsWith("blob:") || url.startsWith("data:") || url.includes("/api/thumb?")) return "proxy";
   return "direct";
 }
+const DIRECT_WAIT = 1000;
+let decodeActive = 0;
+const decodeWait = [];
+
+function takeDecode() {
+  if (decodeActive < 3) {
+    decodeActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => decodeWait.push(resolve));
+}
+function releaseDecode() {
+  const next = decodeWait.shift();
+  if (next) next();
+  else decodeActive -= 1;
+}
+function cachedThumb(id, remote, raw) {
+  const keys = [remote, proxyOf(raw), proxyOf(remote)];
+  for (const key of keys) {
+    if (!key) continue;
+    const known = peekThumb(id, key);
+    if (known) return known;
+  }
+  return "";
+}
 function thumbReady(id, remote, raw) {
-  const known = remote ? peekThumb(id, remote) : "";
+  const known = cachedThumb(id, remote, raw);
   if (known) return known;
   if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) return remote;
   return httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
 }
-export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) {
+export function FilmThumb(props) {
+  const { id, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
   const ready = thumbReady(id, remote, raw);
   const heldBack = defer && isNetwork(ready);
   const [src, setSrc] = useState(heldBack ? "" : ready);
@@ -168,13 +194,24 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) 
   function useProxy(stopped) {
     const via = proxyOf(showing.current || raw || alt);
     if (!via) return false;
+    const known = peekThumb(id, via);
+    if (known) {
+      show(known, "proxy");
+      return true;
+    }
     stage.current = "proxy";
-    void loadThumb(id, via).then((url) => {
-      if (stopped?.()) return;
-      if (url) show(url, "proxy");
-      else if (cloud) void fallback(stopped);
-      else setSrc("");
-    });
+    void (async () => {
+      await takeDecode();
+      try {
+        const url = await loadThumb(id, via);
+        if (stopped?.()) return;
+        if (url) show(url, "proxy");
+        else if (cloud) void fallback(stopped);
+        else setSrc("");
+      } finally {
+        releaseDecode();
+      }
+    })();
     return true;
   }
   async function fallback(stopped) {
@@ -220,6 +257,13 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) 
       };
     }
     const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
+    const known = cachedThumb(id, remote, raw);
+    if (known) {
+      show(known, "proxy");
+      return () => {
+        stop = true;
+      };
+    }
     if (direct) {
       show(direct, "direct");
       return () => {
@@ -227,8 +271,17 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) 
       };
     }
     void (async () => {
-      const known = peekThumb(id, remote);
-      const url = known || (remote ? await loadThumb(id, remote, ctrl.signal, true) : "");
+      if (!remote) {
+        if (!stop && cloud) await fallback(() => stop);
+        return;
+      }
+      await takeDecode();
+      let url = "";
+      try {
+        url = await loadThumb(id, remote, ctrl.signal, eager);
+      } finally {
+        releaseDecode();
+      }
       if (stop) return;
       if (!url) {
         if (cloud) await fallback(() => stop);
@@ -240,9 +293,23 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) 
       stop = true;
       ctrl.abort();
     };
-  }, [id, remote, raw, cloud, src, defer]);
+  }, [id, remote, raw, cloud, src, defer, eager]);
+  useEffect(() => {
+    if (defer || !src || stage.current !== "direct" || !isNetwork(src) || played.current) return;
+    let stop = false;
+    const timer = window.setTimeout(() => {
+      if (stop || played.current) return;
+      blocked.current = true;
+      if (!useProxy(() => stop) && cloud) void fallback(() => stop);
+    }, DIRECT_WAIT);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [src, defer, cloud, id]);
   return jsx("div", {
     className: "h-full w-full bg-panel-2",
+    style: { aspectRatio: "16 / 9", contain: "layout paint" },
     children: src ? jsx("img", {
       src,
       alt: "",
@@ -251,6 +318,9 @@ export function FilmThumb({ id, remote, raw, alt, cloud, fade, defer = false }) 
       height: 270,
       draggable: false,
       referrerPolicy: "no-referrer",
+      fetchPriority: eager == null ? "auto" : eager ? "high" : "low",
+      loading: eager == null ? "eager" : eager ? "eager" : "lazy",
+      style: { aspectRatio: "16 / 9" },
       className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
       onLoad: () => {
         played.current = true;

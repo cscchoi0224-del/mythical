@@ -84,11 +84,13 @@ export const FileGrid = memo(function FileGrid({
   const observerRef = useRef<ResizeObserver | null>(null);
   const frameRef = useRef(frame);
   const placedRef = useRef(0);
+  const frameTick = useRef(0);
   frameRef.current = frame;
-  useSmoothScroll(parentRef, 0.12, files.length > 0 || paging);
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
   const [deferThumbs, setDeferThumbs] = useState(false);
+  const longList = files.length > 80;
+  useSmoothScroll(parentRef, longList ? 0.2 : 0.12, files.length > 0 || paging, deferThumbs);
   const speedRef = useRef({ top: 0, at: 0, timer: 0, fast: false });
   const noteSpeed = useCallback((node: HTMLElement) => {
     const now = performance.now();
@@ -115,6 +117,7 @@ export const FileGrid = memo(function FileGrid({
   }, []);
   useEffect(() => () => {
     if (speedRef.current.timer) window.clearTimeout(speedRef.current.timer);
+    if (frameTick.current) cancelAnimationFrame(frameTick.current);
   }, []);
   const cols = columnsFor(cardSize, wide);
   const estimate = rowEstimate(laneWidth, cols);
@@ -127,18 +130,23 @@ export const FileGrid = memo(function FileGrid({
   const geomRef = useRef({ key: geomKey, estimate, stride, rows });
   geomRef.current = { key: geomKey, estimate, stride, rows };
   const readFrame = useCallback(() => {
-    const node = parentRef.current;
-    if (!node) return;
-    const scrollTop = node.scrollTop;
-    const height = node.clientHeight || 720;
-    const metrics = geomRef.current;
-    const prev = frameRef.current;
-    const before = windowOf(prev.scrollTop, prev.height, metrics.stride, metrics.rows);
-    const after = windowOf(scrollTop, height, metrics.stride, metrics.rows);
-    const next = { scrollTop, height };
-    frameRef.current = next;
-    if (before.start === after.start && before.end === after.end && Math.abs(prev.height - height) < 2) return;
-    setFrame(next);
+    if (frameTick.current) return;
+    frameTick.current = requestAnimationFrame(() => {
+      frameTick.current = 0;
+      const node = parentRef.current;
+      if (!node) return;
+      const scrollTop = node.scrollTop;
+      const height = node.clientHeight || 720;
+      const metrics = geomRef.current;
+      const prev = frameRef.current;
+      const strideNow = metrics.stride;
+      const row = strideNow > 0 ? Math.floor(scrollTop / strideNow) : 0;
+      const prevRow = strideNow > 0 ? Math.floor(prev.scrollTop / strideNow) : 0;
+      const next = { scrollTop, height };
+      frameRef.current = next;
+      if (row === prevRow && Math.abs(prev.height - height) < 2) return;
+      setFrame(next);
+    });
   }, []);
   const setParent = useCallback((node: HTMLDivElement | null) => {
     parentRef.current = node;
@@ -191,6 +199,8 @@ export const FileGrid = memo(function FileGrid({
     return () => query.removeEventListener("change", apply);
   }, []);
   const { start, end } = windowOf(frame.scrollTop, frame.height, stride, rows);
+  const viewStart = stride > 0 ? Math.floor(frame.scrollTop / stride) : 0;
+  const viewEnd = stride > 0 ? Math.ceil((frame.scrollTop + frame.height) / stride) : 0;
   useEffect(() => {
     const node = parentRef.current;
     if (!node || !files.length || paging) return;
@@ -250,6 +260,7 @@ export const FileGrid = memo(function FileGrid({
                     pinAt={pinAt}
                     fade={desktop}
                     deferThumbs={deferThumbs}
+                    eager={index >= viewStart && index < viewEnd}
                     starred={isStarredFile(file, starredOverride, starBook, view)}
                     bridge={bridge}
                   />

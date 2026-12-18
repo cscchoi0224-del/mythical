@@ -1578,29 +1578,38 @@ export function Library() {
 	const frameView = pageLeaving ? shownView : view;
 	const gridFiles = pageLeaving ? shownGrid.current : gridSource;
 	if (!pageLeaving) shownGrid.current = gridSource;
+	const recModel = useMemo(() => {
+		if (view !== "home") return null;
+		const byId = new Map();
+		for (const file of files.concat(homeLocal)) {
+			if (!file || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
+			byId.set(file.id, file);
+		}
+		for (const film of filmsAsFiles(tagBook)) {
+			if (!film?.id || byId.has(film.id) || film.kind === "drive#folder" || !keepKind(film, fileKind)) continue;
+			byId.set(film.id, film);
+		}
+		for (const file of starFiles) {
+			if (!file?.id || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
+			const prev = byId.get(file.id);
+			byId.set(file.id, prev ? { ...prev, starred: true } : file);
+		}
+		const pool = [...byId.values()];
+		if (!pool.length) return { files: [], mode: "keep" };
+		const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
+		const presented = presentFiles(picked.files, tagBook, "home", [], "", "keep");
+		const order = new Map(picked.files.map((file, index) => [file.id, index]));
+		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+		return { files: presented, mode: picked.mode };
+	}, [view, files, homeLocal, fileKind, tagBook, starBook, starFiles, rateRev]);
 	useEffect(() => {
-		if (view !== "home" || !settled) return;
+		if (view !== "home" || !settled || !recModel) return;
 		if (homeLane !== "rec" && recReady) return;
 		let cancel = false;
 		const wait = cloudOpen && files.length > 180 ? 280 : 0;
 		const timer = window.setTimeout(() => {
 			if (cancel) return;
-			const byId = new Map();
-			for (const file of files.concat(homeLocal)) {
-				if (!file || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
-				byId.set(file.id, file);
-			}
-			for (const film of filmsAsFiles(tagBook)) {
-				if (!film?.id || byId.has(film.id) || film.kind === "drive#folder" || !keepKind(film, fileKind)) continue;
-				byId.set(film.id, film);
-			}
-			for (const file of starFiles) {
-				if (!file?.id || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
-				const prev = byId.get(file.id);
-				byId.set(file.id, prev ? { ...prev, starred: true } : file);
-			}
-			const pool = [...byId.values()];
-			if (!pool.length) {
+			if (!recModel.files.length) {
 				if (!cloudOpen && homeLocalDone && starReady) {
 					setRecSnapshot([]);
 					setRecReady(true);
@@ -1608,21 +1617,19 @@ export function Library() {
 				} else if (!starReady) setRecHint("正在讀取收藏…");
 				return;
 			}
-			const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
-			const presented = presentFiles(picked.files, tagBook, "home", [], "", "keep");
-			const order = new Map(picked.files.map((file, index) => [file.id, index]));
-			presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+			const next = recModel.files;
+			const mode = recModel.mode;
 			startTransition(() => {
-				setRecSnapshot(presented);
+				setRecSnapshot(next);
 				setRecReady(true);
-				setRecHint(!starReady ? "正在讀取收藏…" : picked.mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
+				setRecHint(!starReady ? "正在讀取收藏…" : mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
 			});
 		}, wait);
 		return () => {
 			cancel = true;
 			window.clearTimeout(timer);
 		};
-	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, starFiles, starReady, rateRev, homeLane, recReady]);
+	}, [view, settled, cloudOpen, homeLocalDone, files.length, homeLane, recReady, starReady, recModel]);
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;

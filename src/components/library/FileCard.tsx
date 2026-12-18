@@ -41,6 +41,7 @@ export type FileCardProps = {
   fade: boolean;
   starred: boolean;
   deferThumbs?: boolean;
+  eager?: boolean;
   bridge: RefObject<FileCardBridge | null>;
 };
 
@@ -62,6 +63,7 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
     prev.fade === next.fade &&
     prev.starred === next.starred &&
     prev.deferThumbs === next.deferThumbs &&
+    prev.eager === next.eager &&
     prev.bridge === next.bridge
   );
 }
@@ -93,6 +95,7 @@ export const FileCard = memo(function FileCard({
   fade,
   starred,
   deferThumbs = false,
+  eager = false,
   bridge,
 }: FileCardProps) {
   const duration = formatDuration(file.duration);
@@ -133,6 +136,7 @@ export const FileCard = memo(function FileCard({
               cloud={!file.local && !file.online}
               fade={fade}
               defer={deferThumbs}
+              eager={eager}
             />
           )}
           {duration ? (
