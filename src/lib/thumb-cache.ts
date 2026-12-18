@@ -3,8 +3,8 @@ const STORE = "thumbs";
 const META = "meta";
 const DB_VERSION = 3;
 const MAX_MEMORY = 240;
-const MAX_ROWS = 1500;
-const MAX_BYTES = 288 * 1024 * 1024;
+const MAX_ROWS = 80000;
+const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const COVER_EDGE = 480;
 
 const memory = new Map<string, string>();
@@ -73,14 +73,9 @@ function readRecord(db: IDBDatabase, store: string, id: string): Promise<unknown
   });
 }
 
-async function readBlob(id: string, remote: string): Promise<Blob | null> {
+async function readBlob(id: string, _remote: string): Promise<Blob | null> {
   const db = await openDb();
   if (!db) return null;
-  const meta = (await readRecord(db, META, id)) as Meta | null;
-  if (meta?.remote && remote && meta.remote !== remote) {
-    await drop(db, id);
-    return null;
-  }
   const blob = await readRecord(db, STORE, id);
   return blob instanceof Blob ? blob : null;
 }
@@ -122,6 +117,8 @@ async function prune(db: IDBDatabase) {
   for (const id of stale) await drop(db, id);
 }
 
+let writes = 0;
+
 async function writeBlob(id: string, blob: Blob, remote: string) {
   const db = await openDb();
   if (!db) return;
@@ -134,28 +131,25 @@ async function writeBlob(id: string, blob: Blob, remote: string) {
     tx.onerror = () => resolve();
     tx.onabort = () => resolve();
   });
-  await prune(db);
+  writes += 1;
+  if (writes % 48 === 0) await prune(db);
 }
 
-export function peekThumb(id: string, remote = "") {
-  const hit = memory.get(id) ?? "";
-  if (!hit) return "";
-  if (remote && memoryRemote.get(id) !== remote) return "";
-  return hit;
+export function peekThumb(id: string, _remote = "") {
+  return memory.get(id) ?? "";
 }
 
-/** 只讀本機。記憶體或 IndexedDB 命中且 remote 一致才回 blob，不發網路。 */
+/** 這部片子只要本機有 blob 就用，簽名網址換過也不丟掉。 */
 export async function recallThumb(id: string, remotes: string[]): Promise<string> {
-  const keys = remotes.filter(Boolean);
-  for (const remote of keys) {
-    const hit = peekThumb(id, remote);
-    if (hit) return hit;
-  }
-  for (const remote of keys) {
-    const cached = await readBlob(id, remote);
-    if (cached) return remember(id, URL.createObjectURL(cached), remote);
-  }
-  return "";
+  const hit = peekThumb(id);
+  if (hit) return hit;
+  const db = await openDb();
+  if (!db) return "";
+  const blob = await readRecord(db, STORE, id);
+  if (!(blob instanceof Blob)) return "";
+  const meta = (await readRecord(db, META, id)) as Meta | null;
+  const remote = meta?.remote || remotes.find(Boolean) || "";
+  return remember(id, URL.createObjectURL(blob), remote);
 }
 
 const URGENT_CAP = 14;
@@ -241,7 +235,7 @@ async function fitCover(blob: Blob): Promise<Blob> {
 
 export function loadThumb(id: string, remote: string, signal?: AbortSignal, urgent = false): Promise<string> {
   const hit = memory.get(id);
-  if (hit && memoryRemote.get(id) === remote) return Promise.resolve(hit);
+  if (hit) return Promise.resolve(hit);
   if (signal?.aborted) return Promise.resolve("");
   const key = `${id}\n${remote}`;
   let flight = inflight.get(key);
