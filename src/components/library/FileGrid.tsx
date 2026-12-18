@@ -28,7 +28,8 @@ type FileGridProps = {
 
 const COL_GAP = 12;
 const OVERSCAN = 2;
-const FAST_PX_MS = 2.2;
+/** 約 6000 px/s 才算快速。再低的話，慢滑的追幀也會被當成快滑而關掉插值。 */
+const FAST_PX_MS = 6;
 const FAST_SETTLE_MS = 160;
 
 function columnsFor(size: string, wide: boolean) {
