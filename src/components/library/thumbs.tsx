@@ -152,7 +152,7 @@ function cacheKeys(remote, raw) {
   return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
-  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
+  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false } = props;
   const lookup = cacheId || id;
   const ready = thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
@@ -275,6 +275,47 @@ export function FilmThumb(props) {
   }
   useEffect(() => {
     if (defer) return;
+    if (blobFirst) {
+      if (src && src.startsWith("blob:")) return;
+      let stop = false;
+      const ctrl = new AbortController();
+      void (async () => {
+        let known = cachedThumb(lookup, remote, raw);
+        if (!known && name) {
+          try {
+            known = await recallNamedThumb(name);
+          } catch {
+            known = "";
+          }
+        }
+        if (!known) {
+          try {
+            known = await recallThumb(lookup, cacheKeys(remote, raw));
+          } catch {
+            known = "";
+          }
+        }
+        if (stop) return;
+        if (known && known.startsWith("blob:")) {
+          show(known, "proxy");
+          return;
+        }
+        const via = proxyOf(raw || alt) || (String(remote || "").includes("/api/thumb?") ? remote : "");
+        if (!via) return;
+        let url = "";
+        try {
+          url = await loadThumb(lookup, via, ctrl.signal, eager);
+        } catch {
+          url = "";
+        }
+        if (stop || !url) return;
+        show(url, "proxy");
+      })();
+      return () => {
+        stop = true;
+        ctrl.abort();
+      };
+    }
     if (src) return;
     let stop = false;
     const ctrl = new AbortController();
@@ -342,7 +383,7 @@ export function FilmThumb(props) {
       stop = true;
       ctrl.abort();
     };
-  }, [lookup, name, remote, raw, cloud, src, defer, eager]);
+  }, [lookup, name, remote, raw, cloud, src, defer, eager, blobFirst]);
   useEffect(() => {
     if (defer || !src || stage.current !== "direct" || !isNetwork(src) || played.current) return;
     let stop = false;

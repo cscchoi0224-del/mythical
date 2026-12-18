@@ -139,6 +139,7 @@ export const FileCard = memo(function FileCard({
               fade={fade}
               defer={deferThumbs}
               eager={eager}
+              blobFirst={view === "tags"}
             />
           )}
           {duration ? (

@@ -209,6 +209,37 @@ export async function recallThumb(id: string, remotes: string[]): Promise<string
 }
 
 const thumbNames = new Map<string, string>();
+let namesLoaded: Promise<void> | null = null;
+
+function loadThumbNames() {
+  if (namesLoaded) return namesLoaded;
+  namesLoaded = (async () => {
+    const db = await openDb();
+    if (!db || !db.objectStoreNames.contains(NAME)) return;
+    await new Promise<void>((resolve) => {
+      const request = db.transaction(NAME).objectStore(NAME).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          resolve();
+          return;
+        }
+        const id = String((cursor.value as { id?: string } | null)?.id || "");
+        if (id && typeof cursor.key === "string") thumbNames.set(cursor.key, id);
+        cursor.continue();
+      };
+      request.onerror = () => resolve();
+    });
+  })();
+  return namesLoaded;
+}
+
+export async function thumbIdForName(name: string) {
+  const key = thumbNameKey(name);
+  if (!key) return "";
+  await loadThumbNames();
+  return thumbNames.get(key) || thumbNames.get(key.replace(/\.[a-z0-9]{2,5}$/, "")) || "";
+}
 let thumbIdentities: Map<string, string> | null = null;
 let thumbIdentityLoad: Promise<Map<string, string>> | null = null;
 
@@ -237,11 +268,15 @@ export function thumbIdentity(value: string) {
 export function rememberThumbName(id: string, name: string) {
   const key = thumbNameKey(name);
   if (!id || !key) return;
+  const stem = key.replace(/\.[a-z0-9]{2,5}$/, "");
   thumbNames.set(key, id);
+  if (stem && stem !== key) thumbNames.set(stem, id);
   void openDb().then((db) => {
     if (!db || !db.objectStoreNames.contains(NAME)) return;
     const tx = db.transaction(NAME, "readwrite");
-    tx.objectStore(NAME).put({ id }, key);
+    const store = tx.objectStore(NAME);
+    store.put({ id }, key);
+    if (stem && stem !== key) store.put({ id }, stem);
   });
 }
 
@@ -275,31 +310,8 @@ async function identityIndex() {
   return thumbIdentityLoad;
 }
 
-export async function thumbIdForName(name: string) {
-  const key = thumbNameKey(name);
-  if (!key) return "";
-  const cached = thumbNames.get(key) || "";
-  if (cached) return cached;
-  const db = await openDb();
-  if (!db || !db.objectStoreNames.contains(NAME)) return "";
-  const row = (await readRecord(db, NAME, key)) as { id?: string } | null;
-  const id = String(row?.id || "");
-  if (id) thumbNames.set(key, id);
-  return id;
-}
-
 export async function recallNamedThumb(name: string) {
-  const key = thumbNameKey(name);
-  if (!key) return "";
-  let id = thumbNames.get(key) || "";
-  if (!id) {
-    const db = await openDb();
-    if (db && db.objectStoreNames.contains(NAME)) {
-      const row = (await readRecord(db, NAME, key)) as { id?: string } | null;
-      id = String(row?.id || "");
-      if (id) thumbNames.set(key, id);
-    }
-  }
+  const id = await thumbIdForName(name);
   return id ? recallThumb(id, []) : "";
 }
 
