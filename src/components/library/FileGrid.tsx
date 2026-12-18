@@ -89,8 +89,7 @@ export const FileGrid = memo(function FileGrid({
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
   const [deferThumbs, setDeferThumbs] = useState(false);
-  const longList = files.length > 80;
-  useSmoothScroll(parentRef, longList ? 0.2 : 0.12, files.length > 0 || paging, deferThumbs);
+  useSmoothScroll(parentRef, 0.12, files.length > 0 || paging, deferThumbs);
   const speedRef = useRef({ top: 0, at: 0, timer: 0, fast: false });
   const noteSpeed = useCallback((node: HTMLElement) => {
     const now = performance.now();

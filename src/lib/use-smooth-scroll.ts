@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 
 /**
  * 滾輪只改目標。同一個動畫迴圈用插值去追，不在事件裡改 scrollTop。
- * ease 0.08 更柔，0.12 平衡，0.2 更跟手。direct 為真時本幀直接跟上，不再插值。
+ * ease 0.08 更柔，0.12 平衡。direct 只在快速滑動時為真，那幾幀直接跟上。
  */
 export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12, active = true, direct = false) {
   const directRef = useRef(direct);
