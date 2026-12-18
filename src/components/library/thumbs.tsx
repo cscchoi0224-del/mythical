@@ -152,7 +152,7 @@ function cacheKeys(remote, raw) {
   return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
-  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false } = props;
+  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, keepBlob = false } = props;
   const lookup = cacheId || id;
   const ready = blobFirst ? "" : thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
@@ -178,7 +178,7 @@ export function FilmThumb(props) {
     stage.current = stageOf(next);
     showing.current = next;
     setSrc(next);
-  } else if (!blobFirst && src && src.startsWith("blob:") && remote && !remote.startsWith("blob:") && !remote.startsWith("data:")) {
+  } else if (!blobFirst && !keepBlob && src && src.startsWith("blob:") && remote && !remote.startsWith("blob:") && !remote.startsWith("data:")) {
     stage.current = "";
     showing.current = "";
     blocked.current = false;

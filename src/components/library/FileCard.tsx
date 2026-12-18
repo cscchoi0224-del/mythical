@@ -130,7 +130,7 @@ export const FileCard = memo(function FileCard({
           ) : (
             <FilmThumb
               id={file.id}
-              cacheId={view === "tags" ? (file.thumbId || "") : (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
+              cacheId={file.thumbId || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
               name={file.name}
               remote={thumb}
               raw={file.thumbnailLink || ""}
@@ -139,7 +139,7 @@ export const FileCard = memo(function FileCard({
               fade={fade}
               defer={deferThumbs}
               eager={eager}
-              blobFirst={view === "tags"}
+              keepBlob={view === "tags"}
             />
           )}
           {duration ? (

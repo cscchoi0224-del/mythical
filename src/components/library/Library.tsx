@@ -31,7 +31,7 @@ const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((m
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
-import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
@@ -1698,59 +1698,78 @@ export function Library() {
 	useEffect(() => {
 		if (view !== "tags") return;
 		let cancel = false;
-		const bookLink = new Map(filmsAsFiles(readTagBook(), tagShelf).map((file) => [file.id, String(file.thumbnailLink || "")]));
-		setFiles((current) => {
-			let changed = false;
-			const next = current.map((file) => {
-				if (!String(file?.thumbnailLink || "").startsWith("blob:")) return file;
-				changed = true;
-				return { ...file, thumbnailLink: bookLink.get(file.id) || "" };
-			});
-			return changed ? next : current;
-		});
 		const timer = window.setTimeout(() => {
-			const jobs = [];
-			for (const file of tagThumbRef.current.files) {
-				if (!file || file.kind === "drive#folder" || file.thumbId) continue;
-				jobs.push({ id: file.id, name: file.name });
+			const byName = new Map();
+			const addCloud = (file) => {
+				if (!file || file.kind === "drive#folder" || file.local || file.online) return;
+				const id = cloudFileId(file);
+				const name = String(file.name || "").trim().toLowerCase();
+				const link = String(file.thumbnailLink || "");
+				if (!id || !name) return;
+				const prev = byName.get(name);
+				if (prev && /^https?:\/\//i.test(prev.link) && !/^https?:\/\//i.test(link)) return;
+				byName.set(name, { id, link });
+			};
+			for (const file of savedFiles.current) addCloud(file);
+			for (const entry of listCache.current.values()) {
+				for (const file of entry?.files || []) addCloud(file);
 			}
-			const found = [];
-			let cursor = 0;
-			const flush = () => {
-				if (cancel || !found.length) return;
-				const batch = found.splice(0, found.length);
-				const byId = new Map(batch.map((item) => [item.id, item.thumbId]));
-				setFiles((current) => {
-					let changed = false;
-					const next = current.map((file) => {
-						const thumbId = byId.get(file.id);
-						if (!thumbId || file.thumbId === thumbId) return file;
-						changed = true;
-						const link = String(file.thumbnailLink || "").startsWith("blob:") ? bookLink.get(file.id) || "" : file.thumbnailLink;
-						return { ...file, thumbId, thumbnailLink: link };
-					});
-					return changed ? next : current;
-				});
-			};
-			const worker = async () => {
-				while (!cancel) {
-					const job = jobs[cursor];
-					cursor += 1;
-					if (!job) return;
-					let thumbId = "";
-					try {
-						thumbId = await thumbIdForName(job.name);
-					} catch {
-						thumbId = "";
-					}
-					if (!thumbId) continue;
-					found.push({ id: job.id, thumbId });
-					if (found.length >= 40) flush();
+			void (async () => {
+				try {
+					const stored = await readCachedCloudFiles();
+					if (!cancel) for (const file of stored || []) addCloud(file);
+				} catch {
+					/* 沒翻過的資料夾就用檔名對到的 id */
 				}
-			};
-			void Promise.all([worker(), worker(), worker(), worker()]).then(() => {
+				if (cancel) return;
+				const jobs = [];
+				for (const file of tagThumbRef.current.files) {
+					if (!file || file.kind === "drive#folder") continue;
+					const named = byName.get(String(file.name || "").trim().toLowerCase());
+					const fromKey = String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "";
+					jobs.push({ id: file.id, name: file.name, named, keyId: fromKey && !/[\\/]/.test(fromKey) ? fromKey : "" });
+				}
+				const found = [];
+				let cursor = 0;
+				const flush = () => {
+					if (cancel || !found.length) return;
+					const batch = found.splice(0, found.length);
+					const byId = new Map(batch.map((item) => [item.id, item]));
+					setFiles((current) => {
+						let changed = false;
+						const next = current.map((file) => {
+							const hit = byId.get(file.id);
+							if (!hit) return file;
+							const own = String(file.thumbnailLink || "");
+							const link = /^https?:\/\//i.test(own) ? own : (/^https?:\/\//i.test(hit.link) ? hit.link : (own.startsWith("blob:") ? "" : own));
+							if (file.thumbId === hit.thumbId && link === own) return file;
+							changed = true;
+							return { ...file, thumbId: hit.thumbId, thumbnailLink: link };
+						});
+						return changed ? next : current;
+					});
+				};
+				const worker = async () => {
+					while (!cancel) {
+						const job = jobs[cursor];
+						cursor += 1;
+						if (!job) return;
+						let thumbId = job.named?.id || job.keyId || "";
+						if (!thumbId && job.name) {
+							try {
+								thumbId = await thumbIdForName(job.name);
+							} catch {
+								thumbId = "";
+							}
+						}
+						if (!thumbId) continue;
+						found.push({ id: job.id, thumbId, link: job.named?.link || "" });
+						if (found.length >= 40) flush();
+					}
+				};
+				await Promise.all([worker(), worker(), worker(), worker()]);
 				if (!cancel) flush();
-			});
+			})();
 		}, 60);
 		return () => {
 			cancel = true;
