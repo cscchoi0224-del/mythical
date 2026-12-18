@@ -130,7 +130,7 @@ export const FileCard = memo(function FileCard({
           ) : (
             <FilmThumb
               id={file.id}
-              cacheId={String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : ""}
+              cacheId={file.thumbId || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
               name={file.name}
               remote={thumb}
               raw={file.thumbnailLink || ""}

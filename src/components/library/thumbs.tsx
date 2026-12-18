@@ -176,6 +176,11 @@ export function FilmThumb(props) {
     stage.current = stageOf(next);
     showing.current = next;
     setSrc(next);
+  } else if (src && src.startsWith("blob:") && remote && !remote.startsWith("blob:") && !remote.startsWith("data:")) {
+    stage.current = "";
+    showing.current = "";
+    blocked.current = false;
+    setSrc("");
   } else if (ready && (ready.startsWith("blob:") || ready.startsWith("data:")) && src !== ready) {
     stage.current = "proxy";
     showing.current = ready;
@@ -375,7 +380,7 @@ export function FilmThumb(props) {
           dropThumb(lookup);
           if (!blobRetried.current) {
             blobRetried.current = true;
-            const via = remote || proxyOf(raw || alt);
+            const via = proxyOf(raw || alt) || (isNetwork(remote) ? remote : "");
             if (via) {
               void loadThumb(lookup, via).then((url) => {
                 if (url) show(url, "proxy");

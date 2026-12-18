@@ -275,6 +275,19 @@ async function identityIndex() {
   return thumbIdentityLoad;
 }
 
+export async function thumbIdForName(name: string) {
+  const key = thumbNameKey(name);
+  if (!key) return "";
+  const cached = thumbNames.get(key) || "";
+  if (cached) return cached;
+  const db = await openDb();
+  if (!db || !db.objectStoreNames.contains(NAME)) return "";
+  const row = (await readRecord(db, NAME, key)) as { id?: string } | null;
+  const id = String(row?.id || "");
+  if (id) thumbNames.set(key, id);
+  return id;
+}
+
 export async function recallNamedThumb(name: string) {
   const key = thumbNameKey(name);
   if (!key) return "";

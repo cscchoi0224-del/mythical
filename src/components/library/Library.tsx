@@ -30,8 +30,8 @@ const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mo
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallLinkedThumb, recallNamedThumb, recallThumb, rememberThumbName, reviveThumb, shareThumb, thumbRevived } from "@/lib/thumb-cache";
-import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
+import { patchCachedName, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
@@ -95,11 +95,10 @@ function reuseThumbs(fresh, sources) {
 	for (const file of sources || []) {
 		const link = String(file?.thumbnailLink || "");
 		if (!file?.id) continue;
-		if (!link.startsWith("blob:") && !/^https?:\/\//i.test(link)) continue;
+		if (!/^https?:\/\//i.test(link)) continue;
 		byId.set(file.id, link);
 	}
 	return fresh.map((file) => {
-		if (String(file?.thumbnailLink || "").startsWith("blob:")) return file;
 		const found = byId.get(file?.id);
 		if (!found || found === file.thumbnailLink) return file;
 		return { ...file, thumbnailLink: found };
@@ -1699,128 +1698,64 @@ export function Library() {
 	useEffect(() => {
 		if (view !== "tags") return;
 		let cancel = false;
+		const bookLink = new Map(filmsAsFiles(readTagBook(), tagShelf).map((file) => [file.id, String(file.thumbnailLink || "")]));
+		setFiles((current) => {
+			let changed = false;
+			const next = current.map((file) => {
+				if (!String(file?.thumbnailLink || "").startsWith("blob:")) return file;
+				changed = true;
+				return { ...file, thumbnailLink: bookLink.get(file.id) || "" };
+			});
+			return changed ? next : current;
+		});
 		const timer = window.setTimeout(() => {
-			const byName = new Map();
-			const addCloud = (file) => {
-				if (!file || file.kind === "drive#folder" || file.local || file.online) return;
-				const id = cloudFileId(file);
-				const name = String(file.name || "").trim().toLowerCase();
-				if (!id || !name || byName.has(name)) return;
-				byName.set(name, { id, thumbnailLink: String(file.thumbnailLink || "") });
-			};
-			for (const file of savedFiles.current) addCloud(file);
-			for (const entry of listCache.current.values()) {
-				for (const file of entry?.files || []) addCloud(file);
+			const jobs = [];
+			for (const file of tagThumbRef.current.files) {
+				if (!file || file.kind === "drive#folder" || file.thumbId) continue;
+				const fromKey = String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "";
+				const pikpakId = cloudFileId(file) || (fromKey && !/[\\/]/.test(fromKey) ? fromKey : "");
+				jobs.push({ id: file.id, name: file.name, pikpakId });
 			}
-			void (async () => {
-				try {
-					const stored = await readCachedCloudFiles();
-					if (cancel) return;
-					for (const file of stored) addCloud(file);
-				} catch {
-					/* 沒有清單也能用已經對上的 */
-				}
-				const jobs = [];
-				for (const file of tagThumbRef.current.files) {
-					if (!file || file.kind === "drive#folder") continue;
-					if (String(file.thumbnailLink || "").startsWith("blob:")) continue;
-					const named = byName.get(String(file.name || "").trim().toLowerCase());
-					const fromKey = String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "";
-					const pikpakId = cloudFileId(file) || (fromKey && !/[\\/]/.test(fromKey) ? fromKey : "") || named?.id || "";
-					jobs.push({
-						id: file.id,
-						name: file.name,
-						pikpakId,
-						own: String(file.thumbnailLink || ""),
-						link: String(named?.thumbnailLink || "")
-					});
-				}
-				const patches = [];
-				let cursor = 0;
-				const paint = (id, thumbnailLink) => {
-					if (cancel || !id || !thumbnailLink) return;
-					setFiles((current) => {
-						let changed = false;
-						const next = current.map((file) => {
-							if (file.id !== id) return file;
-							if (String(file.thumbnailLink || "").startsWith("blob:")) return file;
-							if (file.thumbnailLink === thumbnailLink) return file;
-							changed = true;
-							return { ...file, thumbnailLink };
-						});
-						return changed ? next : current;
-					});
-				};
-				const worker = async () => {
-					while (!cancel) {
-						const job = jobs[cursor];
-						cursor += 1;
-						if (!job) return;
-						let url = "";
-						if (job.name) {
-							try {
-								url = await recallNamedThumb(job.name);
-							} catch {
-								url = "";
-							}
-						}
-						if (url && url.startsWith("blob:")) {
-							if (job.pikpakId) shareThumb(job.pikpakId, job.id);
-							paint(job.id, url);
-							continue;
-						}
-						const ids = [job.pikpakId, job.id].filter(Boolean);
-						for (const id of ids) {
-							url = peekThumb(id);
-							if (url) break;
-						}
-						if (!url) {
-							for (const id of ids) {
-								try {
-									url = await recallThumb(id, []);
-								} catch {
-									url = "";
-								}
-								if (url) break;
-							}
-						}
-						if (!url && job.own) {
-							try {
-								url = await recallLinkedThumb(job.own);
-							} catch {
-								url = "";
-							}
-						}
-						if (!url && job.link) {
-							try {
-								url = await recallLinkedThumb(job.link);
-							} catch {
-								url = "";
-							}
-						}
-						if (cancel) return;
-						if (url && url.startsWith("blob:")) {
-							if (job.pikpakId) shareThumb(job.pikpakId, job.id);
-							paint(job.id, url);
-							continue;
-						}
-						if (!/^https?:\/\//i.test(job.own) && /^https?:\/\//i.test(job.link)) patches.push({ id: job.id, thumbnailLink: job.link });
-					}
-				};
-				await Promise.all([worker(), worker(), worker(), worker()]);
-				if (cancel || !patches.length) return;
+			const found = [];
+			let cursor = 0;
+			const flush = () => {
+				if (cancel || !found.length) return;
+				const batch = found.splice(0, found.length);
+				const byId = new Map(batch.map((item) => [item.id, item.thumbId]));
 				setFiles((current) => {
 					let changed = false;
 					const next = current.map((file) => {
-						if (String(file.thumbnailLink || "").startsWith("blob:")) return file;
-						const hit = patches.find((item) => item.id === file.id);
-						if (!hit || file.thumbnailLink === hit.thumbnailLink) return file;
+						const thumbId = byId.get(file.id);
+						if (!thumbId || file.thumbId === thumbId) return file;
 						changed = true;
-						return { ...file, thumbnailLink: hit.thumbnailLink };
+						const link = String(file.thumbnailLink || "").startsWith("blob:") ? bookLink.get(file.id) || "" : file.thumbnailLink;
+						return { ...file, thumbId, thumbnailLink: link };
 					});
 					return changed ? next : current;
 				});
-			})();
+			};
+			const worker = async () => {
+				while (!cancel) {
+					const job = jobs[cursor];
+					cursor += 1;
+					if (!job) return;
+					let thumbId = "";
+					if (job.name) {
+						try {
+							thumbId = await thumbIdForName(job.name);
+						} catch {
+							thumbId = "";
+						}
+					}
+					if (!thumbId) thumbId = job.pikpakId;
+					if (!thumbId || thumbId === job.id) continue;
+					found.push({ id: job.id, thumbId });
+					if (found.length >= 24) flush();
+				}
+			};
+			void Promise.all([worker(), worker(), worker(), worker()]).then(() => {
+				if (!cancel) flush();
+			});
 		}, 60);
 		return () => {
 			cancel = true;
