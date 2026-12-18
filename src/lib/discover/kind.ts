@@ -55,8 +55,15 @@ export function classifyCode(raw: string, hint = ""): Classified {
 }
 
 const NOISE = /^(?:2160|1080|1440|720|480|360|HDR|SDR|FPS|WEB|DL|H264|H265|HEVC|X264|X265|AAC|MP4|MKV|AVI|VOL|PART|CLIP|SCENE|DISC|EP|OP|ED|PV|MV|HD|SD|FHD|UHD|BD|DVD)$/i;
+const WORD = /^(?:VIDEO|MOVIE|MOV|VID|FILE|IMG|IMAGE|DSC|DSCF|PXL|SCREEN|REC|RECORD|SIGNAL|GOPR|PHOTO|PIC|CAPTURE|RENDER|CAM|PHONE|WA|WHATSAPP|TELEGRAM|MVI|MPG|MPEG|WMV|FLV|WEBM|SAMPLE|TRAILER|PREVIEW|INTRO|OUTRO|FINAL|COPY|TEST|PACK|RAW|BLENDER|ANIME|ANIM|OUTPUT|EXPORT|DOWNLOAD|TEMP|TMP)$/i;
 const LABELED_RE = /(?:^|[^A-Z0-9])([A-Z]{2,6})-(\d{2,6})(?![A-Z0-9])/g;
-const TIGHT_RE = /(?:^|[^A-Z0-9])([A-Z]{2,6})([\s._-]?)(\d{3,6})(?![A-Z0-9])/g;
+const TIGHT_RE = /(?:^|[^A-Z0-9])([A-Z]{2,6})([\s.]?)(\d{3,6})(?![A-Z0-9])/g;
+
+function maskDates(upper: string) {
+  return upper
+    .replace(/(?<![A-Z]{2,6}-)20\d{2}[-_.](?:0[1-9]|1[0-2])[-_.](?:0[1-9]|[12]\d|3[01])/g, " ")
+    .replace(/(?<![A-Z]{2,6}-)(?:[01]\d|2[0-3])[-_.][0-5]\d[-_.][0-5]\d/g, " ");
+}
 
 function letterIndex(match: RegExpMatchArray) {
   const index = match.index ?? 0;
@@ -72,7 +79,7 @@ function dottedInitial(upper: string, at: number) {
 
 function usable(upper: string, match: RegExpMatchArray, letters: string, digits: string) {
   if (digits.length < 3) return false;
-  if (NOISE.test(letters) || NOISE.test(digits)) return false;
+  if (NOISE.test(letters) || WORD.test(letters) || NOISE.test(digits)) return false;
   if (dottedInitial(upper, letterIndex(match))) return false;
   return true;
 }
@@ -84,7 +91,7 @@ export function codeInName(name: string) {
   if (fc2) return `FC2-PPV-${fc2[1]}`;
   const heyzo = base.match(/HEYZO[\s._-]*(\d{3,5})/i);
   if (heyzo) return `HEYZO-${heyzo[1]}`;
-  const upper = base.toUpperCase();
+  const upper = maskDates(base.toUpperCase());
   LABELED_RE.lastIndex = 0;
   for (const labeled of upper.matchAll(LABELED_RE)) {
     if (!usable(upper, labeled, labeled[1], labeled[2])) continue;
@@ -117,8 +124,15 @@ export function dottedClipName(name: string) {
   return /(?:^|[^A-Za-z0-9])[A-Za-z]\.[A-Za-z]{2,6}-\d{2,6}(?![A-Za-z0-9])/.test(String(name || ""));
 }
 
+/** 錄影、截圖、手機匯出。日期不是番號。 */
+export function datedClipName(name: string) {
+  const text = String(name || "");
+  return /20\d{2}[-_.](?:0[1-9]|1[0-2])[-_.](?:0[1-9]|[12]\d|3[01])/.test(text)
+    || /(?:^|[^A-Za-z0-9])(?:video|vid|movie|mov|img|image|dsc|dscf|pxl|screen|rec|record|signal|gopr)[_\s.-]*20\d{2}/i.test(text);
+}
+
 /** 不該自動當成 AV 的檔名。已經抽得到真正番號的不算。 */
 export function falseAvName(name: string) {
   if (codeInName(name)) return false;
-  return performerClipName(name) || hashClipName(name) || dottedClipName(name);
+  return performerClipName(name) || hashClipName(name) || dottedClipName(name) || datedClipName(name);
 }

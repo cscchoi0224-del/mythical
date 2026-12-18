@@ -107,14 +107,21 @@ export async function readR18(code: string): Promise<SourceHit> {
   return miss("r18", "r18.dev", "official", "這次沒連上。");
 }
 
-export function parseJavBus(html: string, pageUrl: string): SourceHit | null {
+export function parseJavBus(html: string, pageUrl: string, code = ""): SourceHit | null {
   if (/driver-verify|Age Verification/i.test(html.slice(0, 1500)) && !html.includes("bigImage")) return null;
+  const wanted = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (wanted) {
+    const titleTag = decode(html.match(/<title>([^<]+)/i)?.[1] ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const id = decode(html.match(/識別碼:<\/span>\s*<span[^>]*>([^<]+)/)?.[1] ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (id !== wanted && !titleTag.includes(wanted)) return null;
+  }
   const title = decode(html.match(/<h3>([^<]+)<\/h3>/i)?.[1] ?? "");
   if (!title) return null;
   const date = decode(html.match(/發行日期:<\/span>\s*([^<]+)/)?.[1] ?? "");
   const studio = decode(html.match(/製作商:[\s\S]{0,200}?<a[^>]*>([^<]+)/)?.[1] ?? "");
   const actresses = unique([...html.matchAll(/class="star-name[^"]*"[^>]*>[\s\S]*?<a[^>]*>([^<]+)/g)].map((item) => decode(item[1] ?? "")));
-  const tags = unique([...html.matchAll(/\/genre\/[^"]+"[^>]*>([^<]+)/g)].map((item) => decode(item[1] ?? "")));
+  const genreBlock = html.split(/類別:|类别:/)[1]?.split(/<\/p>/i)[0] ?? "";
+  const tags = unique([...genreBlock.matchAll(/\/genre\/[^"]+"[^>]*>([^<]+)/g)].map((item) => decode(item[1] ?? ""))).filter(Boolean);
   const cover = html.match(/class="bigImage"[^>]*href="([^"]+)"/)?.[1] ?? "";
   return { id: "javbus", label: "JavBus", role: "index", ok: true, reason: "已讀到", title, date, studio, actresses, tags, cover, links: [{ label: "JavBus", href: pageUrl }] };
 }
@@ -124,7 +131,7 @@ export async function readJavBus(code: string): Promise<SourceHit> {
     const page = await getText(`https://www.javbus.com/${encodeURIComponent(code)}`);
     if (/driver-verify|Age Verification/i.test(page.text) && !page.text.includes("bigImage")) return miss("javbus", "JavBus", "index", "需要本機瀏覽器。");
     if (page.status >= 400) return miss("javbus", "JavBus", "index", `回應 ${page.status}。`);
-    const hit = parseJavBus(page.text, page.url);
+    const hit = parseJavBus(page.text, page.url, code);
     if (!hit) return miss("javbus", "JavBus", "index", "頁面上沒有這部。");
     return hit;
   } catch (error) {
@@ -474,7 +481,7 @@ export async function readJavArchive(code: string): Promise<SourceHit> {
 }
 
 export function parseBrowser(id: string, code: string, html: string, pageUrl: string): SourceHit | null {
-  if (id === "javbus") return parseJavBus(html, pageUrl);
+  if (id === "javbus") return parseJavBus(html, pageUrl, code);
   if (id === "javdb") return parseJavDb(html, pageUrl, code);
   if (id === "avbase") return parseAvbase(html, pageUrl, code);
   if (id === "javten") return looseOfficial("javten", "JAVten", html, pageUrl);

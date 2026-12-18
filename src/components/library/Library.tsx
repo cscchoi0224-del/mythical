@@ -2559,7 +2559,7 @@ export function Library() {
 					}
 				}));
 				for (const item of done) {
-					if (!item?.work) continue;
+					if (!item?.work?.verified) continue;
 					rememberAvWork(item.file, item.work);
 					found += 1;
 				}
