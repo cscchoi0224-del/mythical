@@ -167,12 +167,13 @@ function profileOf<T extends RecFile>(
 ): Profile<T> {
   const film = lookupFilm(file, index);
   const key = film?.key || filmKey(file);
-  const rate = Number(rates[key] || rates[film?.id || ""] || rates[String(file.id || "")] || 0) || 0;
-  const starred = Boolean(
+  const id = String(file.id || "");
+  const rate = Number(rates[key] || rates[film?.id || ""] || rates[id] || 0) || 0;
+  const starred = id && stars[id] === false ? false : Boolean(
     file.starred
     || (film && (stars[film.id] || stars[film.key]))
     || stars[key]
-    || stars[String(file.id || "")],
+    || stars[id],
   );
   return { file, index: indexAt, rate, starred };
 }
@@ -188,7 +189,10 @@ export function recommendLibrary<T extends RecFile>(
   rates?: Record<string, number>,
 ): { files: T[]; mode: "taste" | "keep" } {
   const starBook = { ...(stars || readStars()) };
-  for (const file of files) if (file?.starred && file.id) starBook[String(file.id)] = true;
+  for (const file of files) {
+    const id = String(file?.id || "");
+    if (file?.starred && id && starBook[id] !== false) starBook[id] = true;
+  }
   const rateBook = rates || readRatings();
   const index = indexFilms(book);
   const ranked = files.map((file, indexAt) => {

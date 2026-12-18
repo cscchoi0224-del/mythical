@@ -1325,9 +1325,9 @@ async function listFiles(input) {
 		else if (pick === "folder") filters.kind = { eq: "drive#folder" };
 		else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") filters.category = { in: pick.toUpperCase() };
 	}
-	const wideLimit = input.scope === "all";
-	const limit = wideLimit ? Math.min(100, Math.max(1, Number(input.limit) || 100)) : Math.min(50, Math.max(1, Number(input.limit) || 48));
-	const bursts = wideLimit ? Math.min(4, Math.max(1, Number(input.pages) || 1)) : 1;
+	const multi = input.scope === "star";
+	const limit = multi ? Math.min(100, Math.max(1, Number(input.limit) || 100)) : Math.min(50, Math.max(1, Number(input.limit) || 48));
+	const bursts = multi ? Math.min(4, Math.max(1, Number(input.pages) || 1)) : 1;
 	let pageToken = input.pageToken ?? "";
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");

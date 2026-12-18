@@ -353,6 +353,8 @@ export function Library() {
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
 	const [starBook, setStarBook] = useState({});
+	const [starFiles, setStarFiles] = useState([]);
+	const [starReady, setStarReady] = useState(false);
 	const { picked, setPicked, toggle } = useSelection();
 	const [clip, setClip] = useState(null);
 	const [naming, setNaming] = useState(null);
@@ -1226,42 +1228,66 @@ export function Library() {
 		return () => window.clearTimeout(timer);
 	}, [note]);
 	useEffect(() => {
-		if (!prefsReady || !credsUser) return;
+		if (!prefsReady || !credsUser) {
+			if (prefsReady) setStarReady(true);
+			return;
+		}
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
 		const run = ++starSync.current;
 		const ctrl = new AbortController();
 		const timer = window.setTimeout(() => {
 			void (async () => {
-			const current = creds;
-			let result;
-			try {
-				result = await pikpakList({
-					data: {
-						creds: current,
-						scope: "star",
-						pages: 1,
-						limit: LIST_LIMIT,
-						thumb: "none"
-					},
-					signal: ctrl.signal
+				let credsNow = creds;
+				let token = "";
+				const collected = [];
+				const seen = new Set();
+				try {
+					for (let round = 0; round < 25; round += 1) {
+						if (ctrl.signal.aborted || starSync.current !== run) return;
+						const result = await pikpakList({
+							data: {
+								creds: credsNow,
+								parentId: "",
+								scope: "star",
+								pageToken: token,
+								pages: 4,
+								limit: 100,
+								thumb: "small"
+							},
+							signal: ctrl.signal
+						});
+						if (ctrl.signal.aborted || starSync.current !== run) return;
+						noteAuth(result);
+						if (!result?.ok) break;
+						if (result.creds) credsNow = result.creds;
+						for (const file of result.files || []) {
+							if (!file?.id || file.kind === "drive#folder" || seen.has(file.id)) continue;
+							seen.add(file.id);
+							collected.push({ ...file, starred: true });
+						}
+						setStarFiles(collected.slice());
+						const nextToken = result.nextPageToken || "";
+						if (!nextToken || nextToken === token) break;
+						token = nextToken;
+					}
+				} catch {
+					if (ctrl.signal.aborted || starSync.current !== run) return;
+				}
+				if (ctrl.signal.aborted || starSync.current !== run) return;
+				setStarBook((current) => {
+					const next = { ...(current || {}) };
+					for (const file of collected) {
+						next[file.id] = true;
+						next[`cloud:${file.id}`] = true;
+					}
+					const override = starredOverrideRef.current || {};
+					for (const id of Object.keys(override)) next[id] = override[id];
+					writeStars(next);
+					return next;
 				});
-			} catch {
-				return;
-			}
-			if (ctrl.signal.aborted || starSync.current !== run || !result?.ok) return;
-			noteAuth(result);
-			const found = new Set();
-			for (const file of result.files || []) if (file?.id) found.add(file.id);
-			setStarBook((current) => {
-				const next = { ...(current || {}) };
-				for (const id of found) next[id] = true;
-				const override = starredOverrideRef.current || {};
-				for (const id of Object.keys(override)) next[id] = override[id];
-				writeStars(next);
-				return next;
-			});
-		})();
+				setStarReady(true);
+			})();
 		}, 800);
 		return () => {
 			ctrl.abort();
@@ -1557,13 +1583,18 @@ export function Library() {
 			if (!film?.id || byId.has(film.id) || film.kind === "drive#folder" || !keepKind(film, fileKind)) continue;
 			byId.set(film.id, film);
 		}
+		for (const file of starFiles) {
+			if (!file?.id || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
+			const prev = byId.get(file.id);
+			byId.set(file.id, prev ? { ...prev, starred: true } : file);
+		}
 		const pool = [...byId.values()];
 		if (!pool.length) {
-			if (!cloudOpen && homeLocalDone) {
+			if (!cloudOpen && homeLocalDone && starReady) {
 				setRecSnapshot([]);
 				setRecReady(true);
 				setRecHint("");
-			}
+			} else if (!starReady) setRecHint("正在讀取收藏…");
 			return;
 		}
 		const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
@@ -1572,8 +1603,8 @@ export function Library() {
 		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
 		setRecSnapshot(presented);
 		setRecReady(true);
-		setRecHint(picked.mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
-	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, rateRev]);
+		setRecHint(!starReady ? "正在讀取收藏…" : picked.mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
+	}, [view, settled, cloudOpen, homeLocalDone, files, homeLocal, fileKind, tagBook, starBook, starFiles, starReady, rateRev]);
 	useEffect(() => {
 		const node = photoStage.current;
 		if (!node || !photo) return;
