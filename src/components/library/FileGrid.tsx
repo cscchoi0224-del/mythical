@@ -28,8 +28,9 @@ type FileGridProps = {
 
 const COL_GAP = 12;
 const OVERSCAN = 2;
-/** 約 6000 px/s 才算快速。再低的話，慢滑的追幀也會被當成快滑而關掉插值。 */
-const FAST_PX_MS = 6;
+/** 約 10000 px/s，而且要連續約 50ms，才算快速。慢滑的單幀追趕不再關掉插值。 */
+const FAST_PX_MS = 10;
+const FAST_SAMPLE_MS = 48;
 const FAST_SETTLE_MS = 160;
 
 function columnsFor(size: string, wide: boolean) {
@@ -97,23 +98,27 @@ export const FileGrid = memo(function FileGrid({
     const top = node.scrollTop;
     const speed = speedRef.current;
     const dt = now - speed.at;
-    if (speed.at > 0 && dt > 0 && dt < 200) {
-      const rate = Math.abs(top - speed.top) / dt;
-      if (rate >= FAST_PX_MS) {
-        if (!speed.fast) {
-          speed.fast = true;
-          setDeferThumbs(true);
-        }
-        if (speed.timer) window.clearTimeout(speed.timer);
-        speed.timer = window.setTimeout(() => {
-          speed.fast = false;
-          speed.timer = 0;
-          setDeferThumbs(false);
-        }, FAST_SETTLE_MS);
-      }
+    if (speed.at <= 0 || dt >= 240) {
+      speed.top = top;
+      speed.at = now;
+      return;
     }
+    if (dt < FAST_SAMPLE_MS) return;
+    const rate = Math.abs(top - speed.top) / dt;
     speed.top = top;
     speed.at = now;
+    if (rate >= FAST_PX_MS) {
+      if (!speed.fast) {
+        speed.fast = true;
+        setDeferThumbs(true);
+      }
+      if (speed.timer) window.clearTimeout(speed.timer);
+      speed.timer = window.setTimeout(() => {
+        speed.fast = false;
+        speed.timer = 0;
+        setDeferThumbs(false);
+      }, FAST_SETTLE_MS);
+    }
   }, []);
   useEffect(() => () => {
     if (speedRef.current.timer) window.clearTimeout(speedRef.current.timer);
