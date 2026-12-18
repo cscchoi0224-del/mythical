@@ -178,7 +178,7 @@ export function FilmThumb(props) {
     stage.current = stageOf(next);
     showing.current = next;
     setSrc(next);
-  } else if (src && src.startsWith("blob:") && remote && !remote.startsWith("blob:") && !remote.startsWith("data:")) {
+  } else if (!blobFirst && src && src.startsWith("blob:") && remote && !remote.startsWith("blob:") && !remote.startsWith("data:")) {
     stage.current = "";
     showing.current = "";
     blocked.current = false;
