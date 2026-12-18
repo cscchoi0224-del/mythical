@@ -125,7 +125,7 @@ export function readTagBook(): TagBook {
       return {
         ...next,
         kind: "drive#file" as const,
-        thumbnailLink: /^(?:data|blob):/i.test(String(film.thumbnailLink || "")) ? "" : String(film.thumbnailLink || ""),
+        thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
         tagIds: next.tagIds.filter((id) => tagIds.has(id)),
       };
     }).filter(keepFilm);
