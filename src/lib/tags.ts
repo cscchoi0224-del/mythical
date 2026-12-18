@@ -1,4 +1,4 @@
-import { hashClipName, performerClipName } from "@/lib/discover/kind";
+import { falseAvName } from "@/lib/discover/kind";
 
 const KEY = "phoenix-tags";
 
@@ -70,8 +70,18 @@ export function cleanTagName(value: string) {
   return name;
 }
 
-function misplacedAv(film: { name?: string; shelf?: string }) {
-  return film.shelf === "AV" && (performerClipName(film.name || "") || hashClipName(film.name || ""));
+const AV_TYPES = new Set(["內容", "女優", "片商"]);
+
+function scrubFalseAv(film: TaggedFilm, avTagIds: Set<string>, knownTagIds: Set<string>): TaggedFilm {
+  if (!falseAvName(film.name || "")) {
+    return { ...film, shelf: cleanShelf(film.shelf), avReady: Boolean(film.avReady) };
+  }
+  return {
+    ...film,
+    tagIds: film.tagIds.filter((id) => knownTagIds.has(id) && !avTagIds.has(id)),
+    shelf: "",
+    avReady: false,
+  };
 }
 
 function validType(value: unknown): value is TagType {
@@ -108,14 +118,17 @@ export function readTagBook(): TagBook {
       name: cleanTagName(tag.name),
     }));
     const tagIds = new Set(tags.map((tag) => tag.id));
-    const films = (Array.isArray(parsed.films) ? parsed.films : []).filter(validFilm).map((film) => ({
-      ...film,
-      kind: "drive#file" as const,
-      thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
-      tagIds: film.tagIds.filter((id) => tagIds.has(id)),
-      shelf: misplacedAv(film) ? "" : cleanShelf(film.shelf),
-      avReady: misplacedAv(film) ? false : Boolean(film.avReady),
-    })).filter(keepFilm);
+    const avTypeIds = new Set(namedTypes.filter((type) => AV_TYPES.has(type.name)).map((type) => type.id));
+    const avTagIds = new Set(tags.filter((tag) => avTypeIds.has(tag.typeId)).map((tag) => tag.id));
+    const films = (Array.isArray(parsed.films) ? parsed.films : []).filter(validFilm).map((film) => {
+      const next = scrubFalseAv(film, avTagIds, tagIds);
+      return {
+        ...next,
+        kind: "drive#file" as const,
+        thumbnailLink: String(film.thumbnailLink || "").startsWith("data:") ? "" : String(film.thumbnailLink || ""),
+        tagIds: next.tagIds.filter((id) => tagIds.has(id)),
+      };
+    }).filter(keepFilm);
     return { types: namedTypes, tags, films };
   } catch {
     return empty();
