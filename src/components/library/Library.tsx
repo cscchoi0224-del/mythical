@@ -83,36 +83,23 @@ function mergeThumbs(current, items) {
 	return changed ? next : current;
 }
 
-function pathKey(value) {
-	return String(value || "").replace(/[\\/]+/g, "/").toLowerCase();
+function cloudFileId(file) {
+	const id = String(file?.id || "");
+	if (!id || file?.online || id.startsWith("local-") || id.startsWith("online:") || /[\\/]/.test(id)) return "";
+	return id;
 }
 
-/** 標籤頁能直接顯示的封面。本地檔上的 http 連結會過期，而且這頁會把它當直連，所以不算。 */
-function keptThumb(file) {
-	const link = String(file?.thumbnailLink || "");
-	if (!link || /^blob:/i.test(link)) return "";
-	if (file?.local || file?.localPath) return link.startsWith("data:") || link.startsWith("/") ? link : "";
-	return link;
-}
-
+/** 讀 AV 標籤會重畫清單。畫面上已經從 PikPak 拿到的封面留著，不要退回標籤簿裡的舊連結。 */
 function reuseThumbs(fresh, sources) {
-	const byPath = new Map();
 	const byId = new Map();
 	for (const file of sources || []) {
-		const link = keptThumb(file);
-		if (!link) continue;
-		const key = pathKey(file?.localPath);
-		if (key) byPath.set(key, link);
-		if (file?.id) byId.set(file.id, link);
+		const link = String(file?.thumbnailLink || "");
+		if (!/^https?:\/\//i.test(link) || !file?.id) continue;
+		byId.set(file.id, link);
 	}
 	return fresh.map((file) => {
-		const own = keptThumb(file);
-		const found = own || byPath.get(pathKey(file?.localPath)) || byId.get(file?.id) || "";
-		if (found === String(file?.thumbnailLink || "")) return file;
-		if (!found) {
-			if (!(file?.local || file?.localPath) || !file?.thumbnailLink) return file;
-			return { ...file, thumbnailLink: "" };
-		}
+		const found = byId.get(file?.id);
+		if (!found || found === file.thumbnailLink) return file;
 		return { ...file, thumbnailLink: found };
 	});
 }
@@ -263,8 +250,6 @@ export function Library() {
 	const [files, setFiles] = useState([]);
 	const [homeLane, setHomeLane] = useState("rec");
 	const [homeLocal, setHomeLocal] = useState([]);
-	const homeLocalRef = useRef([]);
-	homeLocalRef.current = homeLocal;
 	const [homeLocalDone, setHomeLocalDone] = useState(false);
 	const [cloudOpen, setCloudOpen] = useState(false);
 	const [recSnapshot, setRecSnapshot] = useState([]);
@@ -964,7 +949,7 @@ export function Library() {
 			thumbStop.current?.();
 			thumbStop.current = null;
 			setError("");
-			setFiles((current) => reuseThumbs(filmsAsFiles(readTagBook(), tagShelf), current.concat(homeLocalRef.current)));
+			setFiles((current) => reuseThumbs(filmsAsFiles(readTagBook(), tagShelf), current));
 			setSettled(true);
 			setReadyKey(navKey);
 			return;
@@ -1687,34 +1672,80 @@ export function Library() {
 		node.addEventListener("wheel", onWheel, { passive: false });
 		return () => node.removeEventListener("wheel", onWheel);
 	}, [photo, gridFiles]);
-	const tagThumbRef = useRef({ files: [], homeLocal: [] });
-	tagThumbRef.current = { files, homeLocal };
+	const tagThumbRef = useRef({ files: [] });
+	tagThumbRef.current = { files };
 	useEffect(() => {
 		if (view !== "tags") return;
 		let cancel = false;
-		const stop = desktopBridge()?.onThumb?.((payload) => {
-			if (cancel || !payload?.path || !payload?.thumbnail) return;
-			setFiles((current) => mergeThumbs(current, [{ path: payload.path, thumbnail: payload.thumbnail }]));
-		}) ?? null;
 		const timer = window.setTimeout(() => {
-			if (cancel) return;
-			const pending = [];
-			setFiles((current) => {
-				const next = reuseThumbs(current, tagThumbRef.current.homeLocal.concat(current));
-				for (const file of next) {
-					if (keptThumb(file) || !file.localPath || (!isImage(file) && !isVideo(file))) continue;
-					pending.push({ ...file, thumbnailLink: "" });
-				}
-				return next;
-			});
-			for (const file of pending) {
-				if (!cancel) cardBridge.current?.onLocalThumb?.(file);
+			const creds = useShelf.getState().creds;
+			if (!creds || cancel) return;
+			const byName = new Map();
+			const addCloud = (file) => {
+				if (!file || file.kind === "drive#folder" || file.local || file.online) return;
+				const id = cloudFileId(file);
+				const name = String(file.name || "").trim().toLowerCase();
+				if (!id || !name || byName.has(name)) return;
+				byName.set(name, { id, thumbnailLink: String(file.thumbnailLink || "") });
+			};
+			for (const file of savedFiles.current) addCloud(file);
+			for (const entry of listCache.current.values()) {
+				for (const file of entry?.files || []) addCloud(file);
 			}
-		}, 80);
+			const jobs = [];
+			const known = [];
+			for (const file of tagThumbRef.current.files) {
+				if (!file || file.kind === "drive#folder") continue;
+				const named = byName.get(String(file.name || "").trim().toLowerCase());
+				const pikpakId = cloudFileId(file) || named?.id || "";
+				if (!pikpakId) continue;
+				const link = String(named?.thumbnailLink || "");
+				if (link.startsWith("http") && !String(file.thumbnailLink || "").startsWith("http")) known.push({ id: file.id, thumbnailLink: link });
+				jobs.push({ id: file.id, pikpakId });
+			}
+			if (known.length) {
+				setFiles((current) => {
+					let changed = false;
+					const next = current.map((file) => {
+						const hit = known.find((item) => item.id === file.id);
+						if (!hit || file.thumbnailLink === hit.thumbnailLink) return file;
+						changed = true;
+						return { ...file, thumbnailLink: hit.thumbnailLink };
+					});
+					return changed ? next : current;
+				});
+			}
+			let cursor = 0;
+			const worker = async () => {
+				while (!cancel) {
+					const job = jobs[cursor];
+					cursor += 1;
+					if (!job) return;
+					try {
+						const result = await pikpakThumb({ data: { creds: useShelf.getState().creds, fileId: job.pikpakId } });
+						if (cancel) return;
+						if (result?.creds) useShelf.getState().setCreds(result.creds);
+						const link = String(result?.thumbnailLink || "");
+						if (!/^https?:\/\//i.test(link)) continue;
+						setFiles((current) => {
+							let changed = false;
+							const next = current.map((file) => {
+								if (file.id !== job.id || file.thumbnailLink === link) return file;
+								changed = true;
+								return { ...file, thumbnailLink: link };
+							});
+							return changed ? next : current;
+						});
+					} catch {
+						/* 下一張 */
+					}
+				}
+			};
+			void Promise.all([worker(), worker(), worker(), worker()]);
+		}, 60);
 		return () => {
 			cancel = true;
 			window.clearTimeout(timer);
-			stop?.();
 		};
 	}, [view, tagShelf]);
 	useEffect(() => {
@@ -1838,7 +1869,7 @@ export function Library() {
 		setTrackKey(navKey);
 		const cached = view === "tags" || view === "pins" && !pinAt ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
 		if (view === "tags") {
-			setFiles((current) => reuseThumbs(filmsAsFiles(readTagBook(), tagShelf), current.concat(homeLocal)));
+			setFiles((current) => reuseThumbs(filmsAsFiles(readTagBook(), tagShelf), current));
 			setSettled(true);
 			setReadyKey(navKey);
 			setError("");
@@ -2566,7 +2597,7 @@ export function Library() {
 	function saveTags(next) {
 		writeTagBook(next);
 		setTagBook(next);
-		if (view === "tags") setFiles((current) => reuseThumbs(filmsAsFiles(next, tagShelf), current.concat(homeLocal)));
+		if (view === "tags") setFiles((current) => reuseThumbs(filmsAsFiles(next, tagShelf), current));
 	}
 	function avTagNames(tags) {
 		const seen = new Set();
@@ -4204,7 +4235,7 @@ export function Library() {
 							onShelf: (name) => {
 								setTagShelf(name);
 								setPickedTags([]);
-								setFiles((current) => reuseThumbs(filmsAsFiles(tagBook, name), current.concat(homeLocal)));
+								setFiles((current) => reuseThumbs(filmsAsFiles(tagBook, name), current));
 								scrollerRef.current?.scrollTo({ top: 0 });
 							},
 							score: scoreFilter,

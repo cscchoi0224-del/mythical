@@ -125,7 +125,7 @@ export const FileCard = memo(function FileCard({
         <div className="relative aspect-video bg-panel-2">
           {file.kind === "drive#folder" ? (
             <FolderCover name={file.name} thumb={cover} defer={deferThumbs} onFail={() => bridge.current?.onCoverFail(file)} />
-          ) : file.local && !thumb ? (
+          ) : file.local && !thumb && view !== "tags" ? (
             <LocalPlaceholder defer={deferThumbs} onAsk={() => bridge.current?.onLocalThumb?.(file)} />
           ) : (
             <FilmThumb
@@ -133,7 +133,7 @@ export const FileCard = memo(function FileCard({
               remote={thumb}
               raw={file.thumbnailLink || ""}
               alt={file.thumbAlt || ""}
-              cloud={!file.local && !file.online}
+              cloud={!file.online && !file.local}
               fade={fade}
               defer={deferThumbs}
               eager={eager}

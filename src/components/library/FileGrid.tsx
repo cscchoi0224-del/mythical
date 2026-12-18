@@ -247,7 +247,7 @@ export const FileGrid = memo(function FileGrid({
                 const cover = saved && saved !== file.thumbnailLink ? saved : "";
                 const raw = file.thumbnailLink || file.thumbAlt || "";
                 const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
-                const direct = link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || file.local;
+                const direct = link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/");
                 const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
                 return (
                   <FileCard
