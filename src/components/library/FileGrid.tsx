@@ -5,6 +5,7 @@ import type { CarryHit, LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
+import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 import { useSmoothScroll } from "@/lib/use-smooth-scroll";
 
 type FileGridProps = {
@@ -54,6 +55,14 @@ function windowOf(scrollTop: number, height: number, stride: number, rows: numbe
   const start = Math.max(0, Math.floor(scrollTop / stride) - OVERSCAN);
   const end = Math.min(rows, Math.ceil((scrollTop + height) / stride) + OVERSCAN);
   return { start: Math.min(start, Math.max(0, rows - 1)), end: Math.max(start, end) };
+}
+
+function gridThumb(file: LibraryFile) {
+  const raw = file.thumbnailLink || file.thumbAlt || "";
+  const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
+  if (!link) return "";
+  if (link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/")) return link;
+  return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
 }
 
 /**
@@ -212,6 +221,31 @@ export const FileGrid = memo(function FileGrid({
     if (node.scrollHeight - node.scrollTop - node.clientHeight > 700) return;
     endRef.current?.();
   }, [files.length, paging, end]);
+  useEffect(() => {
+    if (deferThumbs || !files.length || stride <= 0) return;
+    const from = Math.max(0, start - 2);
+    const to = Math.min(rows, end + 2);
+    const pending: number[] = [];
+    for (let row = from; row < start; row += 1) pending.push(row);
+    for (let row = end; row < to; row += 1) pending.push(row);
+    if (!pending.length) return;
+    let cancel = false;
+    const timer = window.setTimeout(() => {
+      if (cancel) return;
+      for (const row of pending) {
+        for (const file of files.slice(row * cols, row * cols + cols)) {
+          const remote = gridThumb(file);
+          if (!remote || !remote.includes("/api/thumb?")) continue;
+          if (peekThumb(file.id, remote)) continue;
+          void loadThumb(file.id, remote, undefined, false);
+        }
+      }
+    }, 120);
+    return () => {
+      cancel = true;
+      window.clearTimeout(timer);
+    };
+  }, [cols, deferThumbs, end, files, rows, start, stride]);
   if (!files.length && !paging) return null;
   const indexes: number[] = [];
   for (let index = start; index < end; index += 1) indexes.push(index);
@@ -245,10 +279,7 @@ export const FileGrid = memo(function FileGrid({
               {files.slice(index * cols, index * cols + cols).map((file) => {
                 const saved = covers[file.id];
                 const cover = saved && saved !== file.thumbnailLink ? saved : "";
-                const raw = file.thumbnailLink || file.thumbAlt || "";
-                const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
-                const direct = link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/");
-                const thumb = link ? direct ? link : withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`) : "";
+                const thumb = gridThumb(file);
                 return (
                   <FileCard
                     key={file.id}

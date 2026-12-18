@@ -6,7 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, peekThumb, dropThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, dropThumb, recallThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
 const thumbWait = [];
@@ -116,7 +116,8 @@ function stageOf(url) {
   if (url.startsWith("blob:") || url.startsWith("data:") || url.includes("/api/thumb?")) return "proxy";
   return "direct";
 }
-const DIRECT_WAIT = 1000;
+/** 直連簽名網址超過這段就改走代理，避免空白等太久。 */
+const DIRECT_WAIT = 900;
 let decodeActive = 0;
 const decodeWait = [];
 
@@ -145,7 +146,10 @@ function thumbReady(id, remote, raw) {
   const known = cachedThumb(id, remote, raw);
   if (known) return known;
   if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) return remote;
-  return httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
+  return "";
+}
+function cacheKeys(remote, raw) {
+  return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
   const { id, remote, raw, alt, cloud, fade, defer = false, eager = null } = props;
@@ -230,10 +234,27 @@ export function FilmThumb(props) {
         return;
       }
       const direct = httpsUrl(result.thumbnailLink);
-      if (direct) {
-        if (stopped?.()) return;
-        show(direct, "direct");
+      if (!direct || stopped?.()) {
+        if (!useAlt()) setSrc("");
+        return;
+      }
+      const via = proxyOf(direct);
+      const known = peekThumb(id, via) || peekThumb(id, direct);
+      if (known) {
+        show(known, "proxy");
         got = true;
+        return;
+      }
+      await takeDecode();
+      try {
+        const url = via ? await loadThumb(id, via) : "";
+        if (stopped?.()) return;
+        if (url) {
+          show(url, "proxy");
+          got = true;
+        }
+      } finally {
+        releaseDecode();
       }
     } catch {
       if (!useAlt()) setSrc("");
@@ -257,20 +278,24 @@ export function FilmThumb(props) {
       };
     }
     const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
-    const known = cachedThumb(id, remote, raw);
-    if (known) {
-      show(known, "proxy");
-      return () => {
-        stop = true;
-      };
-    }
-    if (direct) {
-      show(direct, "direct");
-      return () => {
-        stop = true;
-      };
-    }
     void (async () => {
+      let known = cachedThumb(id, remote, raw);
+      if (!known) {
+        try {
+          known = await recallThumb(id, cacheKeys(remote, raw));
+        } catch {
+          known = "";
+        }
+      }
+      if (stop) return;
+      if (known) {
+        show(known, "proxy");
+        return;
+      }
+      if (direct) {
+        show(direct, "direct");
+        return;
+      }
       if (!remote) {
         if (!stop && cloud) await fallback(() => stop);
         return;

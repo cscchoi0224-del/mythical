@@ -123,22 +123,80 @@ function imageHeaders(hostname: string): Record<string, string> {
   return { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" };
 }
 
+const THUMB_DEDUPE_MS = 8000;
+const THUMB_TRIES = 3;
+
+type ThumbBody = { ok: boolean; status: number; type: string; body: Uint8Array };
+type ThumbBox = { at: number; pending: boolean; promise: Promise<ThumbBody> };
+
+const thumbBox = new Map<string, ThumbBox>();
+
+function thumbResponse(done: ThumbBody) {
+  if (!done.ok) return new Response("not an image", { status: done.status || 404 });
+  const headers = new Headers();
+  headers.set("Content-Type", done.type);
+  headers.set("Cache-Control", "private, max-age=600");
+  headers.set("Content-Length", String(done.body.byteLength));
+  return new Response(done.body.slice(), { status: 200, headers });
+}
+
+function retryThumb(status: number) {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+async function loadThumbUpstream(target: string, hostname: string): Promise<ThumbBody> {
+  let last: ThumbBody = { ok: false, status: 502, type: "", body: new Uint8Array() };
+  for (let attempt = 0; attempt < THUMB_TRIES; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** (attempt - 1)));
+    try {
+      const upstream = await follow(target, {
+        headers: imageHeaders(hostname),
+        signal: AbortSignal.timeout(15000),
+      });
+      const type = upstream.headers.get("content-type") ?? "";
+      const image = type.startsWith("image/") || type.includes("octet-stream") || type === "" || type.startsWith("binary/");
+      if (upstream.ok && image) {
+        return {
+          ok: true,
+          status: 200,
+          type: type.startsWith("image/") ? type : "image/jpeg",
+          body: new Uint8Array(await upstream.arrayBuffer()),
+        };
+      }
+      last = { ok: false, status: upstream.status || 404, type: "", body: new Uint8Array() };
+      if (!retryThumb(last.status)) break;
+    } catch {
+      last = { ok: false, status: 502, type: "", body: new Uint8Array() };
+    }
+  }
+  return last;
+}
+
 export async function proxyThumb(target: string) {
   const parsed = parseHttps(target);
-  const upstream = await follow(target, {
-    headers: imageHeaders(parsed?.hostname || ""),
-    signal: AbortSignal.timeout(15000),
-  });
-  const type = upstream.headers.get("content-type") ?? "";
-  if (!upstream.ok) return new Response("not an image", { status: upstream.status || 404 });
-  const image = type.startsWith("image/") || type.includes("octet-stream") || type === "" || type.startsWith("binary/");
-  if (!image) return new Response("not an image", { status: 404 });
-  const headers = new Headers();
-  headers.set("Content-Type", type.startsWith("image/") ? type : "image/jpeg");
-  headers.set("Cache-Control", "private, max-age=600");
-  const length = upstream.headers.get("content-length");
-  if (length) headers.set("Content-Length", length);
-  return new Response(upstream.body, { status: 200, headers });
+  if (!parsed) return new Response("bad url", { status: 400 });
+  const now = Date.now();
+  for (const [key, entry] of thumbBox) {
+    if (!entry.pending && now - entry.at > THUMB_DEDUPE_MS) thumbBox.delete(key);
+  }
+  const live = thumbBox.get(target);
+  if (live && (live.pending || now - live.at < THUMB_DEDUPE_MS)) return thumbResponse(await live.promise);
+  const box: ThumbBox = { at: 0, pending: true, promise: loadThumbUpstream(target, parsed.hostname) };
+  thumbBox.set(target, box);
+  if (thumbBox.size > 40) {
+    const oldest = thumbBox.keys().next().value;
+    if (oldest && oldest !== target) thumbBox.delete(oldest);
+  }
+  try {
+    const done = await box.promise;
+    box.at = Date.now();
+    box.pending = false;
+    if (!done.ok) thumbBox.delete(target);
+    return thumbResponse(done);
+  } catch (error) {
+    thumbBox.delete(target);
+    throw error;
+  }
 }
 
 export async function proxyPhoto(target: string, ext: string) {

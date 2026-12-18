@@ -144,6 +144,20 @@ export function peekThumb(id: string, remote = "") {
   return hit;
 }
 
+/** 只讀本機。記憶體或 IndexedDB 命中且 remote 一致才回 blob，不發網路。 */
+export async function recallThumb(id: string, remotes: string[]): Promise<string> {
+  const keys = remotes.filter(Boolean);
+  for (const remote of keys) {
+    const hit = peekThumb(id, remote);
+    if (hit) return hit;
+  }
+  for (const remote of keys) {
+    const cached = await readBlob(id, remote);
+    if (cached) return remember(id, URL.createObjectURL(cached), remote);
+  }
+  return "";
+}
+
 const URGENT_CAP = 14;
 const LAZY_CAP = 6;
 let thumbActive = 0;
