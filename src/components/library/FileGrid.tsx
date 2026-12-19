@@ -153,6 +153,7 @@ export const FileGrid = memo(function FileGrid({
   const rowHeight = (lock.key === geomKey ? lock.height : 0) || estimate;
   const stride = rowHeight + COL_GAP;
   const rows = Math.ceil(files.length / Math.max(1, cols));
+  const showAll = files.length > 0 && files.length < 150;
   const geomRef = useRef({ key: geomKey, estimate, stride, rows });
   geomRef.current = { key: geomKey, estimate, stride, rows };
   const readFrame = useCallback(() => {
@@ -224,9 +225,10 @@ export const FileGrid = memo(function FileGrid({
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
   }, []);
-  const { start, end } = windowOf(frame.scrollTop, frame.height, stride, rows);
-  const viewStart = stride > 0 ? Math.floor(frame.scrollTop / stride) : 0;
-  const viewEnd = stride > 0 ? Math.ceil((frame.scrollTop + frame.height) / stride) : 0;
+  const windowed = windowOf(frame.scrollTop, frame.height, stride, rows);
+  const { start, end } = showAll ? { start: 0, end: rows } : windowed;
+  const viewStart = showAll || stride <= 0 ? 0 : Math.floor(frame.scrollTop / stride);
+  const viewEnd = showAll || stride <= 0 ? rows : Math.ceil((frame.scrollTop + frame.height) / stride);
   useEffect(() => {
     const node = parentRef.current;
     if (!node || !files.length || paging) return;
