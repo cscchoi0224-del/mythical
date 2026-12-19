@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, Volume2, X } from "lucide-react";
+import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 import { InitDock, InitPage } from "@/components/library/InitPage";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
@@ -34,7 +34,7 @@ import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
-import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopSetVolume, desktopShellUpdate } from "@/lib/desktop";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -262,10 +262,6 @@ export function Library() {
 	const [recReady, setRecReady] = useState(false);
 	const [recHint, setRecHint] = useState("");
 	const [rateRev, setRateRev] = useState(0);
-	const [volume, setVolume] = useState(() => {
-		const saved = Number(typeof localStorage === "undefined" ? 100 : localStorage.getItem("phoenix-volume"));
-		return Number.isFinite(saved) ? Math.max(0, Math.min(130, saved)) : 100;
-	});
 	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
 	const onlineGen = useRef(0);
@@ -3960,26 +3956,6 @@ export function Library() {
 									"data-tip": "隨機播放",
 									onClick: () => void playList("shuffle"),
 									children: /* @__PURE__ */ jsx(Shuffle, { className: "size-4" })
-								}),
-								/* @__PURE__ */ jsxs("label", {
-									className: "volume-slip",
-									title: `音量 ${volume}`,
-									children: [
-										/* @__PURE__ */ jsx(Volume2, { className: "size-4 shrink-0 text-mist" }),
-										/* @__PURE__ */ jsx("input", {
-											type: "range",
-											min: 0,
-											max: 130,
-											step: 1,
-											value: volume,
-											"aria-label": "音量",
-											onChange: (event) => {
-												const next = Number(event.target.value);
-												setVolume(next);
-												void desktopSetVolume(next);
-											}
-										})
-									]
 								}),
 								(() => {
 									const choice = SORT_CHOICES.find((item) => item[0] === sort) ?? SORT_CHOICES[0];

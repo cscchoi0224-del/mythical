@@ -360,21 +360,28 @@ local function render()
   local muted = mp.get_property_bool("mute")
   volbar.x, volbar.w = vol_x, vol_w
   local vol_ratio = muted and 0 or math.min(1, math.max(0, volume / 130))
-  local icon_x = vol_x - 42
-  local function speaker(quiet)
-    local cone = "m 3 13 l 11 13 l 18 7 l 18 29 l 11 23 l 3 23"
-    if quiet then
-      return { cone, capsule(22, 11, 32, 25, 1.8), capsule(32, 11, 22, 25, 1.8) }
+  local icon_x = vol_x - 44
+  local function wave(cx, cy, r, thick)
+    local a0, a1, n = -0.85, 0.85, 7
+    local pts = {}
+    for i = 0, n do
+      local a = a0 + (a1 - a0) * (i / n)
+      pts[#pts + 1] = string.format("%s %.1f %.1f", i == 0 and "m" or "l", cx + math.cos(a) * (r + thick), cy + math.sin(a) * (r + thick))
     end
-    return {
-      cone,
-      capsule(23, 15, 26, 12, 1.5),
-      capsule(23, 21, 26, 24, 1.5),
-      capsule(28, 12, 32, 8, 1.5),
-      capsule(28, 24, 32, 28, 1.5),
-    }
+    for i = n, 0, -1 do
+      local a = a0 + (a1 - a0) * (i / n)
+      pts[#pts + 1] = string.format("l %.1f %.1f", cx + math.cos(a) * math.max(0.6, r - thick), cy + math.sin(a) * math.max(0.6, r - thick))
+    end
+    return table.concat(pts, " ")
   end
-  paint(speaker(muted), icon_x, controls_y, muted and c.dim or glyph)
+  local function speaker(quiet)
+    local body = "m 16 4.5 l 9 10.5 l 7.2 10.5 l 3.2 12.2 l 3.2 23.8 l 7.2 25.5 l 9 25.5 l 16 31.5"
+    if quiet then
+      return { body, capsule(22, 10, 33, 26, 1.6), capsule(33, 10, 22, 26, 1.6) }
+    end
+    return { body, wave(16, 18, 7.2, 1.15), wave(16, 18, 12.2, 1.15) }
+  end
+  paint(speaker(muted), icon_x, controls_y - 2, muted and c.dim or c.text)
   zones[#zones + 1] = {
     x = icon_x - 10, y = panel_y + 6, w = 52, h = panel_h - 12,
     fn = function() mp.commandv("cycle", "mute") end,
