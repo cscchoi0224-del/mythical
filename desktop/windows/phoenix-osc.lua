@@ -349,9 +349,9 @@ local function render()
   local knob = 12
   parts[#parts + 1] = draw(circle_box(knob + 4), tip - (knob + 4) / 2, bar_y + 2 - (knob + 4) / 2, c.brass, "55")
   parts[#parts + 1] = draw(circle_box(knob), tip - knob / 2, bar_y + 2 - knob / 2, glyph, "00")
-  local seek_top = bar_y - 18
-  local seek_h = 40
-  zones[#zones + 1] = { x = bar_x - 8, y = seek_top, w = bar_w + 16, h = seek_h, kind = "seek" }
+  local seek_top = math.max(0, panel_y - 56)
+  local seek_h = math.max(120, h - seek_top)
+  zones[#zones + 1] = { x = bar_x - 12, y = seek_top, w = bar_w + 24, h = seek_h, kind = "seek" }
 
   local volume = mp.get_property_number("volume", 100) or 100
   local muted = mp.get_property_bool("mute")
