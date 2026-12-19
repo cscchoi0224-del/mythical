@@ -321,7 +321,6 @@ export const FileGrid = memo(function FileGrid({
             </div>
           ))}
         </div>
-        {paging ? <p className="py-3 text-center text-sm text-mist">載入更多…</p> : null}
       </div>
     </div>
   );

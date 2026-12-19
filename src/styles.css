@@ -501,10 +501,24 @@ html:not([data-theme="light"]) .settings-shell::before {
   overflow-x: auto;
   border: 1px solid var(--color-line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-ink) 88%, #000);
+  background: color-mix(in srgb, var(--color-panel) 86%, transparent);
   scrollbar-width: none;
 }
 .path-bar::-webkit-scrollbar { display: none; }
+.file-menu {
+  border: 0;
+  border-radius: 1.35rem;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 8%, transparent), transparent 22%),
+    color-mix(in srgb, var(--color-panel) 62%, transparent);
+  box-shadow: none;
+}
+html[data-theme="light"] .file-menu {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.72) 28%, rgb(243 243 243 / 0.88)),
+    color-mix(in srgb, var(--color-panel) 92%, var(--color-line));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
 .path-crumb {
   height: 2.15rem;
   max-width: 11rem;

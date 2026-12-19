@@ -4369,7 +4369,7 @@ export function Library() {
 				},
 				children: /* @__PURE__ */ jsxs("div", {
 					role: "menu",
-					className: "file-menu rise-in absolute w-60 overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-lg",
+					className: "file-menu rise-in absolute w-60 overflow-y-auto p-1",
 					style: {
 						left: fileMenu.x,
 						top: fileMenu.y,
