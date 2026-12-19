@@ -4208,7 +4208,7 @@ export function Library() {
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) }) }) : frameView === "init" ? /* @__PURE__ */ jsx(InitPage, { onAuth: noteAuth }) : /* @__PURE__ */ jsxs("div", {
-					className: `shelf-pane flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
+					className: `shelf-pane relative flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
 						"data-lane": String(["rec", "all", "cloud", "local", "discover"].indexOf(homeLane)),
@@ -4324,7 +4324,9 @@ export function Library() {
 							void moreCloud();
 							void moreOnline();
 						}
-					}), selected.length || clip ? /* @__PURE__ */ jsx(SelectionBar, {
+					}), selected.length || clip ? /* @__PURE__ */ jsx("div", {
+						className: "pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-3",
+						children: /* @__PURE__ */ jsx(SelectionBar, {
 						count: selected.length,
 						copyDisabled: !selected.length || view === "trash",
 						cutDisabled: !selected.length || view === "trash",
@@ -4353,7 +4355,7 @@ export function Library() {
 							for (const file of selected) reviveThumb(file.id);
 						}),
 						onClear: () => setPicked(/* @__PURE__ */ new Set())
-					}) : null]
+					}) }) : null]
 				})
 				})
 			})
