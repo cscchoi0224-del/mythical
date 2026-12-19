@@ -212,6 +212,10 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 								/* @__PURE__ */ jsx("option", {
 									value: "size",
 									children: "檔案大小"
+								}),
+								/* @__PURE__ */ jsx("option", {
+									value: "score",
+									children: "評分"
 								})
 							]
 						})]

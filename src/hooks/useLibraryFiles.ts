@@ -21,11 +21,12 @@ export function usePresentedFiles<T extends ListedFile>(
   sortKey: string,
   fileKind = "all",
   score: number | null = null,
+  revision = 0,
 ) {
   const hand = handOrder[sortKey];
   const screen = useMemo(
     () => presentScreen(files, tagBook, view, pickedTags, query, sort, hand, fileKind, SCREEN, score),
-    [fileKind, files, hand, pickedTags, query, score, sort, tagBook, view],
+    [fileKind, files, hand, pickedTags, query, revision, score, sort, tagBook, view],
   );
   const headRef = useRef(screen.files);
   let stableHead = screen.files;
@@ -43,7 +44,7 @@ export function usePresentedFiles<T extends ListedFile>(
     () => `${tagBook.tags.map((tag) => `${tag.id}:${tag.name}`).join(",")}|${tagBook.films.map((film) => `${film.key}:${film.tagIds.join(".")}`).join(",")}`,
     [tagBook],
   );
-  const identity = `${view}|${sort}|${query}|${fileKind}|${pickedTags.join(",")}|${score ?? ""}|${tagMark}`;
+  const identity = `${view}|${sort}|${query}|${fileKind}|${pickedTags.join(",")}|${score ?? ""}|${revision}|${tagMark}`;
   useEffect(() => {
     if (!screen.partial) return;
     const list = applyHand(presentFiles(files, tagBook, view, pickedTags, query, sort, score), hand).filter((file) => keepKind(file, fileKind));

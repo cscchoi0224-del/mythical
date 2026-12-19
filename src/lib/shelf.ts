@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { Creds, Pin } from "@/lib/pikpak/types";
 
-export type SortKey = "new" | "name" | "size";
+export type SortKey = "new" | "name" | "size" | "score";
 export type CardSize = "sm" | "md" | "lg";
 export type FileKind = "all" | "video" | "image";
 export type ThemeName = "dark" | "light";

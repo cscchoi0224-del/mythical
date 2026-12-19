@@ -19,6 +19,10 @@ function compareListed(sort: string) {
     if (folder) return folder;
     if (sort === "name") return a.name.localeCompare(b.name, "zh-Hant", { numeric: true, sensitivity: "base" });
     if (sort === "size") return b.size - a.size;
+    if (sort === "score") {
+      const rate = rated(b) - rated(a);
+      if (rate) return rate;
+    }
     return String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || ""));
   };
 }

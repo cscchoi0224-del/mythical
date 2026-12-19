@@ -6,7 +6,8 @@ import { InitDock, InitPage } from "@/components/library/InitPage";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
-	["size", "檔案大小", ArrowDownWideNarrow]
+	["size", "檔案大小", ArrowDownWideNarrow],
+	["score", "評分", Star]
 ];
 const KIND_CHOICES = [
 	["all", "全部", LayoutGrid],
@@ -1616,7 +1617,7 @@ export function Library() {
 	const hideFolders = view === "all" || (view === "home" && (contentLane === "all" || contentLane === "cloud"));
 	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
 	const presentedFiles = useMemo(() => hideFolders ? listing.filter((file) => file.kind !== "drive#folder") : listing, [hideFolders, listing]);
-	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter);
+	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0);
 	const shownGrid = useRef(visible);
 	const gridSource = showingRec ? recSnapshot.filter((file) => file.kind !== "drive#folder") : visible;
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
