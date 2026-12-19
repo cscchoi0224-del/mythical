@@ -528,6 +528,9 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
       dragging = "seek"
       seek_at(x)
       redraw()
+    else
+      toggle_pause()
+      redraw()
     end
     return
   end
