@@ -54,7 +54,7 @@ import { TagFilter } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
-import { forgetCover, pinAsFile, readCovers, readHand, readRatings, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeSlidePref, writeStars } from "@/lib/library/prefs";
+import { forgetCover, pinAsFile, readCovers, readHand, readRating, readRatings, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeRatings, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { arrange, isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
 import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
@@ -3525,6 +3525,9 @@ export function Library() {
 	}];
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
 	const typePool = menuTarget && selected.some((file) => file.id === menuTarget.id) ? selected : menuTarget ? [menuTarget] : selected;
+	const ratePool = typePool.filter((file) => file && file.kind !== "drive#folder");
+	const rateMarks = ratePool.map((file) => readRating(filmKey(file)));
+	const rateShown = rateMarks.length && rateMarks.every((score) => score === rateMarks[0]) ? rateMarks[0] : 0;
 	const canType = view !== "trash" && typePool.some((file) => file.kind === "drive#folder" || isVideo(file));
 	const detailFile = workFile ? files.find((file) => file.id === workFile.id) || homeLocal.find((file) => file.id === workFile.id) || workFile : null;
 	if (view !== "tags") {
@@ -4387,6 +4390,25 @@ export function Library() {
 								openItem(menuTarget);
 							},
 							children: [/* @__PURE__ */ jsx(FolderOpen, { className: "size-4 text-brass" }), "開啟"]
+						}) : null,
+						ratePool.length ? /* @__PURE__ */ jsxs("div", {
+							className: "flex h-10 items-center gap-0.5 px-3",
+							role: "group",
+							"aria-label": ratePool.length > 1 ? `評分 ${ratePool.length} 個` : "評分",
+							children: [
+								/* @__PURE__ */ jsx("span", { className: "mr-1 text-sm", children: "評分" }),
+								[1, 2, 3, 4, 5].map((mark) => /* @__PURE__ */ jsx("button", {
+									type: "button",
+									className: "grid size-7 place-items-center",
+									"aria-label": `${mark} 星`,
+									"aria-pressed": rateShown >= mark,
+									onClick: () => {
+										writeRatings(ratePool.map((file) => [filmKey(file), mark === rateShown ? 0 : mark]));
+										setFileMenu(null);
+									},
+									children: /* @__PURE__ */ jsx(Star, { className: `size-4 ${rateShown >= mark ? "fill-brass text-brass" : "text-mist"}`, strokeWidth: 1.75 })
+								}, mark))
+							]
 						}) : null,
 						menuTarget && isVideo(menuTarget) || selected.some((file) => isVideo(file)) ? /* @__PURE__ */ jsxs("button", {
 							type: "button",

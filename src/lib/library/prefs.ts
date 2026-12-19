@@ -169,11 +169,18 @@ export function readRating(key: string) {
 }
 
 export function writeRating(key: string, score: number) {
-  if (!key) return;
+  writeRatings([[key, score]]);
+}
+
+export function writeRatings(pairs: Array<[string, number]>) {
+  if (!pairs?.length) return;
   const all = { ...readRatings() };
-  const next = Math.round(Number(score));
-  if (next >= 1 && next <= 5) all[key] = next;
-  else delete all[key];
+  for (const [key, score] of pairs) {
+    if (!key) continue;
+    const next = Math.round(Number(score));
+    if (next >= 1 && next <= 5) all[key] = next;
+    else delete all[key];
+  }
   rateCache = all;
   localStorage.setItem(RATE_KEY, JSON.stringify(all));
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-ratings"));
