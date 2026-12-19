@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, Volume2, X } from "lucide-react";
 import { InitDock, InitPage } from "@/components/library/InitPage";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
@@ -34,7 +34,7 @@ import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
-import { bindPlayerDock, desktopBridge, desktopPlay, desktopShellUpdate } from "@/lib/desktop";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopSetVolume, desktopShellUpdate } from "@/lib/desktop";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -262,6 +262,10 @@ export function Library() {
 	const [recReady, setRecReady] = useState(false);
 	const [recHint, setRecHint] = useState("");
 	const [rateRev, setRateRev] = useState(0);
+	const [volume, setVolume] = useState(() => {
+		const saved = Number(typeof localStorage === "undefined" ? 100 : localStorage.getItem("phoenix-volume"));
+		return Number.isFinite(saved) ? Math.max(0, Math.min(130, saved)) : 100;
+	});
 	const [homeOnline, setHomeOnline] = useState([]);
 	const homeGen = useRef(0);
 	const onlineGen = useRef(0);
@@ -350,15 +354,12 @@ export function Library() {
 		const observer = new ResizeObserver(schedule);
 		observer.observe(node);
 		window.addEventListener("resize", schedule);
-		const timer = window.setInterval(() => {
-			last = "";
-			schedule();
-		}, 700);
+		window.addEventListener("scroll", schedule, true);
 		return () => {
 			if (frame) cancelAnimationFrame(frame);
 			observer.disconnect();
 			window.removeEventListener("resize", schedule);
-			window.clearInterval(timer);
+			window.removeEventListener("scroll", schedule, true);
 		};
 	}, [dockTitle, dockSrc]);
 	useEffect(() => {
@@ -3337,65 +3338,7 @@ export function Library() {
 		setNote("");
 	}
 	async function playList(mode) {
-		let pool = gridFiles;
-		if (mode === "shuffle" && view === "all" && gridFiles.filter(isVideo).length < 80) {
-			const page = cloudPage.current;
-			if (page?.token?.startsWith("walk:")) {
-				page.hold = true;
-				for (let wait = 0; wait < 80 && page.busy; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-				page.busy = true;
-				let token = page.token;
-				let credsNow = page.creds;
-				let emptyRuns = 0;
-				let merged = filesRef.current.slice();
-				try {
-					for (let round = 0; round < 500 && token && merged.filter(isVideo).length < 80; round += 1) {
-						const result = await pikpakList({
-							data: {
-								creds: credsNow,
-								parentId: page.parent,
-								scope: page.scope,
-								pages: 1,
-								pageToken: token,
-								order: orderOf(page.sort),
-								limit: LIST_LIMIT,
-								thumb: "medium"
-							}
-						});
-						noteAuth(result);
-						if (!result.ok) break;
-						if (result.creds) {
-							credsNow = result.creds;
-							page.creds = result.creds;
-						}
-						const found = result.files ?? [];
-						const next = result.nextPageToken || "";
-						if (!found.length) {
-							if (next === token) emptyRuns += 1;
-							else emptyRuns = 0;
-							token = next;
-							if (!String(token).startsWith("walk:") || emptyRuns >= 48) break;
-							continue;
-						}
-						emptyRuns = 0;
-						merged = mergeFiles(merged, found);
-						token = next;
-					}
-				} finally {
-					page.hold = false;
-					page.token = token || "";
-					page.done = !page.token;
-					page.busy = false;
-					if (page.done) {
-						cloudPage.current = null;
-						setCloudOpen(false);
-					}
-					publishList(listCache.current, page.navKey, merged, page.done);
-					setFiles(merged);
-				}
-				pool = merged.filter((file) => keepKind(file, fileKind));
-			}
-		}
+		const pool = gridFiles;
 		const videos = pool.filter(isVideo);
 		const images = pool.filter((file) => file.kind === "drive#file" && !isVideo(file) && (isImage(file) || file.thumbnailLink || file.localFile));
 		if (!videos.length) {
@@ -3467,53 +3410,50 @@ export function Library() {
 			setNote(queue.some((file) => file.online) ? "線上影片請點開單部。" : "沒有可播放的雲端影片。");
 			return;
 		}
-		setBusy(true);
-		const links = [];
-		let failure = "";
-		try {
-			for (let start = 0; start < ids.length; start += 40) {
-				const result = await pikpakOriginals({ data: {
-					creds: useShelf.getState().creds ?? creds,
-					fileIds: ids.slice(start, start + 40)
-				} });
-				noteAuth(result);
-				if (!result.ok) {
-					failure = result.message || "沒有拿到任何原檔直鏈。";
-					break;
-				}
-				for (const link of result.links ?? []) if (link?.id && link.url) links.push(link);
-			}
-		} finally {
-			setBusy(false);
-		}
-		if (!links.length) {
-			setNote(failure || "沒有拿到任何原檔直鏈。");
+		const titleOf = (link) => queue.find((file) => file.id === link.id)?.name ?? "影片";
+		const pullLinks = async (fileIds) => {
+			const result = await pikpakOriginals({ data: {
+				creds: useShelf.getState().creds ?? creds,
+				fileIds
+			} });
+			noteAuth(result);
+			if (!result.ok) return { ok: false, message: result.message || "沒有拿到任何原檔直鏈。", links: [] };
+			return { ok: true, links: (result.links ?? []).filter((link) => link?.id && link.url) };
+		};
+		const orderOfIds = (fileIds, links) => fileIds.map((id) => links.find((link) => link.id === id)).filter(Boolean);
+		const first = await pullLinks(ids.slice(0, 8));
+		const opened = orderOfIds(ids.slice(0, 8), first.links);
+		if (!opened.length) {
+			setNote(first.message || "沒有拿到任何原檔直鏈。");
 			return;
 		}
-		const titleOf = (link) => queue.find((file) => file.id === link.id)?.name ?? "影片";
-		const ordered = ids.map((id) => links.find((link) => link.id === id)).filter(Boolean);
-		const stamp = cloudLinkNote(ordered);
 		const payload = {
-			urls: ordered.map((link) => link.url),
-			titles: ordered.map(titleOf),
+			urls: opened.map((link) => link.url),
+			titles: opened.map(titleOf),
 			theme,
 			...picturePayload(),
 			referrer: "https://mypikpak.com/"
 		};
 		const local = await desktopPlay(payload);
-		if (local?.ok) {
-			setNote("");
+		if (!local?.ok) {
+			setWebPlay({
+				items: opened.map((link) => ({ url: link.url, title: titleOf(link), blob: false })),
+				index: 0
+			});
+			setNote(local?.message || "");
 			return;
 		}
-		setWebPlay({
-			items: ordered.map((link) => ({
-				url: link.url,
-				title: titleOf(link),
-				blob: false
-			})),
-			index: 0
-		});
-		setNote(local?.message || "");
+		setNote("");
+		for (let start = 8; start < ids.length; start += 40) {
+			const more = await pullLinks(ids.slice(start, start + 40));
+			const extra = orderOfIds(ids.slice(start, start + 40), more.links);
+			if (!extra.length) continue;
+			await desktopPlayMore({
+				urls: extra.map((link) => link.url),
+				titles: extra.map(titleOf),
+				referrer: "https://mypikpak.com/"
+			});
+		}
 	}
 	const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
 	const trail = view === "tags" ? [
@@ -4020,6 +3960,26 @@ export function Library() {
 									"data-tip": "隨機播放",
 									onClick: () => void playList("shuffle"),
 									children: /* @__PURE__ */ jsx(Shuffle, { className: "size-4" })
+								}),
+								/* @__PURE__ */ jsxs("label", {
+									className: "volume-slip",
+									title: `音量 ${volume}`,
+									children: [
+										/* @__PURE__ */ jsx(Volume2, { className: "size-4 shrink-0 text-mist" }),
+										/* @__PURE__ */ jsx("input", {
+											type: "range",
+											min: 0,
+											max: 130,
+											step: 1,
+											value: volume,
+											"aria-label": "音量",
+											onChange: (event) => {
+												const next = Number(event.target.value);
+												setVolume(next);
+												void desktopSetVolume(next);
+											}
+										})
+									]
 								}),
 								(() => {
 									const choice = SORT_CHOICES.find((item) => item[0] === sort) ?? SORT_CHOICES[0];

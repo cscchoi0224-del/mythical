@@ -88,6 +88,7 @@ Write-Output ("HWND " + $form.Handle.ToInt64())
 Write-Output ("DPI " + $(if ($dpi) { "1" } else { "0" }))
 [Console]::Out.Flush()
 
+$lastPlace = ""
 $quit = $false
 while (-not $quit) {
   [System.Windows.Forms.Application]::DoEvents()
@@ -99,17 +100,21 @@ while (-not $quit) {
     switch ($parts[0]) {
       "PLACE" {
         if ($parts.Length -lt 5) { break }
+        if ($line -eq $lastPlace) { break }
+        $prev = $lastPlace
+        $lastPlace = $line
         $x = [int]$parts[1]
         $y = [int]$parts[2]
         $w = [Math]::Max(80, [int]$parts[3])
         $h = [Math]::Max(45, [int]$parts[4])
         if ($parts.Length -ge 6) { [DockWin]::Radius = [Math]::Max(8, [int]$parts[5]) }
+        $sizeChanged = $prev -notmatch " $w $h "
         [DockWin]::Width = $w
         [DockWin]::Height = $h
-        [void][DockWin]::SetWindowPos($form.Handle, [IntPtr]::Zero, $x, $y, $w, $h, 0x0010 -bor 0x0040)
+        [void][DockWin]::SetWindowPos($form.Handle, [IntPtr]::Zero, $x, $y, $w, $h, 0x0010 -bor 0x0040 -bor 0x0004)
         [void][DockWin]::ShowWindow($form.Handle, 4)
         [DockWin]::NoActivate($form.Handle)
-        try { [DockWin]::RoundAll($form.Handle) } catch {}
+        if ($sizeChanged) { try { [DockWin]::RoundAll($form.Handle) } catch {} }
       }
       "HIDE" { $form.Hide() }
       "QUIT" { $quit = $true }

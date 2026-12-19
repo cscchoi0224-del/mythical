@@ -250,10 +250,12 @@ function buildArgs(body, playlistPath, safe) {
     "--no-terminal",
     "--term-osd=no",
     "--load-osd-console=no",
+    "--input-doubleclick-time=0",
     `--input-ipc-server=${!safe && wantSvp(body) ? "mpvpipe" : "phoenix-mpv"}`,
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
     body.autoplay === false ? "--pause=yes" : "--pause=no",
+    `--volume=${volumeOf(body)}`,
   ];
   const scale = scaleOf(body.scale);
   if (scale) args.push(`--scale=${scale}`);
@@ -441,6 +443,7 @@ function svpPlayArgs(body, playlistPath) {
     "--focus-on=open",
     "--ontop=yes",
     "--no-terminal",
+    "--input-doubleclick-time=0",
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
     body.autoplay === false ? "--pause=yes" : "--pause=no",
@@ -475,6 +478,7 @@ function svpIdleArgs(body) {
     "--video-sync=audio",
     "--focus-on=open",
     "--no-terminal",
+    "--input-doubleclick-time=0",
     "--term-osd=no",
     ...svpRenderArgs(),
   ];
@@ -521,6 +525,7 @@ function idleArgs(body, pipeName) {
     "--no-terminal",
     "--term-osd=no",
     "--load-osd-console=no",
+    "--input-doubleclick-time=0",
     `--input-ipc-server=${pipe}`,
     "--osc=no",
     "--osd-bar=no",
@@ -1368,6 +1373,34 @@ function playOnce(body) {
   })();
 }
 
+function volumeOf(body) {
+  const level = Math.round(Number(body?.volume));
+  if (!Number.isFinite(level)) return 100;
+  return Math.max(0, Math.min(130, level));
+}
+
+async function setVolume(value) {
+  const level = volumeOf({ volume: value });
+  try {
+    await ipc(["set_property", "volume", level]);
+    return { ok: true, volume: level };
+  } catch {
+    return { ok: true, volume: level, pending: true };
+  }
+}
+
+async function appendPlay(body) {
+  const urls = mediaTargets(body?.urls);
+  if (!urls.length) return { ok: false, message: "沒有可接上的影片。" };
+  const playlist = writePlaylist(urls, Array.isArray(body.titles) ? body.titles : [], os.tmpdir());
+  try {
+    await ipc(["loadlist", playlist, "append"]);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: error?.message || "沒有接上。" };
+  }
+}
+
 function play(body) {
   envBody = body || null;
   if (body?.fresh) return playOnce(body);
@@ -1388,6 +1421,7 @@ function play(body) {
         await sendCmds([
           ["loadlist", playlist, "replace"],
           ["set", "pause", body.autoplay === false ? "yes" : "no"],
+          ["set_property", "volume", volumeOf(body)],
         ]);
         raisePlayer();
         setTimeout(raisePlayer, 700);
@@ -1408,6 +1442,7 @@ function play(body) {
       await ipc(["set", "window-minimized", "no"]);
       await ipc(["loadlist", playlist, "replace"]);
       await ipc(["set", "pause", body.autoplay === false ? "yes" : "no"]);
+      await tryIpc(["set_property", "volume", volumeOf(body)]);
       raisePlayer();
       setTimeout(raisePlayer, 700);
       return { ok: true, dlss: dlssNote, hdr: hdrNote };
@@ -1418,4 +1453,4 @@ function play(body) {
   })();
 }
 
-module.exports = { play, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };
+module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };

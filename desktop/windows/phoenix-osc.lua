@@ -335,10 +335,12 @@ local function render()
   local remain = duration > 0 and math.max(0, duration - position) or 0
   parts[#parts + 1] = label(fmt(remain), panel_x + panel_w - 22, controls_y + 6, 22, c.dim, 9)
 
-  local bar_x = time_x + 118
-  local remain_w = 108
-  local vol_w = 72
-  local bar_w = math.max(36, panel_w - (bar_x - panel_x) - remain_w - vol_w - 36)
+  local bar_x = time_x + 112
+  local remain_w = 100
+  local vol_w = 120
+  local icon_w = 46
+  local vol_x = panel_x + panel_w - 18 - remain_w - vol_w
+  local bar_w = math.max(36, vol_x - icon_w - 16 - bar_x)
   local bar_y = controls_y + (btn - 4) / 2
   local ratio = duration > 0 and math.min(1, math.max(0, position / duration)) or 0
   bar.x, bar.w = bar_x, bar_w
@@ -350,26 +352,41 @@ local function render()
   local knob = 12
   parts[#parts + 1] = draw(circle_box(knob + 4), tip - (knob + 4) / 2, bar_y + 2 - (knob + 4) / 2, c.brass, "55")
   parts[#parts + 1] = draw(circle_box(knob), tip - knob / 2, bar_y + 2 - knob / 2, glyph, "00")
-  local seek_top = math.max(panel_y, bar_y - 36)
-  local seek_bottom = h
-  zones[#zones + 1] = { x = bar_x, y = seek_top, w = bar_w, h = seek_bottom - seek_top, kind = "seek" }
+  local seek_top = bar_y - 18
+  local seek_h = 40
+  zones[#zones + 1] = { x = bar_x - 8, y = seek_top, w = bar_w + 16, h = seek_h, kind = "seek" }
 
   local volume = mp.get_property_number("volume", 100) or 100
   local muted = mp.get_property_bool("mute")
-  local vol_x = bar_x + bar_w + 14
   volbar.x, volbar.w = vol_x, vol_w
   local vol_ratio = muted and 0 or math.min(1, math.max(0, volume / 130))
-  parts[#parts + 1] = label(muted and "靜" or "聲", vol_x - 22, controls_y + 8, 18, muted and c.dim or c.brass, 7)
+  local icon_x = vol_x - 42
+  local function speaker(quiet)
+    local cone = "m 3 13 l 11 13 l 18 7 l 18 29 l 11 23 l 3 23"
+    if quiet then
+      return { cone, capsule(22, 11, 32, 25, 1.8), capsule(32, 11, 22, 25, 1.8) }
+    end
+    return {
+      cone,
+      capsule(23, 15, 26, 12, 1.5),
+      capsule(23, 21, 26, 24, 1.5),
+      capsule(28, 12, 32, 8, 1.5),
+      capsule(28, 24, 32, 28, 1.5),
+    }
+  end
+  paint(speaker(muted), icon_x, controls_y, muted and c.dim or glyph)
   zones[#zones + 1] = {
-    x = vol_x - 28, y = controls_y - 6, w = 26, h = btn + 8,
+    x = icon_x - 10, y = panel_y + 6, w = 52, h = panel_h - 12,
     fn = function() mp.commandv("cycle", "mute") end,
   }
-  parts[#parts + 1] = draw(round_rect(vol_w, 4, 2), vol_x, bar_y, c.track, "00")
-  local filled = math.max(4, vol_w * vol_ratio)
-  parts[#parts + 1] = draw(round_rect(filled, 4, 2), vol_x, bar_y, c.brass, "44")
-  local vtip = vol_x + vol_w * vol_ratio
-  parts[#parts + 1] = draw(circle_box(10), vtip - 5, bar_y + 2 - 5, glyph, "00")
-  zones[#zones + 1] = { x = vol_x - 6, y = controls_y - 8, w = vol_w + 12, h = btn + 16, kind = "volume" }
+  local track_h = 14
+  local track_y = bar_y - 5
+  parts[#parts + 1] = draw(round_rect(vol_w, track_h, 7), vol_x, track_y, c.track, "00")
+  local filled = math.max(track_h, vol_w * vol_ratio)
+  parts[#parts + 1] = draw(round_rect(filled, track_h, 7), vol_x, track_y, c.brass, "33")
+  local vtip = vol_x + math.min(vol_w - 8, math.max(0, vol_w * vol_ratio - 4))
+  parts[#parts + 1] = draw(circle_box(18), vtip - 5, track_y - 2, glyph, "00")
+  zones[#zones + 1] = { x = vol_x - 12, y = panel_y + 4, w = vol_w + 28, h = panel_h - 8, kind = "volume" }
 
   osd.res_x = w
   osd.res_y = h
@@ -437,7 +454,16 @@ local function seek_at(x)
   local duration = mp.get_property_number("duration", 0) or 0
   if duration <= 0 or bar.w <= 0 then return end
   local ratio = math.min(1, math.max(0, (x - bar.x) / bar.w))
-  mp.commandv("seek", tostring(ratio * duration), "absolute", "exact")
+  mp.commandv("seek", tostring(ratio * duration), "absolute", "keyframes")
+end
+
+local redraw_at = nil
+local function redraw()
+  if redraw_at then return end
+  redraw_at = mp.add_timeout(0, function()
+    redraw_at = nil
+    render()
+  end)
 end
 
 local acted = 0
@@ -455,7 +481,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local showed = not visible or #zones == 0
   if showed then
     visible = true
-    render()
+    redraw()
   end
   local x, y = pointer()
   local zone = hit(x, y)
@@ -465,17 +491,17 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
       mp.commandv("script-message", "phoenix-scrub", "begin")
       seek_at(x)
       visible = true
-      render()
+      redraw()
     elseif zone and zone.kind == "volume" then
       dragging = "volume"
       set_volume_at(x)
       visible = true
-      render()
+      redraw()
     elseif zone and zone.fn then
       clicked = true
       zone.fn()
       visible = true
-      render()
+      redraw()
     elseif showed and not embedded then
       visible = false
       osd:remove()
@@ -487,18 +513,23 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   dragging = false
   if was == "seek" then
     mp.commandv("script-message", "phoenix-scrub", "end")
-    render()
+    local duration = mp.get_property_number("duration", 0) or 0
+    if duration > 0 and bar.w > 0 then
+      local ratio = math.min(1, math.max(0, (x - bar.x) / bar.w))
+      mp.commandv("seek", tostring(ratio * duration), "absolute", "exact")
+    end
+    redraw()
     return
   end
   if was == "volume" or clicked then
     clicked = false
-    render()
+    redraw()
     return
   end
   zone = hit(x, y)
   if zone and zone.fn then
     zone.fn()
-    render()
+    redraw()
     return
   end
   if showed and not embedded then
@@ -512,13 +543,13 @@ mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
   if dragging == "seek" then
     local x = pointer()
     if x then seek_at(x) end
-    render()
+    redraw()
     return
   end
   if dragging == "volume" then
     local x = pointer()
     if x then set_volume_at(x) end
-    render()
+    redraw()
     return
   end
   sync()
