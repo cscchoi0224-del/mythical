@@ -8,23 +8,28 @@ type BreadcrumbsProps = {
 };
 
 export function Breadcrumbs({ trail, view, carry, onCrumb }: BreadcrumbsProps) {
+  const last = trail.length - 1;
   return (
-    <div className="flex min-w-0 basis-full items-center gap-1 text-sm sm:basis-auto sm:flex-1">
-      {trail.map((crumb, index) => (
-        <button
-          key={`${crumb.id}-${index}`}
-          type="button"
-          className={`max-w-40 truncate rounded-md px-1 ${carry?.overMode === "crumb" && carry.overIndex === index ? "bg-brass/40 text-ivory" : "text-mist"}`}
-          data-crumb={view === "folder" ? "" : undefined}
-          data-crumb-id={crumb.id}
-          data-crumb-index={index}
-          data-crumb-name={crumb.name}
-          onClick={() => onCrumb(index)}
-        >
-          {index ? " / " : ""}
-          {crumb.name}
-        </button>
-      ))}
+    <div className="path-bar min-w-0 basis-full sm:basis-auto" aria-label="路徑">
+      {trail.map((crumb, index) => {
+        const here = index === last;
+        const drop = carry?.overMode === "crumb" && carry.overIndex === index;
+        return (
+          <button
+            key={`${crumb.id}-${index}`}
+            type="button"
+            className={`path-crumb${here ? " is-here" : ""}${drop ? " is-drop" : ""}`}
+            data-crumb={view === "folder" ? "" : undefined}
+            data-crumb-id={crumb.id}
+            data-crumb-index={index}
+            data-crumb-name={crumb.name}
+            aria-current={here ? "page" : undefined}
+            onClick={() => onCrumb(index)}
+          >
+            {crumb.name}
+          </button>
+        );
+      })}
     </div>
   );
 }
