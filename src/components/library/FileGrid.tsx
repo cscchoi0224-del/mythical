@@ -5,7 +5,7 @@ import type { CarryHit, LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
-import { loadThumb, peekThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, storedThumb } from "@/lib/thumb-cache";
 import { useSmoothScroll } from "@/lib/use-smooth-scroll";
 
 type FileGridProps = {
@@ -246,10 +246,14 @@ export const FileGrid = memo(function FileGrid({
       if (cancel) return;
       for (const row of pending) {
         for (const file of files.slice(row * cols, row * cols + cols)) {
+          const cacheId = thumbCacheId(file);
+          if (peekThumb(file.thumbId || "") || peekThumb(cacheId) || peekThumb(file.id)) continue;
           const remote = gridThumb(file);
-          if (!remote || !remote.includes("/api/thumb?")) continue;
-          if (peekThumb(thumbCacheId(file), remote)) continue;
-          void loadThumb(thumbCacheId(file), remote, undefined, false);
+          void storedThumb([file.thumbId || "", cacheId, file.id], file.online ? "" : file.name || "").then((hit) => {
+            if (hit.url || !remote || !remote.includes("/api/thumb?")) return;
+            if (peekThumb(cacheId, remote)) return;
+            void loadThumb(cacheId, remote, undefined, false);
+          });
         }
       }
     }, 120);

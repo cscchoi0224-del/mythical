@@ -12,6 +12,7 @@ const COVER_EDGE = 480;
 const memory = new Map<string, string>();
 const memoryRemote = new Map<string, string>();
 const pinned = new Set<string>();
+const pinCount = new Map<string, number>();
 
 function trimMemory() {
   if (memory.size <= MAX_MEMORY) return;
@@ -29,12 +30,22 @@ function trimMemory() {
 }
 
 export function holdThumb(id: string) {
-  if (id) pinned.add(String(id));
+  const key = String(id || "");
+  if (!key) return;
+  pinCount.set(key, (pinCount.get(key) || 0) + 1);
+  pinned.add(key);
 }
 
 export function releaseThumb(id: string) {
-  if (!id) return;
-  pinned.delete(String(id));
+  const key = String(id || "");
+  if (!key) return;
+  const next = (pinCount.get(key) || 0) - 1;
+  if (next > 0) {
+    pinCount.set(key, next);
+    return;
+  }
+  pinCount.delete(key);
+  pinned.delete(key);
   trimMemory();
 }
 const inflight = new Map<string, Flight>();
@@ -215,14 +226,32 @@ export function peekThumb(id: string, _remote = "") {
   return memory.get(id) ?? "";
 }
 
+const recalling = new Map<string, Promise<string>>();
+
 /** 這部片子只要本機有 blob 就用，簽名網址換過也不丟掉。 */
-export async function recallThumb(id: string, remotes: string[]): Promise<string> {
+export function recallThumb(id: string, remotes: string[]): Promise<string> {
+  const key = String(id || "");
+  if (!key) return Promise.resolve("");
+  const hit = peekThumb(key);
+  if (hit) return Promise.resolve(hit);
+  const existing = recalling.get(key);
+  if (existing) return existing;
+  const task = readStored(key, remotes).finally(() => {
+    if (recalling.get(key) === task) recalling.delete(key);
+  });
+  recalling.set(key, task);
+  return task;
+}
+
+async function readStored(id: string, remotes: string[]) {
   const hit = peekThumb(id);
   if (hit) return hit;
   const db = await openDb();
   if (!db) return "";
   const blob = await readRecord(db, STORE, id);
   if (!(blob instanceof Blob)) return "";
+  const again = peekThumb(id);
+  if (again) return again;
   const meta = (await readRecord(db, META, id)) as Meta | null;
   const remote = meta?.remote || remotes.find(Boolean) || "";
   return remember(id, URL.createObjectURL(blob), remote);
@@ -333,6 +362,24 @@ async function identityIndex() {
 export async function recallNamedThumb(name: string) {
   const id = await thumbIdForName(name);
   return id ? recallThumb(id, []) : "";
+}
+
+/** 初始化存下來的 blob。先對檔案 id，再對檔名。有就直接給畫面，不要重抓。 */
+export async function storedThumb(ids: string[], name = ""): Promise<{ id: string; url: string }> {
+  const seen = new Set<string>();
+  const take = async (id: string) => {
+    const key = String(id || "");
+    if (!key || seen.has(key)) return "";
+    seen.add(key);
+    return recallThumb(key, []);
+  };
+  for (const id of ids) {
+    const url = await take(id);
+    if (url) return { id: String(id || ""), url };
+  }
+  const named = await thumbIdForName(name);
+  const url = await take(named);
+  return url ? { id: named, url } : { id: "", url: "" };
 }
 
 export async function recallLinkedThumb(link: string) {

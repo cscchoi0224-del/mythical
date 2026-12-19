@@ -6,7 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, peekThumb, dropThumb, holdThumb, releaseThumb, recallLinkedThumb, recallNamedThumb, recallThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, dropThumb, holdThumb, releaseThumb, recallLinkedThumb, recallThumb, storedThumb } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
 const tagRefreshWait = [];
@@ -152,11 +152,13 @@ function releaseDecode() {
   else decodeActive -= 1;
 }
 function cachedThumb(id, remote, raw) {
+  const known = peekThumb(id);
+  if (known) return known;
   const keys = [remote, proxyOf(raw), proxyOf(remote)];
   for (const key of keys) {
     if (!key) continue;
-    const known = peekThumb(id, key);
-    if (known) return known;
+    const hit = peekThumb(id, key);
+    if (hit) return hit;
   }
   return "";
 }
@@ -166,11 +168,8 @@ function thumbReady(id, remote, raw) {
   if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) return remote;
   return "";
 }
-function cacheKeys(remote, raw) {
-  return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
-}
 export function FilmThumb(props) {
-  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, keepBlob = false, paced = false, onMiss = null } = props;
+  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, paced = false, onMiss = null } = props;
   const lookup = cacheId || id;
   const ready = blobFirst ? "" : thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
@@ -195,20 +194,7 @@ export function FilmThumb(props) {
     const next = defer && isNetwork(ready) ? "" : ready;
     stage.current = stageOf(next);
     showing.current = next;
-    setSrc(next);
-  } else if (!blobFirst && !keepBlob && src && src.startsWith("blob:") && remote && !remote.startsWith("blob:") && !remote.startsWith("data:")) {
-    stage.current = "";
-    showing.current = "";
-    blocked.current = false;
-    setSrc("");
-  } else if (ready && (ready.startsWith("blob:") || ready.startsWith("data:")) && src !== ready) {
-    stage.current = "proxy";
-    showing.current = ready;
-    setSrc(ready);
-  } else if (ready && !src && !blocked.current && !(defer && isNetwork(ready))) {
-    stage.current = stageOf(ready);
-    showing.current = ready;
-    setSrc(ready);
+    if (src !== next) setSrc(next);
   }
   function show(url, nextStage) {
     showing.current = url;
@@ -317,6 +303,8 @@ export function FilmThumb(props) {
       return () => {
         stop = true;
         cancel();
+        if (held.current) releaseThumb(held.current);
+        held.current = "";
       };
     }
     if (src) return;
@@ -337,47 +325,20 @@ export function FilmThumb(props) {
     };
     void (async () => {
       let known = cachedThumb(lookup, remote, raw);
+      let owner = known ? lookup : "";
       if (!known) {
         try {
-          known = await recallThumb(lookup, cacheKeys(remote, raw));
+          const stored = await storedThumb([lookup, cacheId, id], name);
+          known = stored.url;
+          owner = stored.id;
         } catch {
           known = "";
         }
       }
       if (stop) return;
       if (known) {
+        if (owner) held.current = owner;
         show(known, "proxy");
-        return;
-      }
-      if (!isProxy(remote) && direct) {
-        show(direct, "direct");
-        return;
-      }
-      const namedP = name ? recallNamedThumb(name).catch(() => "") : Promise.resolve("");
-      const fetchP = remote ? (async () => {
-        await takeDecode();
-        try {
-          return await loadThumb(lookup, remote, ctrl.signal, eager);
-        } catch {
-          return "";
-        } finally {
-          releaseDecode();
-        }
-      })() : Promise.resolve("");
-      const raced = await new Promise((resolve) => {
-        let pending = 2;
-        let hit = "";
-        const finish = (value) => {
-          if (value && !hit) hit = value;
-          pending -= 1;
-          if (hit || pending <= 0) resolve(hit);
-        };
-        namedP.then(finish, () => finish(""));
-        fetchP.then(finish, () => finish(""));
-      });
-      if (stop) return;
-      if (raced) {
-        show(raced, "proxy");
         return;
       }
       if (raw) {
@@ -392,9 +353,27 @@ export function FilmThumb(props) {
           return;
         }
       }
+      if (!isProxy(remote) && direct) {
+        show(direct, "direct");
+        return;
+      }
       if (!remote) {
         if (!stop && cloud) await fallback(() => stop);
         miss();
+        return;
+      }
+      await takeDecode();
+      let url = "";
+      try {
+        url = await loadThumb(lookup, remote, ctrl.signal, eager);
+      } catch {
+        url = "";
+      } finally {
+        releaseDecode();
+      }
+      if (stop) return;
+      if (url) {
+        show(url, "proxy");
         return;
       }
       if (cloud) await fallback(() => stop);
@@ -404,11 +383,14 @@ export function FilmThumb(props) {
       stop = true;
       ctrl.abort();
     };
-  }, [lookup, name, remote, raw, cloud, src, defer, eager, blobFirst]);
-  useEffect(() => () => {
-    if (held.current) releaseThumb(held.current);
-    held.current = "";
-  }, []);
+  }, [lookup, cacheId, id, name, remote, raw, cloud, src, defer, eager, blobFirst]);
+  useEffect(() => {
+    if (blobFirst || !src || !String(src).startsWith("blob:")) return;
+    const owner = held.current || lookup;
+    if (!owner) return;
+    holdThumb(owner);
+    return () => releaseThumb(owner);
+  }, [blobFirst, src, lookup]);
   useEffect(() => {
     if (defer || !src || stage.current !== "direct" || !isNetwork(src) || played.current) return;
     let stop = false;
@@ -444,7 +426,7 @@ export function FilmThumb(props) {
       onError: () => {
         if (stage.current === "direct") blocked.current = true;
         if (showing.current.startsWith("blob:")) {
-          dropThumb(lookup);
+          dropThumb(held.current || lookup);
           if (!blobRetried.current) {
             blobRetried.current = true;
             const via = proxyOf(raw || alt) || (isNetwork(remote) ? remote : "");

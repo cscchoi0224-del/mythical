@@ -1,6 +1,6 @@
 import { memo, type MouseEvent, type PointerEvent, type RefObject, type TransitionEvent } from "react";
 import { Check, Folder, Menu, Pencil, Star, X } from "lucide-react";
-import { FilmThumb, FolderCover, LocalPlaceholder } from "@/components/library/thumbs";
+import { FilmThumb, FolderCover } from "@/components/library/thumbs";
 import { formatBytes, formatDuration } from "@/lib/files";
 import type { LibraryFile } from "@/lib/library/types";
 
@@ -136,13 +136,11 @@ export const FileCard = memo(function FileCard({
         <div className="relative aspect-video bg-panel-2">
           {file.kind === "drive#folder" ? (
             <FolderCover name={file.name} thumb={cover} defer={deferThumbs} onFail={() => bridge.current?.onCoverFail(file)} />
-          ) : file.local && !thumb && !(view === "tags" && (tagCacheId(file) || file.localPath)) ? (
-            <LocalPlaceholder defer={deferThumbs} onAsk={() => bridge.current?.onLocalThumb?.(file)} />
           ) : (
             <FilmThumb
               id={file.id}
               cacheId={tagCacheId(file) || (view === "tags" && file.localPath ? file.localPath : "") || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
-              name={file.name}
+              name={file.online ? "" : file.name}
               remote={thumb}
               raw={file.thumbnailLink || ""}
               alt={file.thumbAlt || ""}
@@ -150,7 +148,7 @@ export const FileCard = memo(function FileCard({
               fade={fade}
               defer={deferThumbs}
               eager={eager}
-              keepBlob={view === "tags"}
+              keepBlob
               paced={view === "tags"}
               onMiss={file.local && !thumb ? () => bridge.current?.onLocalThumb?.(file) : undefined}
             />
