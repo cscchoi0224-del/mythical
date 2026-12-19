@@ -1612,7 +1612,7 @@ export function Library() {
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
 	const contentLane = homeLane;
 	const showingRec = view === "home" && contentLane === "rec";
-	const orderKey = cloudSearch || view === "all" || (view === "home" && contentLane !== "local" && contentLane !== "online") ? "keep" : sort;
+	const orderKey = cloudSearch || (view === "home" && contentLane !== "local" && contentLane !== "online" && contentLane !== "all") ? "keep" : sort;
 	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
 	const hideFolders = view === "all" || (view === "home" && (contentLane === "all" || contentLane === "cloud"));
 	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
