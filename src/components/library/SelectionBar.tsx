@@ -50,7 +50,7 @@ export function SelectionBar({
   onClear,
 }: SelectionBarProps) {
   return (
-    <div data-selection-keep="" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-sm">
+    <div data-selection-keep="" className="selection-dock">
       <span>{count} 個</span>
       <button type="button" className="h-9 px-2" disabled={copyDisabled} onClick={onCopy}>
         複製

@@ -4179,37 +4179,7 @@ export function Library() {
 								onClick: () => setFolderDraft(null),
 								children: "取消"
 							})]
-						}) : null,
-						selected.length || clip ? /* @__PURE__ */ jsx(SelectionBar, {
-									count: selected.length,
-									copyDisabled: !selected.length || view === "trash",
-									cutDisabled: !selected.length || view === "trash",
-									pasteDisabled: !canPaste || busy || view === "trash",
-									moveDisabled: !selected.length || view === "local" || view === "trash" || busy,
-									starLabel: view === "trash" ? "" : selected.some((file) => file.kind === "drive#file") ? selected.filter((file) => file.kind === "drive#file").every((file) => isStarred(file)) ? "取消收藏" : "加入收藏" : "",
-									showPin: view !== "trash" && selected.some((file) => file.kind === "drive#folder"),
-									downloadDisabled: view === "local" || view === "trash" || !selected.some((file) => file.kind === "drive#file" && !file.local),
-									tagDisabled: view === "trash" || !selected.some((file) => isVideo(file)),
-									deleteDisabled: !selected.length || view === "local",
-									deleteLabel: view === "trash" ? "永久刪除" : "刪除",
-									restoreLabel: view === "trash" && selected.length ? "還原" : "",
-									onCopy: copySelection,
-									onCut: cutSelection,
-									onPaste: () => void paste(),
-									onMove: openMove,
-									onStar: () => {
-										const filesOnly = selected.filter((file) => file.kind === "drive#file");
-										starMany(filesOnly, !filesOnly.every((file) => isStarred(file)));
-									},
-									onPin: () => addPins(selected.filter((file) => file.kind === "drive#folder").map(toPin)),
-									onDownload: () => startDownloads(selected),
-									onTag: () => openTagPanel(selected),
-									onDelete: () => setDeleteAsk(view === "trash" ? "purge" : "trash"),
-									onRestore: () => void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。", () => {
-										for (const file of selected) reviveThumb(file.id);
-									}),
-									onClear: () => setPicked(/* @__PURE__ */ new Set())
-								}) : null
+						}) : null
 					]
 				})
 			}),
@@ -4354,7 +4324,36 @@ export function Library() {
 							void moreCloud();
 							void moreOnline();
 						}
-					})]
+					}), selected.length || clip ? /* @__PURE__ */ jsx(SelectionBar, {
+						count: selected.length,
+						copyDisabled: !selected.length || view === "trash",
+						cutDisabled: !selected.length || view === "trash",
+						pasteDisabled: !canPaste || busy || view === "trash",
+						moveDisabled: !selected.length || view === "local" || view === "trash" || busy,
+						starLabel: view === "trash" ? "" : selected.some((file) => file.kind === "drive#file") ? selected.filter((file) => file.kind === "drive#file").every((file) => isStarred(file)) ? "取消收藏" : "加入收藏" : "",
+						showPin: view !== "trash" && selected.some((file) => file.kind === "drive#folder"),
+						downloadDisabled: view === "local" || view === "trash" || !selected.some((file) => file.kind === "drive#file" && !file.local),
+						tagDisabled: view === "trash" || !selected.some((file) => isVideo(file)),
+						deleteDisabled: !selected.length || view === "local",
+						deleteLabel: view === "trash" ? "永久刪除" : "刪除",
+						restoreLabel: view === "trash" && selected.length ? "還原" : "",
+						onCopy: copySelection,
+						onCut: cutSelection,
+						onPaste: () => void paste(),
+						onMove: openMove,
+						onStar: () => {
+							const filesOnly = selected.filter((file) => file.kind === "drive#file");
+							starMany(filesOnly, !filesOnly.every((file) => isStarred(file)));
+						},
+						onPin: () => addPins(selected.filter((file) => file.kind === "drive#folder").map(toPin)),
+						onDownload: () => startDownloads(selected),
+						onTag: () => openTagPanel(selected),
+						onDelete: () => setDeleteAsk(view === "trash" ? "purge" : "trash"),
+						onRestore: () => void runChunks((creds, fileIds) => pikpakUntrash({ data: { creds, fileIds } }), selected.map((file) => file.id), "已還原。", () => {
+							for (const file of selected) reviveThumb(file.id);
+						}),
+						onClear: () => setPicked(/* @__PURE__ */ new Set())
+					}) : null]
 				})
 				})
 			})
