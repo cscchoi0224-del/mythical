@@ -13,7 +13,7 @@ const tagRefreshWait = [];
 let tagRefreshActive = 0;
 
 function takeTagRefresh() {
-  if (tagRefreshActive < 2) {
+  if (tagRefreshActive < 6) {
     tagRefreshActive += 1;
     return Promise.resolve();
   }
@@ -28,7 +28,7 @@ const thumbWait = [];
 let thumbActive = 0;
 
 function thumbSlot() {
-  if (thumbActive < 6) {
+  if (thumbActive < 8) {
     thumbActive += 1;
     return Promise.resolve();
   }
@@ -126,18 +126,21 @@ export function LocalPlaceholder({ onAsk, defer = false }) {
     children: jsx(Folder, { className: "size-6" })
   });
 }
+function isProxy(url) {
+  return String(url || "").includes("/api/thumb?");
+}
 function stageOf(url) {
   if (!url) return "proxy";
   if (url.startsWith("blob:") || url.startsWith("data:") || url.includes("/api/thumb?")) return "proxy";
   return "direct";
 }
 /** 直連簽名網址超過這段就改走代理，避免空白等太久。 */
-const DIRECT_WAIT = 900;
+const DIRECT_WAIT = 450;
 let decodeActive = 0;
 const decodeWait = [];
 
 function takeDecode() {
-  if (decodeActive < 3) {
+  if (decodeActive < 8) {
     decodeActive += 1;
     return Promise.resolve();
   }
@@ -167,7 +170,7 @@ function cacheKeys(remote, raw) {
   return [remote, proxyOf(raw), proxyOf(remote)].filter(Boolean);
 }
 export function FilmThumb(props) {
-  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, keepBlob = false, paced = false } = props;
+  const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, keepBlob = false, paced = false, onMiss = null } = props;
   const lookup = cacheId || id;
   const ready = blobFirst ? "" : thumbReady(lookup, remote, raw);
   const heldBack = defer && isNetwork(ready);
@@ -328,26 +331,15 @@ export function FilmThumb(props) {
         stop = true;
       };
     }
-    const direct = httpsUrl(raw) || (httpsUrl(remote) && !String(remote).includes("/api/thumb?") ? remote : "");
+    const direct = httpsUrl(raw) || (httpsUrl(remote) && !isProxy(remote) ? remote : "");
+    const miss = () => {
+      if (!stop && !showing.current && onMiss) onMiss();
+    };
     void (async () => {
       let known = cachedThumb(lookup, remote, raw);
       if (!known) {
         try {
-        known = await recallThumb(lookup, cacheKeys(remote, raw));
-        } catch {
-          known = "";
-        }
-      }
-      if (!known && raw) {
-        try {
-          known = await recallLinkedThumb(raw);
-        } catch {
-          known = "";
-        }
-      }
-      if (!known && name) {
-        try {
-          known = await recallNamedThumb(name);
+          known = await recallThumb(lookup, cacheKeys(remote, raw));
         } catch {
           known = "";
         }
@@ -357,27 +349,56 @@ export function FilmThumb(props) {
         show(known, "proxy");
         return;
       }
-      if (direct) {
+      if (!isProxy(remote) && direct) {
         show(direct, "direct");
         return;
       }
+      const namedP = name ? recallNamedThumb(name).catch(() => "") : Promise.resolve("");
+      const fetchP = remote ? (async () => {
+        await takeDecode();
+        try {
+          return await loadThumb(lookup, remote, ctrl.signal, eager);
+        } catch {
+          return "";
+        } finally {
+          releaseDecode();
+        }
+      })() : Promise.resolve("");
+      const raced = await new Promise((resolve) => {
+        let pending = 2;
+        let hit = "";
+        const finish = (value) => {
+          if (value && !hit) hit = value;
+          pending -= 1;
+          if (hit || pending <= 0) resolve(hit);
+        };
+        namedP.then(finish, () => finish(""));
+        fetchP.then(finish, () => finish(""));
+      });
+      if (stop) return;
+      if (raced) {
+        show(raced, "proxy");
+        return;
+      }
+      if (raw) {
+        try {
+          known = await recallLinkedThumb(raw);
+        } catch {
+          known = "";
+        }
+        if (stop) return;
+        if (known) {
+          show(known, "proxy");
+          return;
+        }
+      }
       if (!remote) {
         if (!stop && cloud) await fallback(() => stop);
+        miss();
         return;
       }
-      await takeDecode();
-      let url = "";
-      try {
-        url = await loadThumb(lookup, remote, ctrl.signal, eager);
-      } finally {
-        releaseDecode();
-      }
-      if (stop) return;
-      if (!url) {
-        if (cloud) await fallback(() => stop);
-        return;
-      }
-      show(url, "proxy");
+      if (cloud) await fallback(() => stop);
+      miss();
     })();
     return () => {
       stop = true;

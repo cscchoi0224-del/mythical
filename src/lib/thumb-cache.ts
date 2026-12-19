@@ -377,7 +377,7 @@ let fitActive = 0;
 const fitWait: Array<() => void> = [];
 
 function takeFit() {
-  if (fitActive < 2) {
+  if (fitActive < 4) {
     fitActive += 1;
     return Promise.resolve();
   }
@@ -468,10 +468,18 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal, urge
         }
         if (live.aborted || !blob) return "";
         if (!blob.type.startsWith("image/") || blob.size < 32) return "";
-        const fitted = await fitCover(blob);
-        if (live.aborted) return "";
-        await writeBlob(id, fitted, remote);
-        return remember(id, URL.createObjectURL(fitted), remote);
+        const quick = URL.createObjectURL(blob);
+        remember(id, quick, remote);
+        const snapshot = blob;
+        void (async () => {
+          try {
+            const fitted = await fitCover(snapshot);
+            await writeBlob(id, fitted, remote);
+          } catch {
+            /* 畫面上的位址先留著，下次再開再存 */
+          }
+        })();
+        return quick;
       } catch {
         return "";
       } finally {

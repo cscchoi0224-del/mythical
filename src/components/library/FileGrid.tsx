@@ -65,6 +65,18 @@ function gridThumb(file: LibraryFile) {
   return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
 }
 
+function thumbCacheId(file: LibraryFile) {
+  const thumbId = String(file.thumbId || "");
+  if (thumbId) return thumbId;
+  const key = String(file.key || "");
+  if (key.startsWith("cloud:")) {
+    const id = key.slice("cloud:".length);
+    if (id) return id;
+  }
+  if (file.localPath) return file.localPath;
+  return file.id;
+}
+
 /**
  * 只畫目前捲到的列。第 i 列永遠是列表的第 i 段，位置是 i * 列距。
  * 列高若和估計不同，同步把捲動位置按同一比例改，避免整段跳到別的影片。
@@ -236,8 +248,8 @@ export const FileGrid = memo(function FileGrid({
         for (const file of files.slice(row * cols, row * cols + cols)) {
           const remote = gridThumb(file);
           if (!remote || !remote.includes("/api/thumb?")) continue;
-          if (peekThumb(file.id, remote)) continue;
-          void loadThumb(file.id, remote, undefined, false);
+          if (peekThumb(thumbCacheId(file), remote)) continue;
+          void loadThumb(thumbCacheId(file), remote, undefined, false);
         }
       }
     }, 120);

@@ -12,6 +12,9 @@ export type LibraryFile = CloudFile & {
   tagIds?: string[];
   online?: boolean;
   source?: "missav" | "jable";
+  key?: string;
+  /** 標籤頁用檔名對回已存的雲端封面。 */
+  thumbId?: string;
 };
 
 export type Crumb = { id: string; name: string };

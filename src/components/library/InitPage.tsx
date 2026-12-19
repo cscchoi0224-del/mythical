@@ -4,7 +4,7 @@ import { withAppPrefix } from "@/lib/prefix";
 import { useShelf } from "@/lib/shelf";
 import { loadThumb, recallThumb, rememberThumbName } from "@/lib/thumb-cache";
 
-type AuthResult = { creds?: unknown; code?: string; captchaUrl?: string; ok?: boolean; message?: string; files?: Array<{ id?: string; kind?: string; thumbnailLink?: string }>; nextPageToken?: string };
+type AuthResult = { creds?: unknown; code?: string; captchaUrl?: string; ok?: boolean; message?: string; files?: Array<{ id?: string; kind?: string; name?: string; thumbnailLink?: string }>; nextPageToken?: string };
 type Count = { seen: number; saved: number; hit: number; empty: number; fail: number };
 type Phase = "idle" | "run" | "done" | "stopped";
 type Job = { phase: Phase; note: string; count: Count; dockClosed: boolean };
@@ -15,7 +15,7 @@ let job: Job = { phase: "idle", note: "", count: emptyCount(), dockClosed: false
 let stopFlag = false;
 let busy = false;
 let authHook: (result: AuthResult) => void = () => {};
-const listeners = new Set<() => void>();
+const listeners = new Set<(snap: Job) => void>();
 
 function emit() {
   const snap = { ...job, count: { ...job.count } };
@@ -82,7 +82,7 @@ export async function startInit() {
         patch({ phase: "stopped", note: result?.message || "讀取雲端失敗。", count: { ...count } });
         return;
       }
-      const files = (result.files ?? []).filter((file) => file?.kind === "drive#file");
+      const files = ((result.files ?? []) as Array<{ id?: string; kind?: string; name?: string; thumbnailLink?: string }>).filter((file) => file?.kind === "drive#file");
       let cursor = 0;
       const take = async () => {
         while (!stopFlag) {

@@ -4,18 +4,15 @@ import { FilmThumb, FolderCover, LocalPlaceholder } from "@/components/library/t
 import { formatBytes, formatDuration } from "@/lib/files";
 import type { LibraryFile } from "@/lib/library/types";
 
-function tagCloudId(file: LibraryFile) {
-  if (file.local || file.online) return "";
+function tagCacheId(file: LibraryFile) {
   const thumbId = String(file.thumbId || "");
-  if (thumbId && !/[\\/]/.test(thumbId)) return thumbId;
+  if (thumbId) return thumbId;
   const key = String(file.key || "");
   if (key.startsWith("cloud:")) {
     const id = key.slice("cloud:".length);
     if (id && !/[\\/]/.test(id)) return id;
   }
-  const id = String(file.id || "");
-  if (!id || id.startsWith("local-") || id.startsWith("online:") || /[\\/]/.test(id)) return "";
-  return id;
+  return "";
 }
 
 /** 卡片不直接關狀態。事件發生時才讀最新的 bridge，所以 note／上傳進度不會讓每張卡重繪。 */
@@ -139,24 +136,23 @@ export const FileCard = memo(function FileCard({
         <div className="relative aspect-video bg-panel-2">
           {file.kind === "drive#folder" ? (
             <FolderCover name={file.name} thumb={cover} defer={deferThumbs} onFail={() => bridge.current?.onCoverFail(file)} />
-          ) : file.local && !thumb && view !== "tags" ? (
-            <LocalPlaceholder defer={deferThumbs} onAsk={() => bridge.current?.onLocalThumb?.(file)} />
-          ) : view === "tags" && file.local && !thumb ? (
+          ) : file.local && !thumb && !(view === "tags" && (tagCacheId(file) || file.localPath)) ? (
             <LocalPlaceholder defer={deferThumbs} onAsk={() => bridge.current?.onLocalThumb?.(file)} />
           ) : (
             <FilmThumb
               id={file.id}
-              cacheId={file.thumbId || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
+              cacheId={tagCacheId(file) || (view === "tags" && file.localPath ? file.localPath : "") || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
               name={file.name}
               remote={thumb}
               raw={file.thumbnailLink || ""}
               alt={file.thumbAlt || ""}
-              cloud={view === "tags" ? Boolean(tagCloudId(file)) : view !== "tags" && !file.online && !file.local}
+              cloud={view === "tags" ? Boolean(tagCacheId(file)) : view !== "tags" && !file.online && !file.local}
               fade={fade}
               defer={deferThumbs}
               eager={eager}
               keepBlob={view === "tags"}
               paced={view === "tags"}
+              onMiss={file.local && !thumb ? () => bridge.current?.onLocalThumb?.(file) : undefined}
             />
           )}
           {duration ? (

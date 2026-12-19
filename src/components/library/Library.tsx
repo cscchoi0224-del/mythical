@@ -89,19 +89,22 @@ function cloudFileId(file) {
 	return id;
 }
 
-/** 讀 AV 標籤會重畫清單。畫面上已經從 PikPak 拿到的封面留著，不要退回標籤簿裡的舊連結。 */
+/** 讀 AV 標籤會重畫清單。已經對到的封面、blob 和雲端 id 留著，不要退回標籤簿裡的空連結。 */
 function reuseThumbs(fresh, sources) {
 	const byId = new Map();
 	for (const file of sources || []) {
-		const link = String(file?.thumbnailLink || "");
-		if (!file?.id) continue;
-		if (!/^https?:\/\//i.test(link)) continue;
-		byId.set(file.id, link);
+		if (file?.id) byId.set(file.id, file);
 	}
 	return fresh.map((file) => {
-		const found = byId.get(file?.id);
-		if (!found || found === file.thumbnailLink) return file;
-		return { ...file, thumbnailLink: found };
+		const prev = byId.get(file?.id);
+		if (!prev) return file;
+		const prevLink = String(prev.thumbnailLink || "");
+		const nextLink = String(file.thumbnailLink || "");
+		const kept = /^https?:\/\//i.test(prevLink) || prevLink.startsWith("blob:") || prevLink.startsWith("data:");
+		const link = /^https?:\/\//i.test(nextLink) ? nextLink : (kept ? prevLink : nextLink);
+		const thumbId = file.thumbId || prev.thumbId || "";
+		if (link === nextLink && thumbId === (file.thumbId || "")) return file;
+		return { ...file, thumbnailLink: link, thumbId };
 	});
 }
 
@@ -501,7 +504,6 @@ export function Library() {
 	const localThumbQueue = useRef([]);
 	const localThumbActive = useRef(0);
 	const localThumbFlight = useRef(new Set());
-	const tagThumbMiss = useRef(new Set());
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
 	const starredOverrideRef = useRef({});
@@ -1776,7 +1778,7 @@ export function Library() {
 			cancel = true;
 			window.clearTimeout(timer);
 		};
-	}, [view, tagShelf]);
+	}, [view, tagShelf, tagBook]);
 	useEffect(() => {
 		if (!photo) return;
 		const list = gridFiles.filter((file) => isImage(file));
@@ -3738,22 +3740,8 @@ export function Library() {
 			const key = file?.localPath;
 			if (!key || localThumbFlight.current.has(key)) return;
 			if (!isImage(file) && !isVideo(file)) return;
-			if (view === "tags" && !file.thumbnailLink && !tagThumbMiss.current.has(key)) {
-				localThumbFlight.current.add(key);
-				void recallThumb(key, []).then((url) => {
-					localThumbFlight.current.delete(key);
-					if (url) {
-						setFiles((current) => mergeThumbs(current, [{ path: key, thumbnail: url }]));
-						return;
-					}
-					tagThumbMiss.current.add(key);
-					cardBridge.current?.onLocalThumb?.(file);
-				});
-				return;
-			}
 			if (file.thumbnailLink) return;
 			const keepFrames = (items) => {
-				if (view !== "tags") return;
 				for (const item of items || []) {
 					const path = String(item?.path || "");
 					const thumb = String(item?.thumbnail || "");

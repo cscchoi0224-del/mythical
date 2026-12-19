@@ -123,8 +123,8 @@ function imageHeaders(hostname: string): Record<string, string> {
   return { ...pikpakHeaders, Accept: "image/avif,image/webp,image/*,*/*" };
 }
 
-const THUMB_DEDUPE_MS = 8000;
-const THUMB_TRIES = 3;
+const THUMB_DEDUPE_MS = 10 * 60 * 1000;
+const THUMB_TRIES = 2;
 
 type ThumbBody = { ok: boolean; status: number; type: string; body: Uint8Array };
 type ThumbBox = { at: number; pending: boolean; promise: Promise<ThumbBody> };
@@ -183,7 +183,7 @@ export async function proxyThumb(target: string) {
   if (live && (live.pending || now - live.at < THUMB_DEDUPE_MS)) return thumbResponse(await live.promise);
   const box: ThumbBox = { at: 0, pending: true, promise: loadThumbUpstream(target, parsed.hostname) };
   thumbBox.set(target, box);
-  if (thumbBox.size > 40) {
+  if (thumbBox.size > 240) {
     const oldest = thumbBox.keys().next().value;
     if (oldest && oldest !== target) thumbBox.delete(oldest);
   }
