@@ -5,11 +5,13 @@ import { X } from "lucide-react";
 import { withAppPrefix } from "@/lib/prefix";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 
-export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose }) {
+export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose, onStep }) {
 	const at = items.length ? ((index % items.length) + items.length) % items.length : 0;
 	const shown = items[at];
 	const [sizes, setSizes] = useState({});
 	const [frame, setFrame] = useState({ w: 0, h: 0 });
+	const stage = useRef(null);
+	const wheelAt = useRef(0);
 	useEffect(() => {
 		const measure = () => setFrame({ w: window.innerWidth, h: window.innerHeight });
 		measure();
@@ -23,13 +25,32 @@ export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose })
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
+	useEffect(() => {
+		const node = stage.current;
+		if (!node || !onStep) return;
+		const onWheel = (event) => {
+			event.preventDefault();
+			const now = Date.now();
+			if (now - wheelAt.current < 280) return;
+			const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+			if (!delta) return;
+			wheelAt.current = now;
+			onStep(delta > 0 ? 1 : -1);
+		};
+		node.addEventListener("wheel", onWheel, { passive: false });
+		return () => node.removeEventListener("wheel", onWheel);
+	}, [onStep]);
 	if (!shown) return null;
 	return /* @__PURE__ */ jsxs("div", {
+		ref: stage,
 		className: "fixed inset-0 z-40 grid place-items-center bg-ink/40",
 		role: "dialog",
 		"aria-modal": "true",
 		"aria-label": "投影片",
-		onClick: onClose,
+		onClick: (event) => {
+			if (event.button !== 0 || !onStep) return;
+			onStep(event.clientX < window.innerWidth / 2 ? -1 : 1);
+		},
 		children: [/* @__PURE__ */ jsxs("div", {
 			className: "absolute top-3 right-3 z-10 flex items-center gap-2",
 			onClick: (event) => event.stopPropagation(),
@@ -81,8 +102,7 @@ export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose })
 					const img = event.currentTarget;
 					if (!img.naturalWidth || sizes[itemIndex]) return;
 					setSizes((current) => current[itemIndex] ? current : { ...current, [itemIndex]: { w: img.naturalWidth, h: img.naturalHeight } });
-				},
-				onClick: (event) => event.stopPropagation()
+				}
 			}, `${itemIndex}-${item.src}`);
 		}), /* @__PURE__ */ jsx("p", {
 			className: "pointer-events-none absolute right-0 bottom-3 left-0 z-10 text-center text-sm text-ivory/80",

@@ -4597,7 +4597,11 @@ export function Library() {
 				onAuto: setSlideAuto,
 				pace: slidePace,
 				onPace: setSlidePace,
-				onClose: closeSlides
+				onClose: closeSlides,
+				onStep: (delta) => setSlideAt((value) => {
+					const total = slides.length || 1;
+					return (value + delta + total) % total;
+				})
 			}) }) : null,
 			webPlay ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(WebPlayer, {
 				items: webPlay.items,
