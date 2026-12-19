@@ -6,7 +6,7 @@ import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.89/Mythical-Windows-7.89.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v7.90/Mythical-Windows-7.90.zip";
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 

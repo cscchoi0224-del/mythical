@@ -73,13 +73,14 @@ export function cleanTagName(value: string) {
 const AV_TYPES = new Set(["內容", "女優", "片商"]);
 
 function scrubFalseAv(film: TaggedFilm, avTagIds: Set<string>, knownTagIds: Set<string>): TaggedFilm {
+  const shelf = cleanShelf(film.shelf);
   if (!falseAvName(film.name || "")) {
-    return { ...film, shelf: cleanShelf(film.shelf), avReady: Boolean(film.avReady) };
+    return { ...film, shelf, avReady: Boolean(film.avReady) };
   }
   return {
     ...film,
     tagIds: film.tagIds.filter((id) => knownTagIds.has(id) && !avTagIds.has(id)),
-    shelf: "",
+    shelf: shelf && shelf !== "AV" ? shelf : "",
     avReady: false,
   };
 }
@@ -376,7 +377,9 @@ export function applyAvTags(book: TagBook, file: NamedFile, names: string[]): Ta
 }
 
 export function applyAvWork(book: TagBook, file: NamedFile, parts: { tags?: string[]; actresses?: string[]; studio?: string[] }): TagBook {
-  let next = applyTypedTags(book, file, "內容", parts.tags || [], "AV");
+  const current = filmShelf(book, file);
+  const shelf = current && current !== "AV" ? "" : "AV";
+  let next = applyTypedTags(book, file, "內容", parts.tags || [], shelf);
   if (parts.actresses?.length) next = applyTypedTags(next, file, "女優", parts.actresses);
   if (parts.studio?.length) next = applyTypedTags(next, file, "片商", parts.studio);
   return markAvReady(next, file);

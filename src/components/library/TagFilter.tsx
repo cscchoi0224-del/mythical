@@ -125,7 +125,6 @@ export function TagFilter({
   onOpenType,
   onOpenTag,
   onAddTag,
-  pullingAv,
   shelf = "AV",
   onShelf,
   score = null,
@@ -161,7 +160,6 @@ export function TagFilter({
         <button type="button" className={`grid size-9 shrink-0 place-items-center rounded-lg border ${manage ? "glass-select text-brass" : "border-line"}`} aria-label="標籤管理" aria-pressed={manage} onClick={() => setManage((open) => !open)}>
           <SlidersHorizontal className="size-4" />
         </button>
-        {pullingAv ? <span className="text-xs text-mist">正在讀取 AV 標籤…</span> : null}
       </div>
       {manage ? (
         <div className="max-h-52 space-y-3 overflow-y-auto rounded-xl border border-line p-3">

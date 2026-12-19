@@ -529,7 +529,7 @@ export function WorkLookupSheet({
   const work = result?.work ?? null;
   const detected = Boolean(codeInName(String(file?.name || ""))) || Boolean(work?.code);
   useEffect(() => {
-    if (!file || !onShelf || !work?.verified || shelf === "AV" || !codeInName(String(file.name || ""))) return;
+    if (!file || !onShelf || !work?.verified || shelf || !codeInName(String(file.name || ""))) return;
     onShelf("AV");
   }, [work, file, onShelf, shelf]);
   useEffect(() => {

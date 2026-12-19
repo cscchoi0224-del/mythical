@@ -2676,7 +2676,7 @@ export function Library() {
 		});
 		if (next !== book) saveTags(next);
 	}
-	async function pullSavedAv(quiet) {
+	async function pullSavedAv() {
 		if (avPulling.current) return;
 		const book = readTagBook();
 		const seen = new Set();
@@ -2686,22 +2686,19 @@ export function Library() {
 			const code = codeInName(file.name);
 			const key = filmKey(file);
 			if (!code || !key || seen.has(key)) continue;
-			if (filmShelf(book, file) === "AV" && avReady(book, file)) continue;
+			const shelf = filmShelf(book, file);
+			if (shelf && shelf !== "AV") continue;
+			if (shelf === "AV" && avReady(book, file)) continue;
 			seen.add(key);
 			jobs.push({ file, code });
 			if (jobs.length >= 60) break;
 		}
-		if (!jobs.length) {
-			if (!quiet) setNote(savedFiles.current.length ? "已保存的 AV 都有標籤了。" : "還沒有讀到片庫。先在主頁或本地看過檔案，再讀標籤。");
-			return;
-		}
+		if (!jobs.length) return;
 		avPulling.current = true;
 		setPullingAv(true);
-		let found = 0;
 		try {
 			for (let index = 0; index < jobs.length; index += 2) {
 				const slice = jobs.slice(index, index + 2);
-				setNote(`正在讀取 AV 標籤 ${Math.min(index + slice.length, jobs.length)}/${jobs.length}`);
 				const pending = slice.filter((job) => !avReady(readTagBook(), job.file));
 				const done = await Promise.all(pending.map(async (job) => {
 					try {
@@ -2714,11 +2711,8 @@ export function Library() {
 				for (const item of done) {
 					if (!item?.work?.verified) continue;
 					rememberAvWork(item.file, item.work);
-					found += 1;
 				}
 			}
-			if (found) setNote(`已把 ${found} 部 AV 的標籤放進標籤頁。${jobs.length >= 60 ? "還有的話，再進一次這個頁面會繼續。" : ""}`);
-			else if (!quiet) setNote("這批已保存的檔案沒有讀到 AV 標籤。");
 		} finally {
 			avPulling.current = false;
 			setPullingAv(false);
@@ -2726,7 +2720,7 @@ export function Library() {
 	}
 	useEffect(() => {
 		if (view !== "tags") return;
-		void pullSavedAv(true);
+		void pullSavedAv();
 	}, [view]);
 	function openTagPanel(targets) {
 		const videos = targets.filter((file) => isVideo(file));
@@ -2897,7 +2891,6 @@ export function Library() {
 		for (const file of files) book = setFilmShelf(book, file, name);
 		saveTags(book);
 		setTypePick(null);
-		setNote(`已把 ${files.length} 部影片分類為${name}。`);
 	}
 	function addTypeNamed(name) {
 		const names = String(name || "").split("、").map((part) => part.trim()).filter(Boolean);
@@ -3080,7 +3073,6 @@ export function Library() {
 		let stream = file.stream || "";
 		let cover = "";
 		if (!stream && file.pageUrl && desktopBridge()?.onlineResolve) {
-			setNote("正在取得直鏈…");
 			const result = await desktopBridge().onlineResolve(file.pageUrl);
 			stream = result?.stream || "";
 			cover = result?.cover || "";
@@ -3096,7 +3088,6 @@ export function Library() {
 			showPagePlayer(file, stream);
 			return;
 		}
-		setNote("正在打開…");
 		const local = await desktopPlay({
 			urls: [stream],
 			titles: [file.name],
@@ -3104,7 +3095,7 @@ export function Library() {
 			theme,
 			...picturePayload()
 		});
-		setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
+		setNote(local?.ok ? "" : local?.message || "沒有打開。");
 	}
 	function rememberDockSrc(next) {
 		setDockSrc((current) => {
@@ -3136,7 +3127,6 @@ export function Library() {
 		const play = desktopPlay;
 		if (file.localPath && desktopBridge()?.play) {
 			if (where === "page") {
-				setNote("正在打開…");
 				const opened = await desktopBridge()?.localPlayUrl?.(file.localPath);
 				if (!opened?.ok || !opened.url) {
 					setNote(opened?.message || "沒有用內建播放器打開。");
@@ -3145,14 +3135,13 @@ export function Library() {
 				showPagePlayer(file, opened.url);
 				return;
 			}
-			setNote("正在打開…");
 			const local = await play({
 				urls: [file.localPath],
 				titles: [file.name],
 				theme,
 				...picturePayload()
 			});
-			setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
+			setNote(local?.ok ? "" : local?.message || "沒有打開。");
 			return;
 		}
 		if (file.localFile) {
@@ -3169,7 +3158,6 @@ export function Library() {
 		}
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
-		setNote("正在打開…");
 		const result = await pikpakOriginals({ data: {
 			creds,
 			fileIds: [file.id]
@@ -3189,12 +3177,11 @@ export function Library() {
 		};
 		if (where === "page") {
 			showPagePlayer(file, result.links[0].url);
-			setNote(stamp);
 			return;
 		}
 		const local = await play(payload);
 		if (local?.ok) {
-			setNote([stamp, local.dlss, local.hdr].filter(Boolean).join(" "));
+			setNote("");
 			return;
 		}
 		if (where === "page") {
@@ -3205,7 +3192,7 @@ export function Library() {
 			items: result.links.map((link) => ({ url: link.url, title: file.name, blob: false })),
 			index: 0
 		});
-		setNote([stamp, local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : ""].filter(Boolean).join(" "));
+		setNote(local?.message || "");
 	}
 	function openInDetail(file) {
 		if (file.kind === "drive#folder") return;
@@ -3355,7 +3342,6 @@ export function Library() {
 			if (page?.token?.startsWith("walk:")) {
 				page.hold = true;
 				for (let wait = 0; wait < 80 && page.busy; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-				setNote("正在讀取影片…");
 				page.busy = true;
 				let token = page.token;
 				let credsNow = page.creds;
@@ -3393,7 +3379,6 @@ export function Library() {
 						emptyRuns = 0;
 						merged = mergeFiles(merged, found);
 						token = next;
-						setNote(`正在讀取影片… ${Math.min(80, merged.filter(isVideo).length)}/80`);
 					}
 				} finally {
 					page.hold = false;
@@ -3429,7 +3414,6 @@ export function Library() {
 					continue;
 				}
 				if (!file.pageUrl || !desktopBridge()?.onlineResolve) continue;
-				setNote("正在取得直鏈…");
 				const result = await desktopBridge().onlineResolve(file.pageUrl);
 				if (result?.stream) ready.push({ ...file, stream: result.stream });
 			}
@@ -3437,7 +3421,6 @@ export function Library() {
 				setNote("這部線上影片還沒有拿到直鏈。");
 				return;
 			}
-			setNote("正在打開…");
 			const local = await desktopPlay({
 				urls: ready.map((file) => file.stream),
 				titles: ready.map((file) => file.name),
@@ -3445,7 +3428,7 @@ export function Library() {
 				theme,
 				...picturePayload()
 			});
-			setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
+			setNote(local?.ok ? "" : local?.message || "沒有打開。");
 			return;
 		}
 		if (view === "local" || queue[0]?.localPath || queue[0]?.localFile) {
@@ -3455,14 +3438,13 @@ export function Library() {
 					setNote("沒有可播放的本地影片。");
 					return;
 				}
-				setNote("正在打開…");
 				const local = await desktopPlay({
 					urls,
 					titles: queue.map((file) => file.name),
 					theme,
 					...picturePayload()
 				});
-				setNote(local?.ok ? [local.dlss, local.hdr].filter(Boolean).join(" ") : local?.message || "沒有打開。");
+				setNote(local?.ok ? "" : local?.message || "沒有打開。");
 				return;
 			}
 			const files = queue.filter((file) => file.localFile);
@@ -3485,12 +3467,10 @@ export function Library() {
 			return;
 		}
 		setBusy(true);
-		setNote("正在取得直鏈…");
 		const links = [];
 		let failure = "";
 		try {
 			for (let start = 0; start < ids.length; start += 40) {
-				setNote(`正在取得直鏈… ${Math.min(start + 40, ids.length)}/${ids.length}`);
 				const result = await pikpakOriginals({ data: {
 					creds: useShelf.getState().creds ?? creds,
 					fileIds: ids.slice(start, start + 40)
@@ -3521,7 +3501,7 @@ export function Library() {
 		};
 		const local = await desktopPlay(payload);
 		if (local?.ok) {
-			setNote([stamp, local.dlss, local.hdr].filter(Boolean).join(" "));
+			setNote("");
 			return;
 		}
 		setWebPlay({
@@ -3532,7 +3512,7 @@ export function Library() {
 			})),
 			index: 0
 		});
-		setNote([stamp, local ? `${local.message || "MPV 沒有打開"}，改用視窗播放。` : ""].filter(Boolean).join(" "));
+		setNote(local?.message || "");
 	}
 	const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
 	const trail = view === "tags" ? [
@@ -4165,7 +4145,7 @@ export function Library() {
 							className: "text-sm text-danger",
 							children: error
 						}) : null,
-						note ? /* @__PURE__ */ jsx("p", {
+						note && !/AV 標籤|放進標籤頁|正在打開|正在取得直鏈|正在讀取影片|分類為/.test(note) ? /* @__PURE__ */ jsx("p", {
 							className: "text-sm text-mist",
 							children: note
 						}) : null,
