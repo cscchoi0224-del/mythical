@@ -10,7 +10,8 @@ type BreadcrumbsProps = {
 export function Breadcrumbs({ trail, view, carry, onCrumb }: BreadcrumbsProps) {
   const last = trail.length - 1;
   return (
-    <div className="path-bar min-w-0 basis-full sm:basis-auto" aria-label="路徑">
+    <div className="flex min-w-0 basis-full items-center sm:basis-auto sm:flex-1">
+      <div className="path-bar" aria-label="路徑">
       {trail.map((crumb, index) => {
         const here = index === last;
         const drop = carry?.overMode === "crumb" && carry.overIndex === index;
@@ -30,6 +31,7 @@ export function Breadcrumbs({ trail, view, carry, onCrumb }: BreadcrumbsProps) {
           </button>
         );
       })}
+      </div>
     </div>
   );
 }
