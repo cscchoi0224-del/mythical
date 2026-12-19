@@ -14,6 +14,7 @@ export type DesktopPlayBody = {
   closeOnEnd?: boolean;
   referrer?: string;
   autoplay?: boolean;
+  volume?: number;
   fresh?: boolean;
   renderer?: string;
   gpuApi?: string;
@@ -55,6 +56,8 @@ export type DesktopLink = {
 type DesktopBridge = {
   desktop?: boolean;
   play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
+  playMore?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string }>;
+  setVolume?: (value: number) => Promise<{ ok?: boolean; volume?: number }>;
   playEmbed?: (body: DesktopPlayBody & { rect: { x: number; y: number; width: number; height: number } }) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
   placeEmbed?: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok?: boolean }>;
   closeEmbed?: () => Promise<{ ok?: boolean }>;
@@ -108,8 +111,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.02/windows-shell.zip";
-const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.02/windows-web.zip";
+const SHELL_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.03/windows-shell.zip";
+const WEB_RELEASE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.03/windows-web.zip";
 
 function isLoopback(url: string) {
   try {
@@ -170,11 +173,33 @@ export function bindPlayerDock(open: (title: string) => Promise<DockRect | null>
   };
 }
 
+function savedVolume() {
+  try {
+    const level = Math.round(Number(localStorage.getItem("phoenix-volume")));
+    if (!Number.isFinite(level)) return 100;
+    return Math.max(0, Math.min(130, level));
+  } catch {
+    return 100;
+  }
+}
+
+export function desktopSetVolume(value: number) {
+  const level = Math.max(0, Math.min(130, Math.round(Number(value))));
+  try { localStorage.setItem("phoenix-volume", String(level)); } catch { /* 記住不了也先調當下的聲音 */ }
+  const set = desktopBridge()?.setVolume;
+  return set ? set(level) : Promise.resolve(null);
+}
+
 export async function desktopPlay(body: DesktopPlayBody) {
   const bridge = desktopBridge();
   shutDock();
   if (bridge?.closeEmbed) await bridge.closeEmbed();
-  return bridge?.play ? bridge.play(body) : null;
+  return bridge?.play ? bridge.play({ ...body, volume: body.volume ?? savedVolume() }) : null;
+}
+
+export function desktopPlayMore(body: DesktopPlayBody) {
+  const more = desktopBridge()?.playMore;
+  return more ? more({ ...body, volume: body.volume ?? savedVolume() }) : Promise.resolve(null);
 }
 
 export async function desktopPlayEmbedded(body: DesktopPlayBody) {

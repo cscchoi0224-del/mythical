@@ -135,6 +135,21 @@ local function capsule(x0, y0, x1, y1, r)
   }, " ")
 end
 
+local playlist_cache = nil
+local function playlist_now()
+  if not playlist_cache then playlist_cache = mp.get_property_native("playlist") or {} end
+  return playlist_cache
+end
+
+local volbar = { x = 0, w = 1 }
+local function set_volume_at(x)
+  if volbar.w <= 0 then return end
+  local ratio = math.min(1, math.max(0, (x - volbar.x) / volbar.w))
+  local level = math.floor(ratio * 130 + 0.5)
+  mp.set_property_number("volume", level)
+  if level > 0 and mp.get_property_bool("mute") then mp.set_property_bool("mute", false) end
+end
+
 local function pointer()
   return mp.get_mouse_pos()
 end
@@ -193,7 +208,7 @@ local function render()
   local position = wheel_preview or mp.get_property_number("time-pos", 0) or 0
   local paused = mp.get_property_bool("pause")
   local full = mp.get_property_bool("fullscreen")
-  local list = mp.get_property_native("playlist") or {}
+  local list = playlist_now()
   local current = mp.get_property_number("playlist-pos", 0) or 0
   local row_h = 34
   local max_rows = math.max(4, math.min(12, math.floor((h - 200) / row_h)))
@@ -320,8 +335,10 @@ local function render()
   local remain = duration > 0 and math.max(0, duration - position) or 0
   parts[#parts + 1] = label(fmt(remain), panel_x + panel_w - 22, controls_y + 6, 22, c.dim, 9)
 
-  local bar_x = time_x + 128
-  local bar_w = math.max(40, panel_w - (bar_x - panel_x) - 132)
+  local bar_x = time_x + 118
+  local remain_w = 108
+  local vol_w = 72
+  local bar_w = math.max(36, panel_w - (bar_x - panel_x) - remain_w - vol_w - 36)
   local bar_y = controls_y + (btn - 4) / 2
   local ratio = duration > 0 and math.min(1, math.max(0, position / duration)) or 0
   bar.x, bar.w = bar_x, bar_w
@@ -336,6 +353,23 @@ local function render()
   local seek_top = math.max(panel_y, bar_y - 36)
   local seek_bottom = h
   zones[#zones + 1] = { x = bar_x, y = seek_top, w = bar_w, h = seek_bottom - seek_top, kind = "seek" }
+
+  local volume = mp.get_property_number("volume", 100) or 100
+  local muted = mp.get_property_bool("mute")
+  local vol_x = bar_x + bar_w + 14
+  volbar.x, volbar.w = vol_x, vol_w
+  local vol_ratio = muted and 0 or math.min(1, math.max(0, volume / 130))
+  parts[#parts + 1] = label(muted and "靜" or "聲", vol_x - 22, controls_y + 8, 18, muted and c.dim or c.brass, 7)
+  zones[#zones + 1] = {
+    x = vol_x - 28, y = controls_y - 6, w = 26, h = btn + 8,
+    fn = function() mp.commandv("cycle", "mute") end,
+  }
+  parts[#parts + 1] = draw(round_rect(vol_w, 4, 2), vol_x, bar_y, c.track, "00")
+  local filled = math.max(4, vol_w * vol_ratio)
+  parts[#parts + 1] = draw(round_rect(filled, 4, 2), vol_x, bar_y, c.brass, "44")
+  local vtip = vol_x + vol_w * vol_ratio
+  parts[#parts + 1] = draw(circle_box(10), vtip - 5, bar_y + 2 - 5, glyph, "00")
+  zones[#zones + 1] = { x = vol_x - 6, y = controls_y - 8, w = vol_w + 12, h = btn + 16, kind = "volume" }
 
   osd.res_x = w
   osd.res_y = h
@@ -356,6 +390,7 @@ local function cursor_over_chrome()
 end
 
 local drawn = 0
+local drawn_second = -1
 local function render_soon()
   local now = mp.get_time()
   if now - drawn < 0.08 then return end
@@ -376,14 +411,13 @@ mp.register_script_message("phoenix-embed", function()
 end)
 
 local function sync()
-  if embedded and not dragging then
-    visible = true
-    render_soon()
-    return
-  end
   if dragging then
     visible = true
-    render_soon()
+    render()
+    return
+  end
+  if embedded then
+    visible = true
     return
   end
   local show = cursor_over_chrome()
@@ -414,6 +448,7 @@ local function act(fn)
   fn()
 end
 
+local clicked = false
 mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local kind = event and event.event or "down"
   if kind == "repeat" then return end
@@ -426,12 +461,22 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local zone = hit(x, y)
   if kind == "down" then
     if zone and zone.kind == "seek" then
-      dragging = true
+      dragging = "seek"
       mp.commandv("script-message", "phoenix-scrub", "begin")
       seek_at(x)
       visible = true
       render()
-    elseif showed and not embedded and not (zone and zone.fn) then
+    elseif zone and zone.kind == "volume" then
+      dragging = "volume"
+      set_volume_at(x)
+      visible = true
+      render()
+    elseif zone and zone.fn then
+      clicked = true
+      zone.fn()
+      visible = true
+      render()
+    elseif showed and not embedded then
       visible = false
       osd:remove()
     end
@@ -440,14 +485,19 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   if kind ~= "up" and kind ~= "press" then return end
   local was = dragging
   dragging = false
-  if was then
+  if was == "seek" then
     mp.commandv("script-message", "phoenix-scrub", "end")
-    sync()
+    render()
+    return
+  end
+  if was == "volume" or clicked then
+    clicked = false
+    render()
     return
   end
   zone = hit(x, y)
   if zone and zone.fn then
-    act(zone.fn)
+    zone.fn()
     render()
     return
   end
@@ -455,13 +505,21 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
     visible = false
     osd:remove()
   end
-  if not cursor_over_chrome() then act(toggle_pause) end
+  if not cursor_over_chrome() then toggle_pause() end
 end, { complex = true })
 
 mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
-  if dragging then
+  if dragging == "seek" then
     local x = pointer()
     if x then seek_at(x) end
+    render()
+    return
+  end
+  if dragging == "volume" then
+    local x = pointer()
+    if x then set_volume_at(x) end
+    render()
+    return
   end
   sync()
 end)
@@ -474,8 +532,12 @@ mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
   osd:remove()
 end)
 
-mp.observe_property("time-pos", "number", function()
-  if visible then render_soon() end
+mp.observe_property("time-pos", "number", function(_, value)
+  if not visible or dragging then return end
+  local second = math.floor(tonumber(value) or 0)
+  if second == drawn_second then return end
+  drawn_second = second
+  render_soon()
 end)
 mp.observe_property("pause", "bool", function()
   if visible then render() end
@@ -483,7 +545,8 @@ end)
 mp.observe_property("fullscreen", "bool", function()
   if visible then render() end
 end)
-mp.observe_property("playlist", "native", function()
+mp.observe_property("playlist", "native", function(_, value)
+  playlist_cache = value or {}
   if visible then render_soon() end
 end)
 mp.add_forced_key_binding("CLOSE_WIN", "phoenix-close-win", close_player)
@@ -553,6 +616,20 @@ end
 
 local function wheel_seek(sign)
   return function(event)
+    local x, y = pointer()
+    local zone = hit(x, y)
+    if zone and zone.kind == "volume" then
+      local scale = 1
+      if type(event) == "table" and tonumber(event.scale) then scale = math.abs(tonumber(event.scale)) end
+      if scale < 0.05 then return end
+      local level = mp.get_property_number("volume", 100) or 100
+      level = math.max(0, math.min(130, level - sign * 5 * scale))
+      mp.set_property_number("volume", level)
+      if level > 0 and mp.get_property_bool("mute") then mp.set_property_bool("mute", false) end
+      visible = true
+      render()
+      return
+    end
     local scale = 1
     if type(event) == "table" and tonumber(event.scale) then
       scale = math.abs(tonumber(event.scale))
