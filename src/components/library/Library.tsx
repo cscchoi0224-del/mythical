@@ -29,6 +29,7 @@ const WebPlayer = lazy(() => import("@/components/library/VideoPlayer").then((mo
 const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.SlideShow })));
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
+import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
