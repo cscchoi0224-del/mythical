@@ -3889,17 +3889,17 @@ export function Library() {
 						/* @__PURE__ */ jsxs("nav", {
 							className: "shelf-rail-nav",
 							"aria-label": "片庫",
-							"data-lane": Math.max(0, ["home", "local", "tags", "folder", "star", "pins", "trash"].indexOf(view)),
+							"data-lane": Math.max(0, ["home", "local", "folder", "tags", "star", "pins", "trash"].indexOf(view)),
 							children: [
 								/* @__PURE__ */ jsx("span", {
-									className: `shelf-rail-glider ${["home", "local", "tags", "folder", "star", "pins", "trash"].includes(view) ? "" : "is-off"}`,
+									className: `shelf-rail-glider ${["home", "local", "folder", "tags", "star", "pins", "trash"].includes(view) ? "" : "is-off"}`,
 									"aria-hidden": true
 								}),
 								[
 									["home", "主頁", House],
 									["local", "本地", HardDrive],
-									["tags", "標籤", Tags],
 									["folder", "雲端", Cloud],
+									["tags", "標籤", Tags],
 									["star", "收藏", Star],
 									["pins", "常用", Pin],
 									["trash", "垃圾桶", Trash2]
