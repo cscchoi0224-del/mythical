@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.05.zip"
+ASSET = "Mythical-Windows-8.06.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v8.05"
+TAG = "v8.06"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,7 +136,7 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("8.05\n工具列的音量拿掉。播放器改用同一顆喇叭圖示。\n", encoding="utf-8")
+            notes.write_text("8.06\n影片一開始就畫好按鈕。點下去同一下就會動作，不再被吃掉。\n", encoding="utf-8")
             subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "7.94", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"

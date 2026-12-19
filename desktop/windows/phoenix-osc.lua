@@ -185,8 +185,8 @@ local function hit(x, y)
   end
 end
 
-local embedRetry = false
 local embedded = false
+local sized = { w = 0, h = 0 }
 local function render()
   if not visible then
     osd:remove()
@@ -194,15 +194,9 @@ local function render()
   end
   local w, h = mp.get_osd_size()
   if not w or w < 80 or not h or h < 80 then
-    if embedded and not embedRetry then
-      embedRetry = true
-      mp.add_timeout(0.25, function()
-        embedRetry = false
-        if embedded and visible then render() end
-      end)
-    end
     return
   end
+  sized.w, sized.h = w, h
   local c = colors()
   local duration = mp.get_property_number("duration", 0) or 0
   local position = wheel_preview or mp.get_property_number("time-pos", 0) or 0
@@ -422,16 +416,36 @@ local function render_soon()
   render()
 end
 
-mp.register_script_message("phoenix-embed", function()
-  embedded = true
-  visible = true
-  render()
-  mp.add_timeout(0.35, function()
-    if embedded then
+local size_tries = 0
+local function wait_size()
+  local w, h = mp.get_osd_size()
+  if w and w >= 80 and h and h >= 80 then
+    size_tries = 0
+    if embedded then visible = true end
+    if visible or embedded then
       visible = true
       render()
     end
-  end)
+    return
+  end
+  size_tries = size_tries + 1
+  if size_tries > 40 then return end
+  mp.add_timeout(0.1, wait_size)
+end
+
+mp.observe_property("osd-dimensions", "native", function()
+  local w, h = mp.get_osd_size()
+  if not w or w < 80 or not h or h < 80 then return end
+  if #zones > 0 and math.abs(w - sized.w) < 2 and math.abs(h - sized.h) < 2 then return end
+  if embedded then visible = true end
+  if visible then render() end
+end)
+
+mp.register_script_message("phoenix-embed", function()
+  embedded = true
+  visible = true
+  size_tries = 0
+  wait_size()
 end)
 
 local function sync()
@@ -482,14 +496,20 @@ local function act(fn)
 end
 
 local clicked = false
+local function ensure_zones()
+  local w, h = mp.get_osd_size()
+  if w and h and w >= 80 and h >= 80 and #zones > 0 and math.abs(w - sized.w) < 2 and math.abs(h - sized.h) < 2 then
+    return true
+  end
+  visible = true
+  render()
+  return #zones > 0
+end
 mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local kind = event and event.event or "down"
   if kind == "repeat" then return end
-  local showed = not visible or #zones == 0
-  if showed then
-    visible = true
-    redraw()
-  end
+  local ready = ensure_zones()
+  local showed = not ready
   local x, y = pointer()
   local zone = hit(x, y)
   if kind == "down" then
@@ -696,8 +716,16 @@ mp.register_event("start-file", function()
 end)
 mp.register_event("file-loaded", function()
   present()
-  mp.add_timeout(0.35, present)
-  mp.add_timeout(1.0, present)
-  sync()
+  size_tries = 0
+  visible = true
+  wait_size()
+  mp.add_timeout(0.35, function()
+    present()
+    wait_size()
+  end)
+  mp.add_timeout(1.0, function()
+    present()
+    wait_size()
+  end)
 end)
 mp.register_event("seek", sync)
