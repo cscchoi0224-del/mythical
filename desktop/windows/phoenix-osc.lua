@@ -349,8 +349,8 @@ local function render()
   local knob = 12
   parts[#parts + 1] = draw(circle_box(knob + 4), tip - (knob + 4) / 2, bar_y + 2 - (knob + 4) / 2, c.brass, "55")
   parts[#parts + 1] = draw(circle_box(knob), tip - knob / 2, bar_y + 2 - knob / 2, glyph, "00")
-  local seek_top = math.max(0, panel_y - 56)
-  local seek_h = math.max(120, h - seek_top)
+  local seek_top = panel_y
+  local seek_h = math.max(96, h - seek_top)
   zones[#zones + 1] = { x = bar_x - 12, y = seek_top, w = bar_w + 24, h = seek_h, kind = "seek" }
 
   local volume = mp.get_property_number("volume", 100) or 100
@@ -506,6 +506,10 @@ end
 
 local clicked = false
 local press_x, press_y = nil, nil
+local picture_toggle = false
+local function on_picture(y)
+  return ui.panel and y and y < ui.panel.y - 6
+end
 mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local kind = event and event.event or "down"
   if kind == "repeat" then return end
@@ -516,9 +520,14 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
     press_x, press_y = x, y
     clicked = false
     dragging = false
+    picture_toggle = false
     if zone and zone.fn then
       clicked = true
       zone.fn()
+      redraw()
+    elseif on_picture(y) then
+      picture_toggle = true
+      toggle_pause()
       redraw()
     elseif zone and zone.kind == "volume" then
       dragging = "volume"
@@ -529,17 +538,25 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
       seek_at(x)
       redraw()
     else
+      picture_toggle = true
       toggle_pause()
       redraw()
     end
+    return
+  end
+  if kind == "press" and not clicked and not dragging and not picture_toggle then
+    picture_toggle = true
+    toggle_pause()
+    redraw()
     return
   end
   if kind ~= "up" and kind ~= "press" then return end
   local was = dragging
   dragging = false
   press_x, press_y = nil, nil
-  if clicked then
+  if clicked or picture_toggle then
     clicked = false
+    picture_toggle = false
     return
   end
   if was == "seek" then seek_at(x) end
