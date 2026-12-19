@@ -177,12 +177,15 @@ end
 
 local function hit(x, y)
   if not x or not y then return nil end
+  local fallback = nil
   for i = #zones, 1, -1 do
     local zone = zones[i]
     if x >= zone.x and x <= zone.x + zone.w and y >= zone.y and y <= zone.y + zone.h then
-      return zone
+      if zone.fn then return zone end
+      if not fallback then fallback = zone end
     end
   end
+  return fallback
 end
 
 local embedded = false
@@ -433,12 +436,18 @@ local function wait_size()
   mp.add_timeout(0.1, wait_size)
 end
 
+local dim_wait = false
 mp.observe_property("osd-dimensions", "native", function()
   local w, h = mp.get_osd_size()
   if not w or w < 80 or not h or h < 80 then return end
   if #zones > 0 and math.abs(w - sized.w) < 2 and math.abs(h - sized.h) < 2 then return end
-  if embedded then visible = true end
-  if visible then render() end
+  if dim_wait then return end
+  dim_wait = true
+  mp.add_timeout(0.05, function()
+    dim_wait = false
+    if embedded then visible = true end
+    if visible then render() end
+  end)
 end)
 
 mp.register_script_message("phoenix-embed", function()
@@ -496,74 +505,42 @@ local function act(fn)
 end
 
 local clicked = false
-local function ensure_zones()
-  local w, h = mp.get_osd_size()
-  if w and h and w >= 80 and h >= 80 and #zones > 0 and math.abs(w - sized.w) < 2 and math.abs(h - sized.h) < 2 then
-    return true
-  end
-  visible = true
-  render()
-  return #zones > 0
-end
+local press_x, press_y = nil, nil
 mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local kind = event and event.event or "down"
   if kind == "repeat" then return end
-  local ready = ensure_zones()
-  local showed = not ready
+  if not visible then visible = true end
   local x, y = pointer()
   local zone = hit(x, y)
   if kind == "down" then
-    if zone and zone.kind == "seek" then
-      dragging = "seek"
-      mp.commandv("script-message", "phoenix-scrub", "begin")
-      seek_at(x)
-      visible = true
+    press_x, press_y = x, y
+    clicked = false
+    dragging = false
+    if zone and zone.fn then
+      clicked = true
+      zone.fn()
       redraw()
     elseif zone and zone.kind == "volume" then
       dragging = "volume"
       set_volume_at(x)
-      visible = true
       redraw()
-    elseif zone and zone.fn then
-      clicked = true
-      zone.fn()
-      visible = true
+    elseif zone and zone.kind == "seek" then
+      dragging = "seek"
+      seek_at(x)
       redraw()
-    elseif showed and not embedded then
-      visible = false
-      osd:remove()
     end
     return
   end
   if kind ~= "up" and kind ~= "press" then return end
   local was = dragging
   dragging = false
-  if was == "seek" then
-    mp.commandv("script-message", "phoenix-scrub", "end")
-    local duration = mp.get_property_number("duration", 0) or 0
-    if duration > 0 and bar.w > 0 then
-      local ratio = math.min(1, math.max(0, (x - bar.x) / bar.w))
-      mp.commandv("seek", tostring(ratio * duration), "absolute", "exact")
-    end
-    redraw()
-    return
-  end
-  if was == "volume" or clicked then
+  press_x, press_y = nil, nil
+  if clicked then
     clicked = false
-    redraw()
     return
   end
-  zone = hit(x, y)
-  if zone and zone.fn then
-    zone.fn()
-    redraw()
-    return
-  end
-  if showed and not embedded then
-    visible = false
-    osd:remove()
-  end
-  if not cursor_over_chrome() then toggle_pause() end
+  if was == "seek" then seek_at(x) end
+  if was == "volume" or was == "seek" then redraw() end
 end, { complex = true })
 
 mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
@@ -668,7 +645,7 @@ local function flush_wheel()
     render_soon()
     return
   end
-  mp.commandv("seek", string.format("%.3f", clamp_time(origin + delta)), "absolute", "exact")
+  mp.commandv("seek", string.format("%.3f", clamp_time(origin + delta)), "absolute", "keyframes")
   reveal_bar()
 end
 

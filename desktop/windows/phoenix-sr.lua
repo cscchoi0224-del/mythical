@@ -183,13 +183,10 @@ end
 local function schedule()
   token = token + 1
   local mine = token
-  local delays = o.svp == "yes" and { 0.5, 1.2, 2.4, 4.0, 6.5 } or { 0.4, 1.2, 2.4, 4.0 }
-  for _, delay in ipairs(delays) do
-    mp.add_timeout(delay, function()
-      if mine ~= token then return end
-      apply()
-    end)
-  end
+  mp.add_timeout(1.0, function()
+    if mine ~= token then return end
+    apply()
+  end)
 end
 
 local function svp_clause(raw)
