@@ -11,7 +11,6 @@ const CLIENT_ID = "YNxT9w7GMdWvEOKa";
 const CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg";
 var CLIENT_VERSION = "1.53.2";
 var PACKAGE_NAME = "com.pikcloud.pikpak";
-var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.0.0 Safari/537.36";
 var USER_HOST = "https://user.mypikpak.com";
 var DRIVE_HOST = "https://api-drive.mypikpak.com";
 var SALTS = [
@@ -102,16 +101,20 @@ function authHeaders(deviceId, captchaToken) {
 	return headers;
 }
 function baseHeaders(deviceId, captchaToken) {
-	const headers = {
-		"User-Agent": USER_AGENT,
-		Referer: "https://mypikpak.com/",
-		"x-client-id": CLIENT_ID,
-		"x-client-version": CLIENT_VERSION,
-		"x-device-id": deviceId,
-		Accept: "application/json"
-	};
-	if (captchaToken) headers["x-captcha-token"] = captchaToken;
-	return headers;
+	return authHeaders(deviceId, captchaToken);
+}
+const captchaJar = new Map();
+function captchaKey(deviceId, action) {
+	return `${deviceId}|${action || ""}`;
+}
+function rememberCaptcha(deviceId, action, token, expiresAt) {
+	if (!deviceId || !action || !token || expiresAt <= Date.now() + 15e3) return;
+	captchaJar.set(captchaKey(deviceId, action), { token, expiresAt });
+}
+function cachedCaptcha(deviceId, action) {
+	const hit = captchaJar.get(captchaKey(deviceId, action));
+	if (!hit || hit.expiresAt <= Date.now() + 15e3) return null;
+	return hit;
 }
 async function initCaptcha(input) {
 	const signed = captchaSign(input.deviceId);
@@ -164,12 +167,27 @@ function captchaFresh(creds, action) {
 	return !action || creds.captchaAction === action;
 }
 async function ensureCaptcha(creds, action) {
-	if (captchaFresh(creds, action)) return { creds };
+	const cached = cachedCaptcha(creds.deviceId, action);
+	if (cached) {
+		return {
+			creds: {
+				...creds,
+				captchaToken: cached.token,
+				captchaExpiresAt: cached.expiresAt,
+				captchaAction: action
+			}
+		};
+	}
+	if (captchaFresh(creds, action)) {
+		rememberCaptcha(creds.deviceId, action, creds.captchaToken, creds.captchaExpiresAt);
+		return { creds };
+	}
+	const sameAction = creds.captchaAction === action;
 	const cap = await initCaptcha({
 		deviceId: creds.deviceId,
 		action,
 		userId: creds.userId,
-		oldToken: creds.captchaToken
+		oldToken: sameAction ? creds.captchaToken : ""
 	});
 	if ("ok" in cap) return {
 		creds,
@@ -189,6 +207,7 @@ async function ensureCaptcha(creds, action) {
 			creds: next
 		})
 	};
+	rememberCaptcha(creds.deviceId, action, cap.token, cap.expiresAt);
 	return { creds: next };
 }
 function tokenToCreds(deviceId, body, previous) {
