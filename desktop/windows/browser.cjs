@@ -412,6 +412,18 @@ function installBrowser(win, readHome) {
   let asks = [];
   let engine = readSearch();
   const sess = session.fromPartition(PARTITION);
+  sess.webRequest.onHeadersReceived((details, callback) => {
+    const headers = { ...(details.responseHeaders || {}) };
+    const url = String(details.url || "");
+    const type = String(details.resourceType || "");
+    const setCache = (value) => {
+      headers["cache-control"] = [value];
+      delete headers["Cache-Control"];
+    };
+    if (type === "mainFrame" || type === "subFrame") setCache("no-cache");
+    else if (/\/assets\//i.test(url)) setCache("public, max-age=31536000, immutable");
+    callback({ responseHeaders: headers });
+  });
   sess.on("will-download", (_event, item) => {
     const name = item.getFilename() || "download";
     item.setSavePath(path.join(app.getPath("downloads"), name));
@@ -644,6 +656,10 @@ function installBrowser(win, readHome) {
     const from = previous && previous !== tab && win.getBrowserViews().includes(previous.view) ? previous.view.webContents : null;
     hideSettings();
     activeId = id;
+    for (const other of tabs.values()) {
+      if (other.view.webContents.isDestroyed()) continue;
+      other.view.webContents.setBackgroundThrottling(other !== tab);
+    }
     push();
     void switchPage(from, tab.view.webContents, () => {
       for (const other of tabs.values()) {
@@ -934,7 +950,7 @@ function installBrowser(win, readHome) {
         nodeIntegration: false,
         sandbox: true,
         partition: PARTITION,
-        backgroundThrottling: false,
+        backgroundThrottling: true,
       },
     });
     paint(view);

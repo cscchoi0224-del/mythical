@@ -5,7 +5,7 @@ const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { play, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown } = require("./mpv.cjs");
+const { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown } = require("./mpv.cjs");
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
 const { gcidFile } = require("./gcid.cjs");
@@ -23,14 +23,13 @@ const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
+app.commandLine.appendSwitch("enable-zero-copy");
 app.commandLine.appendSwitch("enable-accelerated-video-decode");
 app.commandLine.appendSwitch("enable-accelerated-video-encode");
 app.commandLine.appendSwitch("use-angle", "d3d11");
-app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization,EnableDrDc");
-app.commandLine.appendSwitch("disable-direct-composition-video-overlays");
+app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,PlatformHEVCDecoderSupport");
 app.commandLine.appendSwitch("disable-features", "ExtensionManifestV2Unsupported,ExtensionManifestV2Disabled");
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=4096");
-app.commandLine.appendSwitch("disable-http-cache");
 
 function homeFile() {
   return path.join(app.getPath("userData"), "home.txt");
@@ -421,6 +420,8 @@ ipcMain.handle("pianxia:update", async (event, body) => {
 });
 
 ipcMain.handle("pianxia:play", (_event, body) => play(body || {}));
+ipcMain.handle("pianxia:play-more", (_event, body) => appendPlay(body || {}));
+ipcMain.handle("pianxia:volume", (_event, value) => setVolume(value));
 
 ipcMain.handle("pianxia:play-embed", async (event, body) => {
   rememberEmbed(event.sender, body?.rect);
