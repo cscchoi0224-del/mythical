@@ -41,12 +41,21 @@ function rated(file: ListedFile) {
   return readRating(String(file.key || filmKey(file) || ""));
 }
 
-function matches(file: ListedFile & { tagNames?: string }, book: TagBook, view: string, wanted: string[], needle: string, score: number | null) {
-  if (view === "tags") {
-    const ids = file.tagIds || [];
-    if (wanted.length && !wanted.every((id) => ids.includes(id))) return false;
-    if (score != null && rated(file) !== score) return false;
-  }
+function tagIndex(book: TagBook) {
+  return new Map(book.films.map((film) => [film.key, film.tagIds]));
+}
+
+function idsOf(file: ListedFile, book: TagBook, index?: Map<string, string[]>) {
+  if (file.tagIds && file.tagIds.length) return file.tagIds;
+  const key = filmKey(file);
+  if (index) return index.get(key) || [];
+  return book.films.find((film) => film.key === key)?.tagIds || [];
+}
+
+function matches(file: ListedFile & { tagNames?: string }, book: TagBook, wanted: string[], needle: string, score: number | null, index?: Map<string, string[]>) {
+  const ids = idsOf(file, book, index);
+  if (wanted.length && !wanted.every((id) => ids.includes(id))) return false;
+  if (score != null && rated(file) !== score) return false;
   if (!needle) return true;
   if (file.name.toLowerCase().includes(needle)) return true;
   const names = (file.tagNames || namesFor(book, file)).toLowerCase();
@@ -198,14 +207,16 @@ export function presentFiles<T extends ListedFile>(
     tagLabel: labelFor(book, file),
     tagNames: namesFor(book, file),
   }));
-  if (view !== "tags") return sort === "taste" ? rankLibrary(decorated, book) : arrange(decorated, needle, sort);
+  if (view !== "tags" && !(pickedTags || []).length && score == null) return sort === "taste" ? rankLibrary(decorated, book) : arrange(decorated, needle, sort);
+  const index = tagIndex(book);
   const wanted = (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id));
   const matched = decorated.filter((file) => {
     const names = String(file.tagNames || "").toLowerCase();
     if (needle && !file.name.toLowerCase().includes(needle) && !names.includes(needle)) return false;
-    const ids = file.tagIds || [];
-    return !wanted.length || wanted.every((id) => ids.includes(id));
-  }).filter((file) => score == null || rated(file) === score);
+    const ids = idsOf(file, book, index);
+    if (wanted.length && !wanted.every((id) => ids.includes(id))) return false;
+    return score == null || rated(file) === score;
+  });
   return sort === "taste" ? rankLibrary(matched, book) : arrange(matched, "", sort);
 }
 
@@ -239,11 +250,12 @@ export function presentScreen<T extends ListedFile>(
   score: number | null = null,
 ) {
   const needle = query.trim().toLowerCase();
-  const wanted = view === "tags" ? (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id)) : [];
+  const index = tagIndex(book);
+  const wanted = (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id));
   const filtered: T[] = [];
   for (const file of list) {
     if (!keepKind(file, fileKind)) continue;
-    if (!matches(file, book, view, wanted, needle, view === "tags" ? score : null)) continue;
+    if (!matches(file, book, wanted, needle, score, index)) continue;
     filtered.push(file);
   }
   const compare = compareListed(sort);

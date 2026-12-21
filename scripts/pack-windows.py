@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.10.zip"
+ASSET = "Mythical-Windows-8.11.zip"
 BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v8.10"
+TAG = "v8.11"
 BASE_TAG = "v1.0"
 REPO = "cscchoi0224-del/mythical"
 
@@ -136,7 +136,7 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("8.10\n點影片畫面可以暫停。時間條只留在控制列，不再蓋住畫面。\n", encoding="utf-8")
+            notes.write_text("8.11\n篩選按鈕移到搜尋和清單播放中間，主頁、本地、雲端、收藏、常用、垃圾桶都能用。\n", encoding="utf-8")
             subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "7.94", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"

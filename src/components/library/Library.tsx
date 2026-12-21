@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 import { InitDock, InitPage } from "@/components/library/InitPage";
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
@@ -50,7 +50,7 @@ import { discoverLookup } from "@/lib/discover/fns";
 import { genreLabel, localizeTagBook } from "@/lib/discover/catalog";
 import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
-import { TagFilter } from "@/components/library/TagFilter";
+import { TagFilter, TagFilterSheet } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
@@ -391,6 +391,7 @@ export function Library() {
 	const [pickedTags, setPickedTags] = useState([]);
 	const [tagShelf, setTagShelf] = useState("AV");
 	const [scoreFilter, setScoreFilter] = useState(null);
+	const [filterOpen, setFilterOpen] = useState(false);
 	const [focusTag, setFocusTag] = useState("");
 	const [tagPanel, setTagPanel] = useState(null);
 	const [typePick, setTypePick] = useState(null);
@@ -3943,6 +3944,15 @@ export function Library() {
 								}),
 								/* @__PURE__ */ jsx("button", {
 									type: "button",
+									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${filterOpen || pickedTags.length || scoreFilter != null ? "glass-select text-brass" : "border-line"}`,
+									"aria-label": "篩選",
+									"data-tip": "篩選",
+									"aria-pressed": filterOpen || pickedTags.length > 0 || scoreFilter != null,
+									onClick: () => setFilterOpen(true),
+									children: /* @__PURE__ */ jsx(Filter, { className: "size-4" })
+								}),
+								/* @__PURE__ */ jsx("button", {
+									type: "button",
 									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
 									"aria-label": "清單播放",
 									"data-tip": "清單播放",
@@ -4205,13 +4215,26 @@ export function Library() {
 							},
 							score: scoreFilter,
 							onScore: setScoreFilter
-						}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length) || (frameView === "home" && contentLane === "rec" && !recReady && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
+						}) : null, /* @__PURE__ */ jsx(TagFilterSheet, {
+							open: filterOpen,
+							onClose: () => setFilterOpen(false),
+							tagBook,
+							pickedTags,
+							onClearTags: () => setPickedTags([]),
+							onToggleTag: (tagId) => {
+								setPickedTags((current) => current.includes(tagId) ? current.filter((id) => id !== tagId) : current.concat(tagId));
+							},
+							onOpenType: (type) => openTagDetail("type", type),
+							onOpenTag: (tag) => openTagDetail("tag", tag),
+							score: scoreFilter,
+							onScore: setScoreFilter
+						}), !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length) || (frameView === "home" && contentLane === "rec" && !recReady && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
 					}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && (cloudSearch ? !searchBusy && !gridFiles.length : settled && readyKey === navKey && !gridFiles.length && !(frameView === "home" && contentLane === "rec" && !recReady)) ? /* @__PURE__ */ jsx("p", {
 						className: "py-16 text-center text-sm text-mist",
-						children: cloudSearch ? "沒有找到檔案。" : frameView === "home" ? contentLane === "local" ? "本地還沒有檔案。" : contentLane === "cloud" ? "雲端還沒有檔案。" : contentLane === "rec" ? "還沒有可以推介的作品。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
+						children: pickedTags.length || scoreFilter != null ? "沒有符合篩選的檔案。" : cloudSearch ? "沒有找到檔案。" : frameView === "home" ? contentLane === "local" ? "本地還沒有檔案。" : contentLane === "cloud" ? "雲端還沒有檔案。" : contentLane === "rec" ? "還沒有可以推介的作品。" : "主頁還沒有檔案。" : frameView === "tags" ? tagBook.types.length ? pickedTags.length ? "沒有同時符合這些標籤的影片。" : "點選不同類型的標籤來篩選，或在影片上按右鍵加上標籤。" : "還沒有標籤。先新增類型，再在類型下面新增標籤。" : frameView === "local" ? localNeedsGrant ? "還沒有本地資料夾。按一下選擇，之後下載也會放在這裡。" : "這個資料夾是空的。" : frameView === "star" ? "還沒有收藏。" : frameView === "trash" ? "垃圾桶是空的。" : frameView === "pins" && !pinAt ? "還沒有常用。在項目上點選，再按「加入常用」。" : "這裡還沒有影片。"
 					}) : null, frameView === "home" && contentLane === "local" && settled && !homeLocal.length ? /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "mx-auto h-10 rounded-lg border border-line px-4 text-sm",

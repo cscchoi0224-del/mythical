@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Filter, SlidersHorizontal, Star } from "lucide-react";
+import { SlidersHorizontal, Star } from "lucide-react";
 import type { FilmTag, TagBook, TagType } from "@/lib/tags";
 import { SHELVES } from "@/lib/tags";
 
@@ -94,6 +94,93 @@ function TagWindow({
   );
 }
 
+export function TagFilterSheet({
+  open,
+  onClose,
+  tagBook,
+  pickedTags,
+  onToggleTag,
+  onOpenType,
+  onOpenTag,
+  onClearTags,
+  score = null,
+  onScore,
+}: {
+  open: boolean;
+  onClose: () => void;
+  tagBook: TagBook;
+  pickedTags: string[];
+  onToggleTag: (tagId: string) => void;
+  onOpenType: (type: TagType) => void;
+  onOpenTag: (tag: FilmTag) => void;
+  onClearTags: () => void;
+  score?: number | null;
+  onScore?: (score: number | null) => void;
+}) {
+  const [typeId, setTypeId] = useState("");
+  const order = ["內容", "女優", "片商"];
+  const types = [...tagBook.types].sort((a, b) => {
+    const ai = order.indexOf(a.name);
+    const bi = order.indexOf(b.name);
+    return (ai < 0 ? order.length : ai) - (bi < 0 ? order.length : bi);
+  });
+  const groups = types.map((type) => ({
+    type,
+    tags: tagBook.tags.filter((tag) => tag.typeId === type.id),
+  })).filter((group) => group.tags.length);
+  if (!open || typeof document === "undefined") return null;
+  const active = groups.find((group) => group.type.id === typeId) ?? groups[0];
+  return createPortal(
+    <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="標籤篩選" onMouseDown={onClose}>
+      <div className="rise-in flex h-[min(36rem,calc(100dvh-1.5rem))] w-[min(64rem,calc(100vw-1.5rem))] min-h-0 max-w-full flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
+          <p className="min-w-0 truncate text-sm text-brass">標籤篩選</p>
+          <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <div className="flex items-center gap-1" role="group" aria-label="依評分篩選">
+            <button type="button" className={`grid size-8 place-items-center text-sm ${score === 0 ? "text-brass" : "text-mist"}`} aria-label="0 星" aria-pressed={score === 0} onClick={() => onScore?.(score === 0 ? null : 0)}>0</button>
+            {[1, 2, 3, 4, 5].map((mark) => (
+              <button key={mark} type="button" className="grid size-8 place-items-center" aria-label={`${mark} 星`} aria-pressed={score != null && score >= mark} onClick={() => onScore?.(score === mark ? null : mark)}>
+                <Star className={`size-4 ${score != null && score >= mark ? "fill-brass text-brass" : "text-mist"}`} strokeWidth={1.75} />
+              </button>
+            ))}
+          </div>
+          {score != null || pickedTags.length ? (
+            <button type="button" className="h-8 rounded-full border border-line px-3 text-xs text-mist" onClick={() => { onScore?.(null); onClearTags(); }}>清除篩選</button>
+          ) : null}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col p-4">
+          {active ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="mb-3 flex shrink-0 gap-2 overflow-x-auto">
+                {groups.map((group) => (
+                  <button
+                    key={group.type.id}
+                    type="button"
+                    aria-pressed={group.type.id === active.type.id}
+                    className={`h-9 shrink-0 rounded-full border px-3 text-sm ${group.type.id === active.type.id ? "glass-select text-brass" : "border-line"}`}
+                    onClick={() => setTypeId(group.type.id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onOpenType(group.type);
+                    }}
+                  >
+                    {group.type.name}
+                  </button>
+                ))}
+              </div>
+              <TagWindow key={active.type.id} tags={active.tags} pickedTags={pickedTags} onToggleTag={onToggleTag} onOpenTag={onOpenTag} />
+            </div>
+          ) : <p className="text-sm text-mist">還沒有標籤。</p>}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 type TagFilterProps = {
   tagBook: TagBook;
   typeName: string;
@@ -127,13 +214,8 @@ export function TagFilter({
   onAddTag,
   shelf = "AV",
   onShelf,
-  score = null,
-  onScore,
 }: TagFilterProps) {
   const [manage, setManage] = useState(false);
-  const [filtering, setFiltering] = useState(false);
-  const [typeId, setTypeId] = useState("");
-  const used = new Set(tagBook.films.filter((film) => film.shelf === shelf).flatMap((film) => film.tagIds));
   const order = ["內容", "女優", "片商"];
   const types = [...tagBook.types].sort((a, b) => {
     const ai = order.indexOf(a.name);
@@ -142,10 +224,6 @@ export function TagFilter({
   });
   const onThisShelf = (type: TagType) => shelf === "AV" || !PRESET.has(type.name);
   const manageTypes = types.filter(onThisShelf);
-  const groups = types.filter(onThisShelf).map((type) => ({
-    type,
-    tags: tagBook.tags.filter((tag) => tag.typeId === type.id && used.has(tag.id)),
-  })).filter((group) => group.tags.length);
   return (
     <div data-tag-browser="" className="shrink-0 space-y-3">
       <div className="flex items-center gap-2 overflow-x-auto">
@@ -154,9 +232,6 @@ export function TagFilter({
             {name}
           </button>
         ))}
-        <button type="button" className={`grid size-9 shrink-0 place-items-center rounded-lg border ${filtering || pickedTags.length || score != null ? "glass-select text-brass" : "border-line"}`} aria-label="標籤篩選" aria-pressed={filtering} onClick={() => setFiltering(true)}>
-          <Filter className="size-4" />
-        </button>
         <button type="button" className={`grid size-9 shrink-0 place-items-center rounded-lg border ${manage ? "glass-select text-brass" : "border-line"}`} aria-label="標籤管理" aria-pressed={manage} onClick={() => setManage((open) => !open)}>
           <SlidersHorizontal className="size-4" />
         </button>
@@ -224,58 +299,6 @@ export function TagFilter({
             </div>
           ) : null}
         </div>
-      ) : null}
-      {filtering && typeof document !== "undefined" ? createPortal(
-        <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="標籤篩選" onMouseDown={() => setFiltering(false)}>
-          <div className="rise-in flex h-[min(36rem,calc(100dvh-1.5rem))] w-[min(64rem,calc(100vw-1.5rem))] min-h-0 max-w-full flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
-              <p className="min-w-0 truncate text-sm text-brass">標籤篩選</p>
-              <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={() => setFiltering(false)}>×</button>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-              <div className="flex items-center gap-1" role="group" aria-label="依評分篩選">
-                <button type="button" className={`grid size-8 place-items-center text-sm ${score === 0 ? "text-brass" : "text-mist"}`} aria-label="0 星" aria-pressed={score === 0} onClick={() => onScore?.(score === 0 ? null : 0)}>0</button>
-                {[1, 2, 3, 4, 5].map((mark) => (
-                  <button key={mark} type="button" className="grid size-8 place-items-center" aria-label={`${mark} 星`} aria-pressed={score != null && score >= mark} onClick={() => onScore?.(score === mark ? null : mark)}>
-                    <Star className={`size-4 ${score != null && score >= mark ? "fill-brass text-brass" : "text-mist"}`} strokeWidth={1.75} />
-                  </button>
-                ))}
-              </div>
-              {score != null || pickedTags.length ? (
-                <button type="button" className="h-8 rounded-full border border-line px-3 text-xs text-mist" onClick={() => { onScore?.(null); onClearTags(); }}>清除篩選</button>
-              ) : null}
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col p-4">
-              {groups.length ? (() => {
-                const active = groups.find((group) => group.type.id === typeId) ?? groups[0];
-                return (
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    <div className="mb-3 flex shrink-0 gap-2 overflow-x-auto">
-                      {groups.map((group) => (
-                        <button
-                          key={group.type.id}
-                          type="button"
-                          aria-pressed={group.type.id === active.type.id}
-                          className={`h-9 shrink-0 rounded-full border px-3 text-sm ${group.type.id === active.type.id ? "glass-select text-brass" : "border-line"}`}
-                          onClick={() => setTypeId(group.type.id)}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            onOpenType(group.type);
-                          }}
-                        >
-                          {group.type.name}
-                        </button>
-                      ))}
-                    </div>
-                    <TagWindow key={active.type.id} tags={active.tags} pickedTags={pickedTags} onToggleTag={onToggleTag} onOpenTag={onOpenTag} />
-                  </div>
-                );
-              })() : <p className="text-sm text-mist">這個類型還沒有標籤。</p>}
-            </div>
-          </div>
-        </div>,
-        document.body,
       ) : null}
     </div>
   );
