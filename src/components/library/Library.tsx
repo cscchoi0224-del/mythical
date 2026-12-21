@@ -256,7 +256,7 @@ export function Library() {
 	const [files, setFiles] = useState([]);
 	const [homeLane, setHomeLane] = useState("rec");
 	const [homeLocal, setHomeLocal] = useState([]);
-	const [homeLocalDone, setHomeLocalDone] = useState(false);
+	const [homeLocalDone, setHomeLocalDone] = useState(true);
 	const [cloudOpen, setCloudOpen] = useState(false);
 	const [recSnapshot, setRecSnapshot] = useState([]);
 	const [recReady, setRecReady] = useState(false);
@@ -597,6 +597,14 @@ export function Library() {
 				const queue = [""];
 				const seen = new Set();
 				const found = [];
+				let paint = 0;
+				const show = (force) => {
+					if (homeGen.current !== gen) return;
+					const now = Date.now();
+					if (!force && now - paint < 500) return;
+					paint = now;
+					setHomeLocal(found.slice());
+				};
 				while (queue.length && homeGen.current === gen) {
 					const relative = queue.shift();
 					let offset = 0;
@@ -621,12 +629,13 @@ export function Library() {
 						}
 						if (batch.length && homeGen.current === gen) {
 							found.push(...batch);
-							setHomeLocal(found.slice());
+							show(false);
 						}
 						offset += page.items.length;
 						done = page.done || !page.items.length;
 					}
 				}
+				show(true);
 				return;
 			}
 			const root = localRootRef.current ?? await downloads.readDownloadDir();
@@ -636,6 +645,14 @@ export function Library() {
 				return;
 			}
 			const found = [];
+			let paint = 0;
+			const show = (force) => {
+				if (homeGen.current !== gen) return;
+				const now = Date.now();
+				if (!force && now - paint < 500) return;
+				paint = now;
+				setHomeLocal(found.slice());
+			};
 			const walk = async (handle, prefix) => {
 				if (homeGen.current !== gen) return;
 				const listed = await downloads.listLocalDirectory(handle, prefix);
@@ -663,17 +680,28 @@ export function Library() {
 				}
 				if (batch.length && homeGen.current === gen) {
 					found.push(...batch);
-					setHomeLocal(found.slice());
+					show(false);
 				}
 				for (const dir of dirs) await walk(dir.handle, dir.id);
 			};
 			await walk(permitted, "local-root");
+			show(true);
 		} catch {
 			if (homeGen.current === gen) setHomeLocal([]);
 		} finally {
 			if (homeGen.current === gen) setHomeLocalDone(true);
 		}
 	}, []);
+	useEffect(() => {
+		if (view !== "home" || (homeLane !== "local" && homeLane !== "all")) return;
+		const gen = ++homeGen.current;
+		setHomeLocal([]);
+		setHomeLocalDone(false);
+		void fillHomeLocal(gen);
+		return () => {
+			homeGen.current += 1;
+		};
+	}, [view, homeLane, fillHomeLocal]);
 	const fillHomeOnline = useCallback(async (gen) => {
 		const bridge = desktopBridge();
 		const stop = bridge?.onOnline?.((cards) => {
@@ -839,7 +867,7 @@ export function Library() {
 			if (page.done) {
 				cloudPage.current = null;
 				setCloudOpen(false);
-			} else if (!page.hold && token && page.scope === "all") {
+			} else if (!page.hold && token && page.scope === "all" && !String(page.navKey || "").startsWith("home:")) {
 				page.walks = (page.walks || 0) + 1;
 				if (page.walks < 8000) {
 					chained = true;
@@ -1143,13 +1171,7 @@ export function Library() {
 		const scope = view === "home" ? "all" : view === "all" || view === "star" || view === "trash" ? view : "folder";
 		const folderKey = navKey;
 		const baseline = listedKeyRef.current === folderKey ? filesRef.current.slice() : null;
-		if (view === "home") {
-			const gen = ++homeGen.current;
-			setHomeLocal([]);
-			setHomeLocalDone(false);
-			setRecReady(false);
-			void fillHomeLocal(gen);
-		}
+		if (view === "home") setRecReady(false);
 		let current = creds;
 		let token = "";
 		const remember = (done) => {
@@ -1212,7 +1234,7 @@ export function Library() {
 				setSettled(true);
 				setReadyKey(navKey);
 				remember(!token);
-				if ((view === "all" || view === "home") && token) void moreCloud();
+				if (view === "all" && token) void moreCloud();
 				return;
 			}
 			listCache.current.set(navKey, { files: incoming, done: !token });
@@ -1220,7 +1242,7 @@ export function Library() {
 			setSettled(true);
 			setReadyKey(navKey);
 			remember(!token);
-			if ((view === "all" || view === "home") && token) void moreCloud();
+			if (view === "all" && token) void moreCloud();
 			if (bulk && id === requestId.current) {
 				const shown = listCache.current.get(navKey);
 				if (shown?.files.length) onIdle(() => {
@@ -1251,8 +1273,7 @@ export function Library() {
 		pinAt,
 		sort,
 		view,
-		tagShelf,
-		fillHomeLocal
+		tagShelf
 	]);
 	useEffect(() => {
 		if (!menu) {
@@ -4283,7 +4304,7 @@ export function Library() {
 						paging: localPaging,
 						onNearEnd: () => {
 							void moreLocal();
-							void moreCloud();
+							if (view !== "home" || homeLane === "all" || homeLane === "cloud") void moreCloud();
 							void moreOnline();
 						}
 					}), selected.length || clip ? /* @__PURE__ */ jsx("div", {
