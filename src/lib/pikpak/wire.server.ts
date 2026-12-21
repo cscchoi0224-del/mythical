@@ -11,8 +11,8 @@ const CLIENT_ID = "YNxT9w7GMdWvEOKa";
 const CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg";
 var CLIENT_VERSION = "1.53.2";
 var PACKAGE_NAME = "com.pikcloud.pikpak";
-var USER_HOST = "https://user.mypikpak.com";
-var DRIVE_HOST = "https://api-drive.mypikpak.com";
+var USER_HOST = "https://user.mypikpak.net";
+var DRIVE_HOST = "https://api-drive.mypikpak.net";
 var SALTS = [
 	"SOP04dGzk0TNO7t7t9ekDbAmx+eq0OI1ovEx",
 	"nVBjhYiND4hZ2NCGyV5beamIr7k6ifAsAbl",
@@ -199,14 +199,6 @@ async function ensureCaptcha(creds, action) {
 		captchaExpiresAt: cap.expiresAt,
 		captchaAction: action
 	};
-	if (cap.url) return {
-		creds: next,
-		challenge: fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
-			captchaUrl: cap.url,
-			captchaToken: cap.token,
-			creds: next
-		})
-	};
 	rememberCaptcha(creds.deviceId, action, cap.token, cap.expiresAt);
 	return { creds: next };
 }
@@ -305,11 +297,7 @@ async function driveGet(creds, path, action, params) {
 			captchaExpiresAt: forced.expiresAt,
 			captchaAction: action
 		};
-		if (forced.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
-			captchaUrl: forced.url,
-			captchaToken: forced.token,
-			creds: current
-		});
+		rememberCaptcha(current.deviceId, action, forced.token, forced.expiresAt);
 		try {
 			round = await run(current);
 		} catch {
@@ -397,11 +385,7 @@ async function drivePost(creds, path, action, payload, failMessage = "收藏沒�
 				captchaExpiresAt: forced.expiresAt,
 				captchaAction: action
 			};
-			if (forced.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
-				captchaUrl: forced.url,
-				captchaToken: forced.token,
-				creds: current
-			});
+			rememberCaptcha(current.deviceId, action, forced.token, forced.expiresAt);
 			try {
 				round = await run(current);
 			} catch {
@@ -832,10 +816,6 @@ async function login(input) {
 			username
 		});
 		if ("ok" in cap) return cap;
-		if (cap.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
-			captchaUrl: cap.url,
-			captchaToken: cap.token
-		});
 		token = cap.token;
 		expiresAt = cap.expiresAt;
 	}
@@ -860,7 +840,7 @@ async function login(input) {
 	} catch {
 		return fail("api", "連不到 PikPak，請稍後再試。");
 	}
-	const body = await readBody(res);
+	let body = await readBody(res);
 	if (!res.ok || !body?.access_token) {
 		if (isCaptchaProblem(res.status, body)) {
 			const again = await initCaptcha({
@@ -869,12 +849,33 @@ async function login(input) {
 				username,
 				oldToken: token
 			});
-			if (!("ok" in again) && again.url) return fail("captcha", "請先完成 PikPak 驗證，再回來重試。", {
-				captchaUrl: again.url,
-				captchaToken: again.token
-			});
+			if (!("ok" in again)) {
+				token = again.token;
+				expiresAt = again.expiresAt;
+				try {
+					res = await fetch(`${USER_HOST}/v1/auth/signin?client_id=${encodeURIComponent(CLIENT_ID)}`, {
+						method: "POST",
+						cache: "no-store",
+						headers: {
+							...authHeaders(input.deviceId, token),
+							"Content-Type": "application/json; charset=utf-8"
+						},
+						body: JSON.stringify({
+							captcha_token: token,
+							client_id: CLIENT_ID,
+							client_secret: CLIENT_SECRET,
+							username,
+							password: input.password
+						}),
+						signal: AbortSignal.timeout(2e4)
+					});
+					body = await readBody(res);
+				} catch {
+					return fail("api", "連不到 PikPak，請稍後再試。");
+				}
+			}
 		}
-		return fail("api", humanize(str(body?.error), str(body?.error_description) || "登入失敗。"));
+		if (!res.ok || !body?.access_token) return fail("api", humanize(str(body?.error), str(body?.error_description) || "登入失敗。"));
 	}
 	const creds = tokenToCreds(input.deviceId, body);
 	if (!creds?.userId) return fail("api", "登入成功但沒有取得使用者編號。");

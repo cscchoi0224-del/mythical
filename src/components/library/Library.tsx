@@ -4089,7 +4089,7 @@ export function Library() {
 						}),
 						captchaUrl ? /* @__PURE__ */ jsx("p", {
 							className: "text-sm text-brass",
-							children: "PikPak 要求驗證，但驗證頁目前打不開。已存的縮圖仍會顯示。"
+							children: "PikPak 這次沒有放行，稍後重新整理即可。已存的縮圖仍會顯示。"
 						}) : null,
 						error ? /* @__PURE__ */ jsx("p", {
 							className: "text-sm text-danger",

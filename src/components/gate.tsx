@@ -5,7 +5,7 @@ import { pikpakLogin } from "@/lib/pikpak/fns";
 import { clearLogin, readLogin, useShelf, writeLogin } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
 
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.12/Mythical-Windows-8.12.zip";
+const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.13/Mythical-Windows-8.13.zip";
 
 function makeDeviceId() {
   const bytes = new Uint8Array(16);
@@ -112,7 +112,7 @@ export function Gate() {
             </label>
             {message ? <p className="text-sm text-danger">{message}</p> : null}
             {captchaUrl ? (
-              <p className="text-sm text-mist">PikPak 要求驗證，但驗證頁目前打不開。請稍後再試，或先到官網登入一次。</p>
+              <p className="text-sm text-mist">PikPak 這次沒有放行。請稍後再登入一次，不用找驗證頁。</p>
             ) : null}
             <button type="submit" disabled={busy} className="h-11 w-full rounded-lg glass-select font-semibold text-brass disabled:opacity-60">
               {busy ? "正在登入" : "進入片庫"}
