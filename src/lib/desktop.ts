@@ -28,6 +28,17 @@ export type DesktopPlayBody = {
   dlssStrength?: "low" | "mid" | "high";
   dlssNetwork?: "a" | "b";
   dlssMask?: boolean;
+  ai?: {
+    mode: "detect" | "translate";
+    nodeUrl: string;
+    accessToken: string;
+    gcid: string;
+    fileId: string;
+    mediaId?: string;
+    url: string;
+    targetLanguage: string;
+    sourceLanguage?: string;
+  } | null;
 };
 
 export type DesktopDownloadProgress = {

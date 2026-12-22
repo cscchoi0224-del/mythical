@@ -23,6 +23,7 @@ export type CloudFile = {
   width: number;
   height: number;
   starred: boolean;
+  hash?: string;
 };
 
 export type PlayChoice = {

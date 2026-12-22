@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+const { armAiSubs, stopAiSubs } = require("./ai-subs.cjs");
 
 const SVP_CANDIDATES = [
   "C:\\Program Files (x86)\\SVP 4\\mpv64\\mpv.exe",
@@ -879,6 +880,7 @@ function warm() {
 }
 
 function shutdown() {
+  stopAiSubs();
   const run = chain.then(() => stopProcess());
   chain = run.then(() => {}).catch(() => {});
   return run;
@@ -1403,13 +1405,18 @@ async function appendPlay(body) {
 
 function play(body) {
   envBody = body || null;
-  if (body?.fresh) return playOnce(body);
+  const withAi = (job) => Promise.resolve(job).then((result) => {
+    if (result?.ok && body?.ai) void armAiSubs(body, ipc);
+    else if (!body?.ai) stopAiSubs();
+    return result;
+  });
+  if (body?.fresh) return withAi(playOnce(body));
   const urls = mediaTargets(body?.urls);
   if (!urls.length) return Promise.resolve({ ok: false, message: "沒有可播放的直鏈。" });
   armDlss(findMpv(body), body);
   const playlist = writePlaylist(urls, Array.isArray(body.titles) ? body.titles : [], os.tmpdir());
   if (wantSvp(body)) {
-    return (async () => {
+    return withAi((async () => {
       try {
         await ensure(body);
         await armDisplayHdr(body);
@@ -1430,9 +1437,9 @@ function play(body) {
         try { await shutdown(); } catch { /* already down */ }
         return playOnce(body);
       }
-    })();
+    })());
   }
-  return (async () => {
+  return withAi((async () => {
     try {
       await ensure(body);
       await armDisplayHdr(body);
@@ -1450,7 +1457,7 @@ function play(body) {
       try { await shutdown(); } catch { /* already down */ }
       return playOnce(body);
     }
-  })();
+  })());
 }
 
 module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList };

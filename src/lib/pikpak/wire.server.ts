@@ -495,6 +495,24 @@ function collectThumbs(row) {
 function thumbOf(row) {
 	return collectThumbs(row)[0] || "";
 }
+function fileGcid(row) {
+	const params = asRecord(row?.params);
+	const raw = str(row?.hash) || str(params?.gcid) || str(params?.hash);
+	return /^[a-fA-F0-9]{40}$/.test(raw) ? raw.toUpperCase() : "";
+}
+function mediaIdOf(row) {
+	const medias = Array.isArray(row?.medias) ? row.medias : [];
+	for (const item of medias) {
+		const media = asRecord(item);
+		const id = str(media?.media_id);
+		if (id && isOriginMedia(media)) return id;
+	}
+	for (const item of medias) {
+		const id = str(asRecord(item)?.media_id);
+		if (id) return id;
+	}
+	return "";
+}
 function mapFile(value) {
 	const row = asRecord(value);
 	if (!row) return null;
@@ -518,7 +536,8 @@ function mapFile(value) {
 		duration: num(params?.duration),
 		width: num(params?.width),
 		height: num(params?.height),
-		starred: isStarredRow(row)
+		starred: isStarredRow(row),
+		hash: fileGcid(row)
 	};
 }
 function isStarredRow(row) {
@@ -727,7 +746,9 @@ async function downloadFor(creds, fileId) {
 	}
 	return {
 		creds: fetched.creds,
-		...describePick(pickDownloadUrl(fetched.body), "loose")
+		...describePick(pickDownloadUrl(fetched.body), "loose"),
+		gcid: fileGcid(fetched.body),
+		mediaId: mediaIdOf(fetched.body)
 	};
 }
 async function originalFor(creds, fileId) {
@@ -738,7 +759,9 @@ async function originalFor(creds, fileId) {
 		const picked = chooseOriginal(played.body);
 		if (picked.url) return {
 			creds: played.creds,
-			...picked
+			...picked,
+			gcid: fileGcid(played.body),
+			mediaId: mediaIdOf(played.body)
 		};
 		creds = played.creds;
 	}
@@ -757,7 +780,9 @@ async function originalFor(creds, fileId) {
 	const picked = downloaded ? describePick(downloaded, isFastDownload(downloaded) ? "loose" : isTranscoded(downloaded) ? "any" : "loose") : chooseOriginal(fetched.body);
 	return {
 		creds: fetched.creds,
-		...picked
+		...picked,
+		gcid: fileGcid(fetched.body),
+		mediaId: mediaIdOf(fetched.body)
 	};
 }
 async function originalLinks(input) {
@@ -795,7 +820,9 @@ async function originalLinks(input) {
 			url: got.url,
 			kind: got.kind || "",
 			host: got.host || "",
-			fast: Boolean(got.fast)
+			fast: Boolean(got.fast),
+			gcid: got.gcid || "",
+			mediaId: got.mediaId || ""
 		}] : [];
 	});
 	if (!links.length) return fail("api", "沒有拿到任何原檔直鏈。", { creds });
@@ -1899,6 +1926,51 @@ async function cancelOffline(input) {
 	if (!result.ok) return result;
 	return { ok: true, creds: result.creds };
 }
+function unwrapNode(body) {
+	const row = asRecord(body) || {};
+	const data = asRecord(row.data);
+	if (data && (data.url || data.supported_languages || data.source_language || data.quota)) return data;
+	return row;
+}
+async function aiSubtitleNode(input) {
+	const gcid = fileGcid({ hash: input.gcid });
+	if (!gcid) return fail("api", "這部影片沒有 GCID，不能開 AI 字幕。");
+	const result = await driveGet(input.creds, "/subsrelay/v1/node", "GET:/subsrelay/v1/node", { gcid });
+	if ("ok" in result) return result;
+	const data = unwrapNode(result.body);
+	const quota = asRecord(data.quota);
+	if (quota?.exceeded === true) {
+		const when = str(quota.next_reset_time);
+		return fail("api", when ? `AI 字幕額度已用完，${when} 之後再試。` : "AI 字幕額度已用完。", { creds: result.creds });
+	}
+	const url = str(data.url);
+	let hostOk = false;
+	try {
+		const host = new URL(url).hostname.toLowerCase();
+		hostOk = host.includes("subsrelay");
+	} catch { hostOk = false; }
+	if (!url || !hostOk) return fail("api", "PikPak 沒有給這部影片的 AI 字幕節點。", { creds: result.creds });
+	const languages = Array.isArray(data.supported_languages) ? data.supported_languages.flatMap((item) => {
+		const row = asRecord(item);
+		const code = str(row?.code) || str(item);
+		if (!code) return [];
+		return [{ code: code.slice(0, 32), name: str(row?.name).slice(0, 80) }];
+	}).slice(0, 80) : [];
+	return {
+		ok: true,
+		creds: result.creds,
+		url,
+		gcid,
+		sourceLanguage: str(data.source_language).slice(0, 32),
+		languages,
+		quota: quota ? {
+			exceeded: false,
+			limit: num(quota.limit),
+			usage: num(quota.usage),
+			nextResetTime: str(quota.next_reset_time)
+		} : null
+	};
+}
 
 export {
   login,
@@ -1926,5 +1998,6 @@ export {
   beginUpload,
   saveOffline,
   listOffline,
-  cancelOffline
+  cancelOffline,
+  aiSubtitleNode
 };

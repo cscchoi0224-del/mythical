@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { AiSubtitleSheet } from "@/components/library/AiSubtitleSheet";
 import { pikpakDetail, pikpakShareFile } from "@/lib/pikpak/fns";
+import { loadAiPlay } from "@/lib/pikpak/ai-play";
+import { attachLiveAi } from "@/lib/pikpak/ai-live";
+import { mergeCue, type AiCue } from "@/lib/pikpak/ai-subtitle";
 import { picturePayload, useShelf } from "@/lib/shelf";
 import { MediaVideo } from "@/components/media-video";
 import { desktopBridge, desktopPlay } from "@/lib/desktop";
@@ -111,6 +115,12 @@ export function FilmSheet({
       theme: useShelf.getState().theme,
       ...picturePayload(),
       referrer: "https://mypikpak.com/",
+      ai: await loadAiPlay({
+        creds: useShelf.getState().creds,
+        fileId: detail.id,
+        gcid: detail.hash || "",
+        url: list[0] || "",
+      }),
     };
     const stamp = playbackHostNote(list[0] || "");
     setNote("");
@@ -119,7 +129,7 @@ export function FilmSheet({
       const data = local ?? await fetch(withAppPrefix("/api/play"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ai: undefined }),
       }).then((response) => response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (local?.ok) setNote([stamp, local.dlss, local.hdr].filter(Boolean).join(" "));
       else if (!data?.ok && !local?.ok) setNote([stamp, data?.message || "沒有打開 MPV。"].filter(Boolean).join(" "));
@@ -127,6 +137,26 @@ export function FilmSheet({
       setNote("沒有打開 MPV。");
     }
   }
+
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiLine, setAiLine] = useState("");
+  const [detected, setDetected] = useState("");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const creds = useShelf((state) => state.creds);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !current || aiOpen) return;
+    const bag: AiCue[] = [];
+    return attachLiveAi(video, { creds, gcid: detail.hash, fileId: detail.id }, {
+      onCue(cue) {
+        mergeCue(bag, cue);
+        setAiLine(cue.text);
+      },
+      onDetected: setDetected,
+      onNote: setNote,
+    });
+  }, [aiOpen, creds, current?.url, detail.hash, detail.id]);
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/80 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={detail.name || "影片"}>
@@ -143,7 +173,10 @@ export function FilmSheet({
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="overflow-hidden rounded-xl bg-ink">
             {current ? (
-              <MediaVideo url={current.url} className="aspect-video w-full bg-black" poster={detail.thumbnailLink ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(detail.thumbnailLink)}`) : undefined} />
+              <div className="relative">
+                <MediaVideo url={current.url} className="aspect-video w-full bg-black" poster={detail.thumbnailLink ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(detail.thumbnailLink)}`) : undefined} onVideo={(node) => { videoRef.current = node; }} />
+                {aiLine ? <p className="pointer-events-none absolute inset-x-4 bottom-3 text-center text-base font-medium text-white" style={{ textShadow: "0 1px 2px #000, 0 0 8px #000" }}>{aiLine}</p> : null}
+              </div>
             ) : (
               <div className="grid aspect-video place-items-center text-sm text-mist">{busy ? "正在取得直鏈" : "這部影片暫時沒有可播放的連結。"}</div>
             )}
@@ -169,6 +202,9 @@ export function FilmSheet({
               用 MPV 打開
             </button>
             ) : null}
+            <button type="button" onClick={() => setAiOpen(true)} className="h-11 rounded-lg border border-line px-4 text-ivory">
+              AI 字幕
+            </button>
             <button
               type="button"
               disabled={!current}
@@ -181,6 +217,7 @@ export function FilmSheet({
           {note ? <p className="mt-3 text-sm text-mist">{note}</p> : null}
         </div>
       </div>
+      <AiSubtitleSheet open={aiOpen} onClose={() => setAiOpen(false)} detected={detected} />
     </div>
   );
 }

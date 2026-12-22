@@ -11,6 +11,7 @@ export function MediaVideo({
   autoPlay = false,
   onEnded,
   onWheel,
+  onVideo,
 }: {
   url: string;
   blob?: boolean;
@@ -19,6 +20,7 @@ export function MediaVideo({
   autoPlay?: boolean;
   onEnded?: () => void;
   onWheel?: (event: WheelEvent<HTMLVideoElement>) => void;
+  onVideo?: (node: HTMLVideoElement | null) => void;
 }) {
   const [src, setSrc] = useState("");
   const [tried, setTried] = useState(false);
@@ -39,6 +41,7 @@ export function MediaVideo({
       className={className}
       onWheel={onWheel}
       onEnded={onEnded}
+      ref={onVideo}
       onError={() => {
         if (tried || blob || !url) return;
         setTried(true);

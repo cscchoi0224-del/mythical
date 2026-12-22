@@ -7,6 +7,7 @@ import { quotaLabel } from "@/lib/files";
 import { pikpakList } from "@/lib/pikpak/fns";
 import { useShelf } from "@/lib/shelf";
 import { GrokLink } from "@/components/library/grok-link";
+import { AiSubtitleSetting } from "@/components/library/AiSubtitleSheet";
 
 function Fold({ title, open, onToggle, children }) {
 	return /* @__PURE__ */ jsxs("section", {
@@ -280,6 +281,7 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 						on: autoplay !== false,
 						set: (value) => set.getState().setAutoplay(value)
 					}),
+					/* @__PURE__ */ jsx(AiSubtitleSetting, {}),
 					/* @__PURE__ */ jsx(Toggle, {
 						label: "補幀（SVP）",
 						on: Boolean(interpolate),

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiAiSubsRouteImport } from './routes/api/ai-subs'
 import { Route as ApiDownloadRouteImport } from './routes/api/download'
 import { Route as ApiLocalImageRouteImport } from './routes/api/local-image'
 import { Route as ApiMediaRouteImport } from './routes/api/media'
@@ -24,6 +25,11 @@ import { Route as ApiUploadsCompletedRouteImport } from './routes/api/uploads/co
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiSubsRoute = ApiAiSubsRouteImport.update({
+  id: '/api/ai-subs',
+  path: '/api/ai-subs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDownloadRoute = ApiDownloadRouteImport.update({
@@ -79,6 +85,7 @@ const ApiUploadsCompletedRoute = ApiUploadsCompletedRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/ai-subs': typeof ApiAiSubsRoute
   '/api/download': typeof ApiDownloadRoute
   '/api/local-image': typeof ApiLocalImageRoute
   '/api/media': typeof ApiMediaRoute
@@ -92,6 +99,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/ai-subs': typeof ApiAiSubsRoute
   '/api/download': typeof ApiDownloadRoute
   '/api/local-image': typeof ApiLocalImageRoute
   '/api/media': typeof ApiMediaRoute
@@ -106,6 +114,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/ai-subs': typeof ApiAiSubsRoute
   '/api/download': typeof ApiDownloadRoute
   '/api/local-image': typeof ApiLocalImageRoute
   '/api/media': typeof ApiMediaRoute
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/api/ai-subs'
     | '/api/download'
     | '/api/local-image'
     | '/api/media'
@@ -134,6 +144,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/api/ai-subs'
     | '/api/download'
     | '/api/local-image'
     | '/api/media'
@@ -147,6 +158,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/api/ai-subs'
     | '/api/download'
     | '/api/local-image'
     | '/api/media'
@@ -161,6 +173,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiAiSubsRoute: typeof ApiAiSubsRoute
   ApiDownloadRoute: typeof ApiDownloadRoute
   ApiLocalImageRoute: typeof ApiLocalImageRoute
   ApiMediaRoute: typeof ApiMediaRoute
@@ -180,6 +193,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai-subs': {
+      id: '/api/ai-subs'
+      path: '/api/ai-subs'
+      fullPath: '/api/ai-subs'
+      preLoaderRoute: typeof ApiAiSubsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/download': {
@@ -257,6 +277,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiAiSubsRoute: ApiAiSubsRoute,
   ApiDownloadRoute: ApiDownloadRoute,
   ApiLocalImageRoute: ApiLocalImageRoute,
   ApiMediaRoute: ApiMediaRoute,

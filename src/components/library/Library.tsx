@@ -35,6 +35,7 @@ import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pi
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate } from "@/lib/desktop";
+import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { onlineCatalog } from "@/lib/online/fns";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
@@ -3193,7 +3194,14 @@ export function Library() {
 			titles: result.links.map(() => file.name),
 			theme,
 			...picturePayload(),
-			referrer: "https://mypikpak.com/"
+			referrer: "https://mypikpak.com/",
+			ai: await loadAiPlay({
+				creds: useShelf.getState().creds,
+				fileId: file.id,
+				gcid: result.links[0]?.gcid || file.hash || "",
+				mediaId: result.links[0]?.mediaId || "",
+				url: result.links[0]?.url || ""
+			})
 		};
 		if (where === "page") {
 			showPagePlayer(file, result.links[0].url);
@@ -3209,7 +3217,14 @@ export function Library() {
 			return;
 		}
 		setWebPlay({
-			items: result.links.map((link) => ({ url: link.url, title: file.name, blob: false })),
+			items: result.links.map((link) => ({
+				url: link.url,
+				title: file.name,
+				blob: false,
+				fileId: file.id,
+				gcid: link.gcid || file.hash || "",
+				mediaId: link.mediaId || ""
+			})),
 			index: 0
 		});
 		setNote(local?.message || "");
@@ -3450,12 +3465,26 @@ export function Library() {
 			titles: opened.map(titleOf),
 			theme,
 			...picturePayload(),
-			referrer: "https://mypikpak.com/"
+			referrer: "https://mypikpak.com/",
+			ai: await loadAiPlay({
+				creds: useShelf.getState().creds,
+				fileId: opened[0]?.id || "",
+				gcid: opened[0]?.gcid || "",
+				mediaId: opened[0]?.mediaId || "",
+				url: opened[0]?.url || ""
+			})
 		};
 		const local = await desktopPlay(payload);
 		if (!local?.ok) {
 			setWebPlay({
-				items: opened.map((link) => ({ url: link.url, title: titleOf(link), blob: false })),
+				items: opened.map((link) => ({
+					url: link.url,
+					title: titleOf(link),
+					blob: false,
+					fileId: link.id,
+					gcid: link.gcid || "",
+					mediaId: link.mediaId || ""
+				})),
 				index: 0
 			});
 			setNote(local?.message || "");

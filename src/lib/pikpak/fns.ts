@@ -286,3 +286,15 @@ export const pikpakMove = createServerFn({ method: "POST" })
     const { moveFiles } = await import("./wire.server");
     return moveFiles(data);
   });
+
+const aiNodeSchema = z.object({
+  creds: credsSchema,
+  gcid: z.string().regex(/^[a-fA-F0-9]{40}$/),
+});
+
+export const pikpakAiNode = createServerFn({ method: "POST" })
+  .validator((input: unknown) => aiNodeSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { aiSubtitleNode } = await import("./wire.server");
+    return aiSubtitleNode(data);
+  });
