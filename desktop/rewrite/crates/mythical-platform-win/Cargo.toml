@@ -1,0 +1,13 @@
+[package]
+name = "mythical-platform-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Child HWND that libmpv paints into. GPUI does not own this surface."
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }

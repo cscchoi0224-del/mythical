@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mythical-player",
+    "crates/mythical-mpv",
+    "crates/mythical-platform-win",
+    "crates/mythical-app",
+]
+default-members = [
+    "crates/mythical-player",
+    "crates/mythical-mpv",
+    "crates/mythical-platform-win",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false

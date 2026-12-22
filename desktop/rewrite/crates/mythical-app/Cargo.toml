@@ -1,0 +1,20 @@
+[package]
+name = "mythical"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "GPUI shell for the Mythical phase-1 player."
+
+[[bin]]
+name = "mythical"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit = "=1.1.0"
+mythical-player = { path = "../mythical-player" }
+mythical-mpv = { path = "../mythical-mpv" }
+mythical-platform-win = { path = "../mythical-platform-win" }
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
