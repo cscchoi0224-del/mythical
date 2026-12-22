@@ -1,48 +1,36 @@
-# Mythical GPUI 階段 1
+# Mythical Phoenix（GPUI）
 
-這不是 [v8.17](https://github.com/cscchoi0224-del/mythical/releases/tag/v8.17) 的替代品。v8.17 仍是 Electron 殼。這裡是用 GPUI 重寫的第一個可檢查切片，標成 prerelease，不蓋掉 Latest。
+這不是 [v8.17](https://github.com/cscchoi0224-del/mythical/releases/tag/v8.17)。v8.17 仍是 Electron，更新通道不會吃到這個分支。沒有奇美拉，也沒有 PikPak。
 
-階段 1 只保證四件事的形狀：
+左邊是本機書架，右邊由 **SVP 4 的 mpv.exe** 畫進一個無邊框視窗，蓋在播放區上面。做法跟現有 Mythical 的嵌入視窗一樣：GPUI 的畫面是 GPU 的，子 HWND 會被蓋住，所以不能做成子視窗。
 
-1. GPUI 畫殼，不把 mpv 的畫面畫進自己的 swapchain。
-2. GPUI 0.3 的 `Window` 有 `HasWindowHandle`，父 HWND 不用猜。同版 `NativeView` 只在 macOS 合成原生視窗，所以 Windows 仍自己建 child HWND，`wid` 指到子視窗。
-3. 執行時載入 SVP 的 `libmpv-2.dll`，不要自行編譯一份沒有 Vapoursynth 的 mpv。
-4. 時間軸拖曳時送 keyframe seek，鬆開才送 exact seek，拖曳中忽略 `time-pos`。
+播放參數跟現有 Mythical 一樣：`hwdec=d3d11va`、`vo=gpu-next`、`gpu-api=d3d11`、管線 `mpvpipe`。SVP 4 要先開著，而且不要用系統管理員身分跑這個程式。
 
-
-## 什麼還沒做
-
-- 沒有在這份 release 裡附上 Windows exe。GPUI 與 SVP 的 DLL 必須在你的 Windows 上編、並對到父視窗 HWND。
-- Phoenix 書架、Chimera、動畫都還不在這個切片裡。
-- `desktop/gpui` 是舊的嘗試：它用 GPUI 畫介面，然後另外叫起 `mpv.exe`。那條路不嵌畫面，也不是這份。
-
-## 目錄
-
-```text
-crates/mythical-player        時間軸狀態機，無 GPUI
-crates/mythical-mpv           libmpv 動態載入、SVP 選項、事件執行緒
-crates/mythical-platform-win  child HWND
-crates/mythical-app           GPUI Kit 殼
-```
-
-## 在 Windows 上建
-
-需要 Rust **1.100 或更新**（`gpui-macros` 0.3 用了已穩定的 `str::trim_prefix`）、VS Build Tools，以及已安裝的 SVP 4（它會帶 `libmpv-2.dll`）。
+## 在你已經 clone 的目錄
 
 ```powershell
+cd $env:USERPROFILE\mythical
+git pull
 cd desktop\rewrite
-cargo test
 cargo run -p mythical
 ```
 
-環境變數 `MYTHICAL_LIBMPV` 可指向 DLL。沒設的話會依序找：
+需要 Rust 1.100 或更新，以及 Visual Studio 的 C++ 建置工具。第一次編 GPUI 會很久。
 
-- `C:\Program Files (x86)\SVP 4\mpv64\libmpv-2.dll`
-- `C:\Program Files\SVP 4\mpv64\libmpv-2.dll`
-- `%LOCALAPPDATA%\Mythical\libmpv-2.dll`
+找不到 mpv 時設：
 
-SVP 與程式必須同一個使用者身分執行，不要一邊用系統管理員。管線名字固定是 `mpvpipe`。硬解固定先設 `hwdec=auto-copy`。載入後看 `hwdec-current` 必須帶 `-copy`，`vf` 必須含 `vapoursynth`，否則狀態列會寫「SVP 未掛上」，不會假裝成功。
+```powershell
+$env:MYTHICAL_MPV = "C:\Program Files (x86)\SVP 4\mpv64\mpv.exe"
+```
 
-## 鎖定版本
+## 操作
 
-`gpui-kit = "=1.1.0"`。GPUI 本身仍是 pre-1.0，不要順手升級。
+- 開啟檔案 / 開啟資料夾。書架只列這一層的影片，重新開啟時會回到上次的資料夾。
+- 空白鍵播放暫停，左右 5 秒，Shift 左右 30 秒。播完會自動下一則。
+- 上下調音量，音量會記住。`-` `=` 縮放時間軸，滾輪在時間軸上也縮放，縮放時游標下的時間不動。
+- 拖時間軸先跳關鍵幀，放開才精確 seek。拖的時候忽略播放時鐘。
+- `n` / `p` 下一則上一則，`s` 停止，`f` 全螢幕。
+- 「SVP 開」走 `mpvpipe`（SVP 會掛上）。改成「SVP 關」改走另一條管線，不插幀。
+- 快捷鍵要焦點在控制列。點到影片區時，用畫面上的按鈕。
+
+狀態列會寫 SVP 有沒有掛上。沒掛上先關掉其他 mpv，再按「重接」。

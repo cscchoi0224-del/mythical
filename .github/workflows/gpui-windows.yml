@@ -1,0 +1,23 @@
+name: gpui-windows
+
+on:
+  push:
+    branches: [gpui-spike]
+    paths:
+      - "desktop/rewrite/**"
+      - ".github/workflows/gpui-windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: test
+        run: cargo test --manifest-path desktop/rewrite/Cargo.toml
+      - name: release binary
+        run: cargo build --release -p mythical --manifest-path desktop/rewrite/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mythical-phoenix
+          path: desktop/rewrite/target/release/mythical.exe

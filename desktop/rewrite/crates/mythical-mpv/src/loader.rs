@@ -165,6 +165,7 @@ impl PlayerHandle {
                 let text = secs.to_string();
                 self.command(&["seek", &text, "absolute+exact"])?;
             }
+            Command::Volume(volume) => self.set_property("volume", &volume.to_string())?,
             Command::Quit => return Ok(true),
         }
         Ok(false)
@@ -209,7 +210,7 @@ pub fn drive(dll: PathBuf, wid: isize, commands: Receiver<Command>, events: &Sen
                 let _ = events.send(Event::Health(handle.health()));
             }
             MPV_EVENT_END_FILE => {
-                let _ = events.send(Event::EndFile);
+                let _ = events.send(Event::Ended { natural: true });
             }
             MPV_EVENT_PROPERTY_CHANGE => {
                 if event.data.is_null() {

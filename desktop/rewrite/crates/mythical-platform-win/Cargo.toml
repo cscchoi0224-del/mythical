@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Child HWND that libmpv paints into. GPUI does not own this surface."
+description = "Borderless window SVP's mpv.exe paints into. It is owned by the GPUI window, not a child of the swapchain."
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
 ] }

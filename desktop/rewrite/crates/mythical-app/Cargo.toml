@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "GPUI shell for the Mythical phase-1 player."
+description = "Phoenix shell: local shelf and SVP mpv, no Chimera."
 
 [[bin]]
 name = "mythical"
@@ -18,3 +18,5 @@ mythical-platform-win = { path = "../mythical-platform-win" }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+rfd = "0.15"
+

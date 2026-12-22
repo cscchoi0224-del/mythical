@@ -84,11 +84,118 @@ impl Transport {
         }
     }
 
+    pub fn nudge(&mut self, delta: f64) -> f64 {
+        let next = if self.duration <= 0.0 {
+            0.0
+        } else {
+            (self.position + delta).clamp(0.0, self.duration)
+        };
+        self.position = next;
+        self.scrub = Scrub::Follow;
+        next
+    }
+
     fn time_at(&self, ratio: f64) -> f64 {
         if self.duration <= 0.0 {
             return 0.0;
         }
         (ratio.clamp(0.0, 1.0) * self.duration).max(0.0)
+    }
+}
+
+/// Visible window of the timeline. `zoom` 1 shows the whole file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimelineView {
+    pub zoom: f64,
+    pub origin: f64,
+}
+
+impl Default for TimelineView {
+    fn default() -> Self {
+        Self { zoom: 1.0, origin: 0.0 }
+    }
+}
+
+impl TimelineView {
+    pub fn span(self, duration: f64) -> f64 {
+        if duration <= 0.0 {
+            0.0
+        } else {
+            duration / self.zoom.max(1.0)
+        }
+    }
+
+    pub fn time_at(self, duration: f64, ratio: f64) -> f64 {
+        let span = self.span(duration);
+        (self.origin + ratio.clamp(0.0, 1.0) * span).clamp(0.0, duration.max(0.0))
+    }
+
+    pub fn full_ratio(self, duration: f64, screen_ratio: f64) -> f64 {
+        if duration <= 0.0 {
+            return 0.0;
+        }
+        (self.time_at(duration, screen_ratio) / duration).clamp(0.0, 1.0)
+    }
+
+    pub fn screen_ratio(self, duration: f64, time: f64) -> f64 {
+        let span = self.span(duration);
+        if span <= 0.0 {
+            return 0.0;
+        }
+        ((time - self.origin) / span).clamp(0.0, 1.0)
+    }
+
+    pub fn zoom_by(self, duration: f64, anchor: f64, factor: f64) -> Self {
+        let anchor_time = self.time_at(duration, anchor);
+        let zoom = (self.zoom * factor).clamp(1.0, 64.0);
+        let span = if duration <= 0.0 { 0.0 } else { duration / zoom };
+        let mut origin = anchor_time - anchor.clamp(0.0, 1.0) * span;
+        if origin < 0.0 {
+            origin = 0.0;
+        }
+        if span > 0.0 && origin + span > duration {
+            origin = (duration - span).max(0.0);
+        }
+        Self { zoom, origin }
+    }
+}
+
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mkv", "mp4", "mov", "m4v", "avi", "webm", "m2ts", "mts", "ts", "flv", "wmv", "mpg", "mpeg",
+];
+
+pub fn is_video_name(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or("");
+    VIDEO_EXTENSIONS.iter().any(|candidate| candidate.eq_ignore_ascii_case(ext)) && name.contains('.')
+}
+
+pub fn list_videos(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return files;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && path.file_name().and_then(|name| name.to_str()).is_some_and(is_video_name) {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+pub fn clock(secs: f64) -> String {
+    if !secs.is_finite() || secs < 0.0 {
+        return "0:00".into();
+    }
+    let total = secs.floor() as u64;
+    let hours = total / 3600;
+    let minutes = (total / 60) % 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
     }
 }
 
@@ -164,5 +271,21 @@ mod tests {
         assert!(throttle.allow(1_000));
         assert!(!throttle.allow(1_010));
         assert!(throttle.allow(1_033));
+    }
+
+    #[test]
+    fn zoom_keeps_the_anchor_and_full_ratio_matches() {
+        let view = TimelineView::default().zoom_by(100.0, 0.5, 2.0);
+        assert!((view.time_at(100.0, 0.5) - 50.0).abs() < 0.01);
+        assert!((view.full_ratio(100.0, 0.5) - 0.5).abs() < 0.01);
+        assert!(view.zoom >= 1.9);
+    }
+
+    #[test]
+    fn video_names_and_clock() {
+        assert!(is_video_name("a.MKV"));
+        assert!(!is_video_name("notes.txt"));
+        assert_eq!(clock(65.0), "1:05");
+        assert_eq!(clock(3661.0), "1:01:01");
     }
 }
