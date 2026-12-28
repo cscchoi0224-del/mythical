@@ -796,9 +796,83 @@ const TEMP_DIR = process.env.TEMP || process.env.TMP || os.tmpdir() || ".";
 const WANT_FILE = path.join(TEMP_DIR, "phoenix-ai-want.txt");
 const STATUS_FILE = path.join(TEMP_DIR, "phoenix-ai-status.txt");
 const CAPTION_FILE = path.join(TEMP_DIR, "phoenix-ai-caption.txt");
+const STATE_FILE = path.join(TEMP_DIR, "phoenix-ai-state.txt");
+const CUES_FILE = path.join(TEMP_DIR, "phoenix-ai-cues.tsv");
+let cueFileGen = 0;
 
 function writeCaptionFile(text) {
   try { fs.writeFileSync(CAPTION_FILE, String(text || ""), "utf8"); } catch { /* script-message still runs */ }
+}
+
+function formatCuesFile(cues, gen) {
+  if (!Array.isArray(cues) || !cues.length) return "";
+  const lines = [`#cues:${gen}`];
+  for (const cue of cues) {
+    const text = String(cue?.text || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 220);
+    if (!text) continue;
+    const start = Math.max(0, Math.round(Number(cue.start) || 0));
+    const end = Math.max(start + 400, Math.round(Number(cue.end) || 0));
+    lines.push(`${start}\t${end}\t${text}`);
+  }
+  if (lines.length <= 1) return "";
+  lines.push("#end");
+  return `${lines.join("\n")}\n`;
+}
+
+function writeCuesFile(cues) {
+  cueFileGen += 1;
+  const body = formatCuesFile(cues, cueFileGen);
+  const tmp = `${CUES_FILE}.tmp`;
+  try {
+    fs.writeFileSync(tmp, body, "utf8");
+    fs.renameSync(tmp, CUES_FILE);
+  } catch {
+    try { fs.writeFileSync(CUES_FILE, body, "utf8"); } catch { /* best effort */ }
+  }
+}
+
+function parseStateFile(raw) {
+  const match = /^(\d+)\t([01])\t([01])\t(\d+)$/.exec(String(raw || "").trim());
+  if (!match) return null;
+  return {
+    seq: Number(match[1]) || 0,
+    idle: match[2] === "1",
+    paused: match[3] === "1",
+    positionMs: Number(match[4]) || 0,
+  };
+}
+
+function readStateFile(minMtimeMs) {
+  try {
+    const stat = fs.statSync(STATE_FILE);
+    const now = Date.now();
+    if (now - stat.mtimeMs > 3000) return null;
+    if (minMtimeMs && stat.mtimeMs < minMtimeMs) return null;
+    return parseStateFile(fs.readFileSync(STATE_FILE, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function readPlayerState(ipc, run) {
+  const fromFile = readStateFile(run.startedAt - 1500);
+  if (fromFile) return fromFile;
+  if (!ipc) return null;
+  try {
+    const idleFlag = await ipc(["get_property", "idle-active"], 800);
+    const idle = idleFlag === true || idleFlag === "yes";
+    if (idle) return { seq: 0, idle: true, paused: true, positionMs: 0 };
+    const position = Number(await ipc(["get_property", "time-pos"], 800)) || 0;
+    const flag = await ipc(["get_property", "pause"], 800);
+    return {
+      seq: 0,
+      idle: false,
+      paused: flag === true || flag === "yes",
+      positionMs: Math.max(0, Math.round(position * 1000)),
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function paint(ipc, text) {
@@ -815,6 +889,7 @@ async function paint(ipc, text) {
 }
 
 async function showText(ipc, text) {
+  if (!ipc) return;
   try { await ipc(["show-text", String(text).slice(0, 180), "3500"]); } catch { /* osd optional */ }
 }
 
@@ -829,6 +904,7 @@ function writeWant(value) {
 async function publish(ipc, status, mode) {
   const line = `${mode || "off"}\t${String(status || "").replace(/[\r\n\t]/g, " ")}`;
   try { fs.writeFileSync(STATUS_FILE, line); } catch { /* panel will keep the last line */ }
+  if (!ipc) return;
   try { await ipc(["script-message", "phoenix-ai-status", String(status || ""), mode || ""], 800); } catch { /* file is the one the panel reads */ }
 }
 
@@ -859,6 +935,7 @@ async function closeLink(run, waitCloseMs = 0) {
   run.holding = false;
   run.leftover = Buffer.alloc(0);
   run.ended = false;
+  writeCuesFile([]);
   void paint(run.ipc, "");
 }
 
@@ -866,6 +943,7 @@ function stopAiSubs() {
   const run = active;
   active = null;
   if (!run) {
+    writeCuesFile([]);
     writeCaptionFile("");
     return;
   }
@@ -924,6 +1002,7 @@ async function openLink(run, ai, ipc) {
           void publish(ipc, run.status, ai.mode);
         } else if (cue.text) {
           addCue(run.cues, cue);
+          writeCuesFile(run.cues);
           run.status = `已生成 ${run.cues.length} 句`;
           const liveLine = lineAt(run.cues, run.playbackMs);
           if (liveLine && liveLine !== run.shown) {
@@ -1099,6 +1178,7 @@ async function openLink(run, ai, ipc) {
 
 async function armAiSubs(body, ipc) {
   stopAiSubs();
+  writeCuesFile([]);
   writeCaptionFile("");
   const ai = body?.ai ? { ...body.ai } : {};
   const missingInputs = !ai.accessToken || !ai.gcid || !ai.url;
@@ -1106,6 +1186,7 @@ async function armAiSubs(body, ipc) {
   if (ai.mode !== "detect" && ai.mode !== "translate") ai.mode = "off";
   const run = {
     dead: false,
+    startedAt: Date.now(),
     ffmpeg: null,
     socket: null,
     ipc,
@@ -1150,6 +1231,12 @@ async function armAiSubs(body, ipc) {
     if (run.opening) return;
     run.opening = true;
     try {
+      const latest = await readPlayerState(ipc, run);
+      if (latest && !latest.idle) {
+        run.sawPlayback = true;
+        run.playbackMs = latest.positionMs;
+        run.paused = latest.paused;
+      }
       await openLink(run, ai, ipc);
     } catch (error) {
       if (!run.dead && active === run) {
@@ -1169,6 +1256,20 @@ async function armAiSubs(body, ipc) {
     if (run.ticking) return;
     run.ticking = true;
     try {
+      const state = await readPlayerState(ipc, run);
+      if (state) {
+        if (!state.idle) {
+          run.sawPlayback = true;
+          run.playbackMs = state.positionMs;
+          run.paused = state.paused;
+        } else if (run.sawPlayback && run.socket) {
+          await closeLink(run, 500);
+          run.status = "已關閉";
+          run.sentStatus = run.status;
+          await publish(ipc, run.status, "off");
+          return;
+        }
+      }
       let changed = false;
       try { changed = applyWant(); } catch { changed = false; }
       if (missingInputs) {
@@ -1190,30 +1291,9 @@ async function armAiSubs(body, ipc) {
         run.sentStatus = run.status;
         void publish(ipc, run.status, ai.mode);
       }
-      if (!run.socket) return;
-      let position = 0;
-      let paused = false;
-      let idle = false;
-      try {
-        const idleFlag = await ipc(["get_property", "idle-active"], 800);
-        idle = idleFlag === true || idleFlag === "yes";
-        if (idle) {
-          if (run.sawPlayback) {
-            await closeLink(run, 500);
-            run.status = "已關閉";
-            run.sentStatus = run.status;
-            await publish(ipc, run.status, "off");
-          }
-          return;
-        }
-        run.sawPlayback = true;
-        position = Number(await ipc(["get_property", "time-pos"], 800)) || 0;
-        const flag = await ipc(["get_property", "pause"], 800);
-        paused = flag === true || flag === "yes";
-      } catch { return; }
-      const now = position * 1000;
-      run.playbackMs = now;
-      run.paused = paused;
+      if (!run.socket || !state || state.idle) return;
+      const now = run.playbackMs;
+      const paused = run.paused;
       const line = lineAt(run.cues, now);
       if (line !== run.shown) {
         run.shown = line;
@@ -1233,6 +1313,7 @@ async function armAiSubs(body, ipc) {
         if (run.sentMs > 0 && pausedFor >= PAUSE_DROP_MS) {
           socket.sendText(JSON.stringify({ type: "seek" }));
           cutCues(run.cues, now);
+          writeCuesFile(run.cues);
           run.startDecoder?.(now);
           return;
         }
@@ -1243,6 +1324,7 @@ async function armAiSubs(body, ipc) {
       if (decision === "seek") {
         socket.sendText(JSON.stringify({ type: "seek" }));
         cutCues(run.cues, now);
+        writeCuesFile(run.cues);
         run.startDecoder?.(now);
       } else if (decision === "run" && run.holding && run.ffmpeg?.stdout) {
         run.holding = false;
@@ -1279,5 +1361,7 @@ module.exports = {
   addCue,
   cutCues,
   lineAt,
+  formatCuesFile,
+  parseStateFile,
 };
 

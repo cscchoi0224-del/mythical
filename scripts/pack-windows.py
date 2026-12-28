@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.26.zip"
-BASE_ASSET = "Mythical-Windows-8.25.zip"
-TAG = "v8.26"
-BASE_TAG = "v8.25"
+ASSET = "Mythical-Windows-8.27.zip"
+BASE_ASSET = "Mythical-Windows-8.26.zip"
+TAG = "v8.27"
+BASE_TAG = "v8.26"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.26\n修復播放器無法正確顯示 PikPak AI 字幕：改由 MPV 常駐腳本繪製持久 OSD 字幕層並支援自動換行與防遮擋、修正嵌入式播放器與剛起播被誤判閒置關閉的問題、修復網頁/詳情頁播放器 `<video>` 重掛載導致字幕停在 0 秒的 bug，並修正相鄰句互相覆蓋與 0ms 漏句問題。\n",
+                "8.27\n修復 MPV + SVP 4 補幀模式 AI 字幕卡在開頭且不顯示：改由 MPV 腳本直接同步播放進度檔（phoenix-ai-state.txt）並本地讀取時間軸字幕檔（phoenix-ai-cues.tsv）依 time-pos 即時繪製，完全避開 SVP 4 佔用 mpvpipe 造成的輪詢中斷與漏字。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.26", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.27", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

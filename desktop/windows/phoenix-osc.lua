@@ -216,6 +216,7 @@ local function want_path()
 end
 
 local render
+local reset_ai_cues = nil
 local function choose_ai(mode, target)
   ai_mode = mode
   if target and target ~= "" then ai_target = target end
@@ -223,6 +224,7 @@ local function choose_ai(mode, target)
   elseif mode == "detect" then ai_status = "正在套用自動偵測"
   else ai_status = "正在套用自動翻譯"
   end
+  if reset_ai_cues then reset_ai_cues() end
   local file = io.open(want_path(), "w")
   if not file then
     ai_status = "沒有寫入字幕設定"
@@ -252,13 +254,32 @@ local function pull_status()
 end
 
 local ai_cap = mp.create_osd_overlay("ass-events")
-ai_cap.res_x = 1280
-ai_cap.res_y = 720
-ai_cap.z = 5
 local ai_caption = ""
 local ai_caption_drawn = nil
 local ai_caption_vis = nil
-local ai_caption_rx = nil
+local ai_caption_w = nil
+local ai_caption_h = nil
+local ai_cues = {}
+local ai_cues_raw = nil
+local ai_state_seq = 0
+
+local function temp_file(name)
+  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
+  return temp .. "\\" .. name
+end
+
+local function write_ai_state(force_idle)
+  local idle = force_idle or mp.get_property_bool("idle-active", false)
+  local paused = force_idle or mp.get_property_bool("pause", false)
+  local pos = force_idle and 0 or (mp.get_property_number("time-pos", 0) or 0)
+  if pos < 0 then pos = 0 end
+  local pos_ms = math.floor(pos * 1000 + 0.5)
+  ai_state_seq = ai_state_seq + 1
+  local file = io.open(temp_file("phoenix-ai-state.txt"), "wb")
+  if not file then return end
+  file:write(string.format("%d\t%d\t%d\t%d\n", ai_state_seq, idle and 1 or 0, paused and 1 or 0, pos_ms))
+  file:close()
+end
 
 local function ass_escape(text)
   local s = tostring(text or "")
@@ -295,9 +316,8 @@ local function wrap_caption(text, max_units)
         end
         local ch = line:sub(i, i + clen - 1)
         if units + w > max_units and cur ~= "" then
-          local sp = cur:match("^(.*)%s+([^%s]+)$")
-          if sp and #sp > 0 and w == 1 and ch ~= " " then
-            local head, tail = cur:match("^(.*)%s+([^%s]+)$")
+          local head, tail = cur:match("^(.*)%s+([^%s]+)$")
+          if head and #head > 0 and w == 1 and ch ~= " " then
             table.insert(out, head)
             cur = tail .. ch
             units = #tail + w
@@ -323,35 +343,41 @@ local function render_caption(force)
     if ai_caption_drawn ~= "" then
       ai_caption_drawn = ""
       ai_caption_vis = visible
-      ai_caption_rx = nil
+      ai_caption_w = nil
+      ai_caption_h = nil
       ai_cap.data = ""
       ai_cap:remove()
     end
     return
   end
   local w, h = mp.get_osd_size()
-  local res_x = (w and h and h > 0) and math.floor(720 * w / h + 0.5) or 1280
-  if res_x < 400 then res_x = 1280 end
-  if not force and ai_caption == ai_caption_drawn and visible == ai_caption_vis and res_x == ai_caption_rx then
+  if not w or w < 80 or not h or h < 80 then
+    w, h = 1280, 720
+  end
+  if not force and ai_caption == ai_caption_drawn and visible == ai_caption_vis and w == ai_caption_w and h == ai_caption_h then
     return
   end
-  local fs = res_x < 720 and 32 or 38
-  local max_units = math.max(20, math.floor((res_x * 0.84) / (fs * 0.55)))
+  local fs = math.max(24, math.min(120, math.floor(h * 0.048 + 0.5)))
+  local bord = math.max(1.8, math.min(6.0, fs * 0.068))
+  local max_units = math.max(18, math.floor((w * 0.84) / (fs * 0.54)))
   local wrapped = wrap_caption(ai_caption, max_units)
-  local cx = math.floor(res_x / 2 + 0.5)
-  local y = visible and 578 or 686
-  ai_cap.res_x = res_x
-  ai_cap.res_y = 720
+  local cx = math.floor(w / 2 + 0.5)
+  local bottom_pad = visible and 136 or math.max(28, math.floor(h * 0.048))
+  local y = math.max(fs + 16, h - bottom_pad)
+  ai_cap.res_x = w
+  ai_cap.res_y = h
   ai_cap.data = string.format(
-    "{\\an2\\pos(%d,%d)\\fnMicrosoft YaHei\\fs%d\\bord2.6\\shad1\\1c&HFFFFFF&\\3c&H000000&\\4c&H000000&\\4a&H80&}%s",
+    "{\\an2\\pos(%d,%d)\\fnMicrosoft YaHei\\fs%d\\bord%.1f\\shad1.5\\1c&HFFFFFF&\\1a&H00&\\3c&H000000&\\3a&H00&\\4c&H000000&\\4a&H80&}%s",
     cx,
     y,
     fs,
+    bord,
     ass_escape(wrapped)
   )
   ai_caption_drawn = ai_caption
   ai_caption_vis = visible
-  ai_caption_rx = res_x
+  ai_caption_w = w
+  ai_caption_h = h
   ai_cap:update()
 end
 
@@ -361,15 +387,92 @@ local function set_ai_caption(text)
   ai_caption = next_text
   render_caption(false)
 end
-clear_ai_caption = function() set_ai_caption("") end
 
-local function caption_path()
-  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
-  return temp .. "\\phoenix-ai-caption.txt"
+local function ai_cue_at(now_ms)
+  local n = #ai_cues
+  if n == 0 then return "" end
+  local lo, hi = 1, n + 1
+  while lo < hi do
+    local mid = math.floor((lo + hi) / 2)
+    if ai_cues[mid].s <= now_ms + 150 then
+      lo = mid + 1
+    else
+      hi = mid
+    end
+  end
+  local idx = lo - 1
+  if idx < 1 then return "" end
+  local hit = ai_cues[idx]
+  local nxt = ai_cues[idx + 1]
+  local max_end = nxt and math.min(hit.e + 400, nxt.s) or (hit.e + 700)
+  if now_ms >= hit.s - 150 and now_ms <= max_end then
+    return hit.t
+  end
+  return ""
+end
+
+local function sync_ai_caption(pos_sec)
+  if #ai_cues == 0 then return end
+  local t = tonumber(pos_sec)
+  if not t then t = mp.get_property_number("time-pos", 0) or 0 end
+  set_ai_caption(ai_cue_at(t * 1000))
+end
+
+reset_ai_cues = function()
+  ai_cues = {}
+  ai_cues_raw = nil
+  set_ai_caption("")
+  write_ai_state(false)
+end
+
+clear_ai_caption = function()
+  ai_cues = {}
+  ai_cues_raw = nil
+  set_ai_caption("")
+  write_ai_state(true)
+end
+
+local function pull_cues()
+  local file = io.open(temp_file("phoenix-ai-cues.tsv"), "rb")
+  if not file then return false end
+  local raw = file:read("*a") or ""
+  file:close()
+  if raw == ai_cues_raw then
+    if #ai_cues > 0 then sync_ai_caption(nil) end
+    return #ai_cues > 0
+  end
+  if raw == "" then
+    ai_cues_raw = ""
+    ai_cues = {}
+    set_ai_caption("")
+    return false
+  end
+  if not raw:match("^#cues:") or not raw:match("#end%s*$") then
+    return #ai_cues > 0
+  end
+  local parsed = {}
+  for line in (raw .. "\n"):gmatch("(.-)\r?\n") do
+    if line ~= "" and line:sub(1, 1) ~= "#" then
+      local s, e, txt = line:match("^(%d+)\t(%d+)\t(.+)$")
+      if s and e and txt then
+        parsed[#parsed + 1] = { s = tonumber(s) or 0, e = tonumber(e) or 0, t = txt }
+      end
+    end
+  end
+  ai_cues_raw = raw
+  ai_cues = parsed
+  if #ai_cues == 0 then
+    set_ai_caption("")
+    return false
+  end
+  sync_ai_caption(nil)
+  return true
 end
 
 local function pull_caption()
-  local file = io.open(caption_path(), "rb")
+  write_ai_state(false)
+  if pull_cues() then return end
+  local file = io.open(temp_file("phoenix-ai-caption.txt"), "rb")
   if not file then return end
   local text = file:read("*a") or ""
   file:close()
@@ -377,6 +480,7 @@ local function pull_caption()
 end
 
 mp.register_script_message("phoenix-ai-caption", function(text)
+  if #ai_cues > 0 then return end
   set_ai_caption(text or "")
 end)
 
@@ -387,7 +491,12 @@ mp.register_script_message("phoenix-ai-status", function(status, mode)
 end)
 
 mp.observe_property("idle-active", "bool", function(_, idle)
-  if idle then set_ai_caption("") end
+  if idle then
+    ai_cues = {}
+    ai_cues_raw = nil
+    set_ai_caption("")
+  end
+  write_ai_state(idle == true)
 end)
 
 mp.observe_property("osd-dimensions", "native", function()
@@ -853,6 +962,7 @@ mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
 end)
 
 mp.observe_property("time-pos", "number", function(_, value)
+  sync_ai_caption(value)
   if not visible or dragging then return end
   local second = math.floor(tonumber(value) or 0)
   if second == drawn_second then return end
@@ -860,6 +970,7 @@ mp.observe_property("time-pos", "number", function(_, value)
   render_soon()
 end)
 mp.observe_property("pause", "bool", function()
+  write_ai_state(false)
   if visible then render() end
 end)
 mp.observe_property("fullscreen", "bool", function()
@@ -974,9 +1085,11 @@ mp.add_forced_key_binding("MBTN_FORWARD", "phoenix-next-video", function() jump_
 
 mp.register_event("start-file", function()
   reset_wheel()
+  reset_ai_cues()
   present()
 end)
 mp.register_event("file-loaded", function()
+  write_ai_state(false)
   present()
   size_tries = 0
   visible = true
@@ -990,4 +1103,8 @@ mp.register_event("file-loaded", function()
     wait_size()
   end)
 end)
-mp.register_event("seek", sync)
+mp.register_event("seek", function()
+  write_ai_state(false)
+  sync_ai_caption(nil)
+  sync()
+end)

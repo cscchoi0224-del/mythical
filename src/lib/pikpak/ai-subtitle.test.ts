@@ -214,6 +214,30 @@ test("desktop ai-subs cue helpers mirror web semantics for 0ms, adjacent cues, s
   desktopAiSubs.cutCues(list, 1300);
   assert.equal(list.length, 1);
   assert.equal(list[0].text, "開頭");
+
+  const tsv = desktopAiSubs.formatCuesFile(
+    [
+      { start: 0, end: 1200, text: "開頭\t測試\n換行" },
+      { start: 2400, end: 5100, text: "第二句" },
+    ],
+    7,
+  );
+  assert.equal(tsv, "#cues:7\n0\t1200\t開頭 測試 換行\n2400\t5100\t第二句\n#end\n");
+  assert.equal(desktopAiSubs.formatCuesFile([], 8), "");
+
+  assert.deepEqual(desktopAiSubs.parseStateFile("42\t0\t0\t18450\n"), {
+    seq: 42,
+    idle: false,
+    paused: false,
+    positionMs: 18450,
+  });
+  assert.deepEqual(desktopAiSubs.parseStateFile("43\t1\t1\t0"), {
+    seq: 43,
+    idle: true,
+    paused: true,
+    positionMs: 0,
+  });
+  assert.equal(desktopAiSubs.parseStateFile("partial"), null);
 });
 
 test("openRelaySocket handles fragmented frames, redirects, HTTP refusal JSON, and proxy CONNECT", async () => {

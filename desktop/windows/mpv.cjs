@@ -1415,8 +1415,10 @@ function play(body) {
   envBody = body || null;
   const withAi = (job) => Promise.resolve(job).then((result) => {
     if (result?.ok) {
-      playerPipe = wantSvp(body) ? "\\\\.\\pipe\\mpvpipe" : PIPE;
-      void armAiSubs(body, (command, timeout) => ipc(command, timeout ?? 2500, playerPipe));
+      const svp = wantSvp(body);
+      playerPipe = svp ? "\\\\.\\pipe\\mpvpipe" : PIPE;
+      const aiIpc = svp ? null : (command, timeout) => ipc(command, timeout ?? 2500, playerPipe);
+      void armAiSubs(body, aiIpc);
     }
     return result;
   });
