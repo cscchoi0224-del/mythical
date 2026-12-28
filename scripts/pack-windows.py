@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.29.zip"
-BASE_ASSET = "Mythical-Windows-8.28.zip"
-TAG = "v8.29"
-BASE_TAG = "v8.28"
+ASSET = "Mythical-Windows-8.30.zip"
+BASE_ASSET = "Mythical-Windows-8.29.zip"
+TAG = "v8.30"
+BASE_TAG = "v8.29"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.29\n第二批縮圖快取與捲動觀察器零損效能優化：IndexedDB 升級 v5 新增 by_at 索引與 identities 表，消除每 48 次寫入的全表掃描與排序（改為閒置分批清理）、檔名／連結縮圖查詢改為 O(1) 直接查詢、縮圖 WebP 轉檔移至背景 Web Worker（OffscreenCanvas）、雲端縮圖預存改為低優先閒置佇列，並將每張縮圖獨立的 IntersectionObserver＋全域捲動監聽＋8 幀 rAF 強制重排合併為單一共用觀察器。\n",
+                "8.30\n第三批捲動效能優化（方案 B，完整保留原有慣性手感）：useSmoothScroll 快取 prefers-reduced-motion 媒體查詢並以 ResizeObserver 維護容器高度與最大捲動距離，消除每次滾輪的同步強制重排；FileGrid 快取容器高度並將接近底部偵測移入 rAF 幀內以既有內容高度計算，移除每次捲動事件的 scrollHeight／clientHeight 同步讀取。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.29", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.30", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

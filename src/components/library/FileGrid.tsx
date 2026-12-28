@@ -104,6 +104,7 @@ export const FileGrid = memo(function FileGrid({
   const [frame, setFrame] = useState({ scrollTop: 0, height: 720 });
   const parentRef = useRef<HTMLDivElement | null>(null);
   const widthRef = useRef(0);
+  const heightRef = useRef(720);
   const observerRef = useRef<ResizeObserver | null>(null);
   const frameRef = useRef(frame);
   const placedRef = useRef(0);
@@ -163,10 +164,12 @@ export const FileGrid = memo(function FileGrid({
       const node = parentRef.current;
       if (!node) return;
       const scrollTop = node.scrollTop;
-      const height = node.clientHeight || 720;
+      const height = heightRef.current || node.clientHeight || 720;
       const metrics = geomRef.current;
       const prev = frameRef.current;
       const strideNow = metrics.stride;
+      const totalHeight = Math.max(strideNow, metrics.rows * strideNow - COL_GAP);
+      if (totalHeight - scrollTop - height <= 900) endRef.current?.();
       const row = strideNow > 0 ? Math.floor(scrollTop / strideNow) : 0;
       const prevRow = strideNow > 0 ? Math.floor(prev.scrollTop / strideNow) : 0;
       const next = { scrollTop, height };
@@ -182,10 +185,12 @@ export const FileGrid = memo(function FileGrid({
     observerRef.current = null;
     if (!node) return;
     const read = () => {
-      const next = node.clientWidth;
-      if (Math.abs(next - widthRef.current) >= 2) {
-        widthRef.current = next;
-        setLaneWidth(next);
+      const nextWidth = node.clientWidth;
+      const nextHeight = node.clientHeight || 720;
+      heightRef.current = nextHeight;
+      if (Math.abs(nextWidth - widthRef.current) >= 2) {
+        widthRef.current = nextWidth;
+        setLaneWidth(nextWidth);
       }
       readFrame();
     };
@@ -277,8 +282,6 @@ export const FileGrid = memo(function FileGrid({
           noteScroll(node);
           noteSpeed(node);
           readFrame();
-          if (node.scrollHeight - node.scrollTop - node.clientHeight > 900) return;
-          endRef.current?.();
         }}
       >
         <div className="relative w-full" style={{ height: Math.max(stride, rows * stride - COL_GAP) }}>

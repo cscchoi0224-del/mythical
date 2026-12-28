@@ -18,7 +18,34 @@ export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12,
     let frame = 0;
     let ignoreUntil = 0;
     const samples: { at: number; y: number }[] = [];
-    const max = () => Math.max(0, node.scrollHeight - node.clientHeight);
+
+    const mq = typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    let reduced = Boolean(mq?.matches);
+    const onMq = (event: MediaQueryListEvent) => {
+      reduced = event.matches;
+    };
+    mq?.addEventListener?.("change", onMq);
+
+    let clientHeight = node.clientHeight;
+    let maxScroll = Math.max(0, node.scrollHeight - clientHeight);
+    let observedChild: Element | null = null;
+    const syncBounds = () => {
+      clientHeight = node.clientHeight;
+      maxScroll = Math.max(0, node.scrollHeight - clientHeight);
+      if (target > maxScroll) target = maxScroll;
+    };
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver === "function") {
+      ro = new ResizeObserver(syncBounds);
+      ro.observe(node);
+      if (node.firstElementChild) {
+        observedChild = node.firstElementChild;
+        ro.observe(observedChild);
+      }
+    }
+
     const stop = () => {
       if (!frame) return;
       cancelAnimationFrame(frame);
@@ -73,12 +100,20 @@ export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12,
       stop();
     };
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * node.clientHeight : event.deltaY;
+      if (reduced || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      if (!frame) {
+        if (ro && node.firstElementChild && node.firstElementChild !== observedChild) {
+          if (observedChild) ro.unobserve(observedChild);
+          observedChild = node.firstElementChild;
+          ro.observe(observedChild);
+        }
+        syncBounds();
+      }
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * clientHeight : event.deltaY;
       if (!delta) return;
-      const next = Math.min(max(), Math.max(0, target + delta));
-      if (next === target && (next === 0 || next === max())) return;
+      const limit = maxScroll;
+      const next = Math.min(limit, Math.max(0, target + delta));
+      if (next === target && (next === 0 || next === limit)) return;
       event.preventDefault();
       target = next;
       const now = performance.now();
@@ -89,6 +124,8 @@ export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12,
     node.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       stop();
+      ro?.disconnect();
+      mq?.removeEventListener?.("change", onMq);
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("scroll", onScroll);
     };
