@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft, X } from "lucide-react";
 import {
+  AI_PREF_KEY,
   DEFAULT_TARGET,
   FALLBACK_LANGUAGES,
   languageLabel,
@@ -9,6 +10,118 @@ import {
   type AiLanguage,
   type AiMode,
 } from "@/lib/pikpak/ai-subtitle";
+
+export function AiSubtitlePopover({
+  open,
+  onClose,
+  note = "",
+  count = 0,
+  detected = "",
+  languages,
+}: {
+  open: boolean;
+  onClose: () => void;
+  note?: string;
+  count?: number;
+  detected?: string;
+  languages?: AiLanguage[];
+}) {
+  const [mode, setMode] = useState<AiMode>("off");
+  const [target, setTarget] = useState(DEFAULT_TARGET);
+  const [picking, setPicking] = useState(false);
+  const choices = languages?.length ? languages : FALLBACK_LANGUAGES;
+
+  useEffect(() => {
+    const sync = () => {
+      const pref = readAiPref();
+      setMode(pref.mode);
+      setTarget(pref.target || DEFAULT_TARGET);
+    };
+    sync();
+    window.addEventListener(AI_PREF_KEY, sync);
+    return () => window.removeEventListener(AI_PREF_KEY, sync);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) setPicking(false);
+  }, [open]);
+
+  function choose(next: AiMode, nextTarget = target) {
+    setMode(next);
+    setTarget(nextTarget);
+    setPicking(false);
+    writeAiPref({ mode: next, target: nextTarget });
+  }
+
+  if (!open) return null;
+  const detectedName = detected ? languageLabel(detected) : "";
+  const statusText =
+    mode === "off"
+      ? "已關閉"
+      : note ||
+        (count > 0
+          ? `已生成 ${count} 句${detectedName ? ` · ${detectedName}` : ""}`
+          : mode === "translate"
+            ? "正在連上 PikPak，準備翻譯"
+            : "正在連上 PikPak，準備聽寫");
+
+  return (
+    <div
+      className="absolute right-2 top-12 z-20 w-64 rounded-xl border border-white/15 bg-[#141210]/95 p-3 text-ivory shadow-lg"
+      role="dialog"
+      aria-label="AI 字幕"
+    >
+      <div className="mb-1 flex items-center justify-between">
+        <p className="text-sm font-medium">{picking ? "翻譯語言" : "AI 字幕"}</p>
+        <button
+          type="button"
+          className="grid size-8 place-items-center text-mist"
+          aria-label="關閉"
+          onClick={() => (picking ? setPicking(false) : onClose())}
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+      <p className="mb-2 break-words text-xs text-brass">{statusText}</p>
+      {picking ? (
+        <div className="max-h-48 overflow-y-auto">
+          {choices.map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              className="flex h-10 w-full items-center justify-between text-left text-sm"
+              onClick={() => choose("translate", item.code)}
+            >
+              <span>{languageLabel(item.code, item.name)}</span>
+              {item.code === target ? <Check className="size-4 text-brass" /> : null}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="text-sm">
+          <button type="button" className="flex h-10 w-full items-center" onClick={() => choose("off")}>
+            關閉
+            {mode === "off" ? <Check className="ml-auto size-4 text-brass" /> : null}
+          </button>
+          <button type="button" className="flex h-10 w-full items-center" onClick={() => choose("detect")}>
+            自動偵測語言
+            {mode === "detect" ? <Check className="ml-auto size-4 text-brass" /> : null}
+          </button>
+          <button type="button" className="flex h-10 w-full items-center" onClick={() => choose("translate")}>
+            自動翻譯
+            {mode === "translate" ? <Check className="ml-auto size-4 text-brass" /> : null}
+          </button>
+          <button type="button" className="flex h-9 w-full items-center text-xs text-mist" onClick={() => setPicking(true)}>
+            <span className="mr-2">└</span>
+            {detectedName || "自動偵測"}
+            <span className="mx-1">{">>"}</span>
+            <span className="underline underline-offset-4">{languageLabel(target)}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function AiSubtitleSheet({
   open,
@@ -101,8 +214,13 @@ export function AiSubtitleSetting() {
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("關閉");
   useEffect(() => {
-    const pref = readAiPref();
-    setLabel(pref.mode === "off" ? "關閉" : pref.mode === "detect" ? "自動偵測語言" : `自動翻譯 → ${languageLabel(pref.target)}`);
+    const sync = () => {
+      const pref = readAiPref();
+      setLabel(pref.mode === "off" ? "關閉" : pref.mode === "detect" ? "自動偵測語言" : `自動翻譯 → ${languageLabel(pref.target)}`);
+    };
+    sync();
+    window.addEventListener(AI_PREF_KEY, sync);
+    return () => window.removeEventListener(AI_PREF_KEY, sync);
   }, [open]);
   return (
     <div>
@@ -110,7 +228,7 @@ export function AiSubtitleSetting() {
         <span>AI 字幕</span>
         <span className="text-mist">{label}</span>
       </button>
-      <p className="pb-1 text-xs text-mist">PikPak 即時聽寫。自動翻譯預設成繁體中文。Windows 播放器用 ffmpeg 提前送音訊，瀏覽器播放會跟著畫面出字。</p>
+      <p className="pb-1 text-xs text-mist">PikPak 即時聽寫與翻譯。播放時把聲音送給 PikPak，字幕直接疊在畫面上。</p>
       <AiSubtitleSheet open={open} onClose={() => setOpen(false)} />
     </div>
   );

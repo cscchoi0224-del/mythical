@@ -321,6 +321,7 @@ function writePlaylist(urls, titles, dir) {
 
 let child = null;
 const PIPE = "\\\\.\\pipe\\phoenix-mpv";
+let playerPipe = PIPE;
 let resident = null;
 let chain = Promise.resolve();
 let ipcSeq = 1;
@@ -1406,8 +1407,10 @@ async function appendPlay(body) {
 function play(body) {
   envBody = body || null;
   const withAi = (job) => Promise.resolve(job).then((result) => {
-    if (result?.ok && body?.ai) void armAiSubs(body, ipc);
-    else if (!body?.ai) stopAiSubs();
+    if (result?.ok) {
+      playerPipe = wantSvp(body) ? "\\\\.\\pipe\\mpvpipe" : PIPE;
+      void armAiSubs(body, (command, timeout) => ipc(command, timeout ?? 2500, playerPipe));
+    }
     return result;
   });
   if (body?.fresh) return withAi(playOnce(body));

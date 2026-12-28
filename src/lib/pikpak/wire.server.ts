@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isImage, isVideo } from "@/lib/files";
+import { humanizeSubsrelayError, normalizeNodeUrl } from "@/lib/pikpak/ai-subtitle";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 
 const CLIENT_ID = "YNxT9w7GMdWvEOKa";
@@ -13,6 +14,7 @@ var CLIENT_VERSION = "1.53.2";
 var PACKAGE_NAME = "com.pikcloud.pikpak";
 var USER_HOST = "https://user.mypikpak.net";
 var DRIVE_HOST = "https://api-drive.mypikpak.net";
+var SUBSRELAY_HOSTS = ["https://api-drive.mypikpak.com", "https://api-drive.mypikpak.net"];
 var SALTS = [
 	"SOP04dGzk0TNO7t7t9ekDbAmx+eq0OI1ovEx",
 	"nVBjhYiND4hZ2NCGyV5beamIr7k6ifAsAbl",
@@ -1932,24 +1934,77 @@ function unwrapNode(body) {
 	if (data && (data.url || data.supported_languages || data.source_language || data.quota)) return data;
 	return row;
 }
+async function subsrelayNodeGet(accessToken, gcid) {
+	let lastError = null;
+	for (const host of SUBSRELAY_HOSTS) {
+		try {
+			const res = await fetch(`${host}/subsrelay/v1/node?gcid=${encodeURIComponent(gcid)}`, {
+				method: "GET",
+				cache: "no-store",
+				headers: {
+					Authorization: `Bearer ${accessToken}`,
+					Accept: "application/json"
+				},
+				signal: AbortSignal.timeout(15e3)
+			});
+			return { res, body: await readBody(res) };
+		} catch (error) {
+			lastError = error;
+		}
+	}
+	throw lastError || new Error("network");
+}
 async function aiSubtitleNode(input) {
 	const gcid = fileGcid({ hash: input.gcid });
 	if (!gcid) return fail("api", "這部影片沒有 GCID，不能開 AI 字幕。");
-	const result = await driveGet(input.creds, "/subsrelay/v1/node", "GET:/subsrelay/v1/node", { gcid });
-	if ("ok" in result) return result;
-	const data = unwrapNode(result.body);
+	const ready = await ensureAccess(input.creds);
+	if ("ok" in ready) return ready;
+	let current = ready.creds;
+	let round;
+	try {
+		round = await subsrelayNodeGet(current.accessToken, gcid);
+	} catch {
+		return fail("api", "連不到 PikPak AI 字幕服務，請檢查網路或代理設定。", { creds: current });
+	}
+	if (isAuthProblem(round.res.status, round.body)) {
+		const refreshed = await refreshAccess({
+			...current,
+			accessExpiresAt: 0
+		});
+		if ("ok" in refreshed) return refreshed;
+		current = refreshed.creds;
+		try {
+			round = await subsrelayNodeGet(current.accessToken, gcid);
+		} catch {
+			return fail("api", "連不到 PikPak AI 字幕服務，請檢查網路或代理設定。", { creds: current });
+		}
+	}
+	if (!round.res.ok || !round.body || round.body.error) {
+		const errCode = str(round.body?.error);
+		const errDesc = str(round.body?.error_description) || str(round.body?.message);
+		const authLost = isAuthProblem(round.res.status, round.body);
+		return fail(
+			authLost ? "auth" : "api",
+			humanizeSubsrelayError({
+				code: errCode,
+				description: errDesc,
+				status: round.res.status,
+				inSession: false
+			}),
+			{ creds: current }
+		);
+	}
+	const data = unwrapNode(round.body);
 	const quota = asRecord(data.quota);
 	if (quota?.exceeded === true) {
 		const when = str(quota.next_reset_time);
-		return fail("api", when ? `AI 字幕額度已用完，${when} 之後再試。` : "AI 字幕額度已用完。", { creds: result.creds });
+		return fail("api", when ? `AI 字幕額度已用完，${when} 之後再試。` : "AI 字幕額度已用完。", { creds: current });
 	}
-	const url = str(data.url);
-	let hostOk = false;
-	try {
-		const host = new URL(url).hostname.toLowerCase();
-		hostOk = host.includes("subsrelay");
-	} catch { hostOk = false; }
-	if (!url || !hostOk) return fail("api", "PikPak 沒有給這部影片的 AI 字幕節點。", { creds: result.creds });
+	const rawUrl = str(data.url);
+	const normalizedUrl = normalizeNodeUrl(rawUrl);
+	if (!rawUrl || !normalizedUrl) {
+		return fail("api", rawUrl ? `PikPak 回傳的 AI 字幕節點無法使用（${rawUrl.slice(0, 80)}）。` : "PikPak 沒有給這部影片的 AI 字幕節點。", { creds: current });
+	}
 	const languages = Array.isArray(data.supported_languages) ? data.supported_languages.flatMap((item) => {
 		const row = asRecord(item);
 		const code = str(row?.code) || str(item);
@@ -1958,8 +2013,8 @@ async function aiSubtitleNode(input) {
 	}).slice(0, 80) : [];
 	return {
 		ok: true,
-		creds: result.creds,
-		url,
+		creds: current,
+		url: normalizedUrl,
 		gcid,
 		sourceLanguage: str(data.source_language).slice(0, 32),
 		languages,

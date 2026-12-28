@@ -1,8 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { canonicalGcid } from "@/lib/pikpak/ai-subtitle";
-import { hasAiSession, listenAiSession, openAiSession, pushAiAudio, pushAiControl } from "@/lib/pikpak/ai-session.server";
+import { canonicalGcid, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
+import {
+  hasAiSession,
+  listenAiSession,
+  openAiSession,
+  pushAiAudio,
+  pushAiClock,
+  pushAiControl,
+} from "@/lib/pikpak/ai-session.server";
 
-const CONTROLS = new Set(["seek", "pause", "resume", "finalize", "stop"]);
+const CONTROLS = new Set(["seek", "pause", "resume", "finalize", "stop", "clock"]);
 
 export const Route = createFileRoute("/api/ai-subs")({
   server: {
@@ -27,17 +34,27 @@ export const Route = createFileRoute("/api/ai-subs")({
           const id = String(body.session || "");
           const type = String(body.type || "");
           if (!CONTROLS.has(type)) return Response.json({ ok: false, message: "不認識的指令。" }, { status: 400 });
+          if (type === "clock") {
+            const position = Number(body.position || 0);
+            const paused = body.paused === true;
+            return Response.json({ ok: Number.isFinite(position) ? pushAiClock(id, position, paused) : false });
+          }
           return Response.json({ ok: pushAiControl(id, type as "seek" | "pause" | "resume" | "finalize" | "stop") });
         }
         const gcid = canonicalGcid(String(body.gcid || ""));
         if (!gcid) return Response.json({ ok: false, message: "這部影片沒有 GCID。" }, { status: 400 });
-        const opened = openAiSession({
+        const supportedLanguages = Array.isArray(body.supportedLanguages)
+          ? (body.supportedLanguages as AiLanguage[]).slice(0, 80)
+          : undefined;
+        const opened = await openAiSession({
           nodeUrl: String(body.nodeUrl || ""),
           accessToken: String(body.accessToken || ""),
           gcid,
           fileId: String(body.fileId || "").slice(0, 128),
           mediaId: String(body.mediaId || body.fileId || "").slice(0, 128),
+          mediaUrl: body.mediaUrl ? String(body.mediaUrl) : undefined,
           targetLanguage: String(body.targetLanguage || "").slice(0, 32),
+          supportedLanguages,
         });
         return Response.json(opened, { status: opened.ok ? 200 : 400 });
       },

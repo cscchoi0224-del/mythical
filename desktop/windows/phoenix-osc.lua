@@ -14,7 +14,8 @@ local bar = { x = 0, w = 1 }
 local visible = false
 local dragging = false
 local wheel_preview = nil
-local ui = { panel = nil, list = nil, close = nil, full = nil }
+local ui = { panel = nil, list = nil, close = nil, full = nil, subs = nil, subs_panel = nil }
+local subs_open = false
 local closing = false
 local open_fs = nil
 if o.fullscreen == "yes" then open_fs = true
@@ -42,6 +43,7 @@ end
 local function close_player()
   if closing then return end
   closing = true
+  subs_open = false
   visible = false
   osd:remove()
   later({ "set", "ontop", "no" })
@@ -188,9 +190,75 @@ local function hit(x, y)
   return fallback
 end
 
+local ai_mode = "off"
+local ai_target = "zh-TW"
+local ai_status = "已關閉"
+local ai_langs = {
+  { "zh-TW", "繁體中文" },
+  { "zh-CN", "簡體中文" },
+  { "en-US", "English" },
+  { "ja-JP", "日本語" },
+  { "ko-KR", "韓文" },
+}
+
+local function ai_target_name()
+  for _, item in ipairs(ai_langs) do
+    if item[1] == ai_target then return item[2] end
+  end
+  return "繁體中文"
+end
+
+local function want_path()
+  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
+  return temp .. "\\phoenix-ai-want.txt"
+end
+
+local render
+local function choose_ai(mode, target)
+  ai_mode = mode
+  if target and target ~= "" then ai_target = target end
+  if mode == "off" then ai_status = "已關閉"
+  elseif mode == "detect" then ai_status = "正在套用自動偵測"
+  else ai_status = "正在套用自動翻譯"
+  end
+  local file = io.open(want_path(), "w")
+  if not file then
+    ai_status = "沒有寫入字幕設定"
+    if visible and render then render() end
+    return
+  end
+  file:write(ai_mode .. "|" .. ai_target)
+  file:close()
+  if visible and render then render() end
+end
+
+local function status_path()
+  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
+  return temp .. "\\phoenix-ai-status.txt"
+end
+
+local function pull_status()
+  local file = io.open(status_path(), "rb")
+  if not file then return end
+  local text = file:read("*a") or ""
+  file:close()
+  local mode, status = text:match("^([^\t]+)\t([^\r\n]+)")
+  if not status or status == "" or status == ai_status then return end
+  ai_status = status
+  if mode == "off" or mode == "detect" or mode == "translate" then ai_mode = mode end
+  if visible and render then render() end
+end
+
+mp.register_script_message("phoenix-ai-status", function(status, mode)
+  if status and status ~= "" then ai_status = status end
+  if mode == "off" or mode == "detect" or mode == "translate" then ai_mode = mode end
+  if visible and render then render() end
+end)
+
+mp.add_periodic_timer(0.4, pull_status)
 local embedded = false
 local sized = { w = 0, h = 0 }
-local function render()
+function render()
   if not visible then
     osd:remove()
     return
@@ -283,6 +351,7 @@ local function render()
   local edge = 28
   local close_x = w - edge - size
   local full_x = full and (close_x - gap - size) or close_x
+  local sub_x = full_x - gap - size
   local top_y = edge
   local function corner_marks(outward)
     local r = 2.6
@@ -312,6 +381,26 @@ local function render()
     end
     zones[#zones + 1] = { x = x - 10, y = top_y - 10, w = size + 20, h = size + 20, fn = fn }
   end
+  local function caption_icon()
+    local x, y, wdt, hgt, thick = 16, 22, 40, 26, 1.7
+    return {
+      capsule(x, y, x + wdt, y, thick),
+      capsule(x + wdt, y, x + wdt, y + hgt, thick),
+      capsule(x + wdt, y + hgt, x, y + hgt, thick),
+      capsule(x, y + hgt, x, y, thick),
+      capsule(x + 8, y + 9, x + wdt - 8, y + 9, 1.4),
+      capsule(x + 8, y + 17, x + wdt - 16, y + 17, 1.4),
+    }
+  end
+  if ai_mode ~= "off" then
+    parts[#parts + 1] = draw(circle_box(size + 6), sub_x - 3, top_y - 3, c.brass, "66")
+  end
+  chrome_button(sub_x, {}, function() subs_open = not subs_open end)
+  local ink = (subs_open or ai_mode ~= "off") and c.brass or c.text
+  for _, path in ipairs(caption_icon()) do
+    parts[#parts + 1] = draw(path, sub_x, top_y, ink, "00")
+  end
+  ui.subs = { x = sub_x, y = top_y, w = size, h = size }
   chrome_button(full_x, corner_marks(not full), function() mp.command("cycle fullscreen") end)
   ui.full = { x = full_x, y = top_y, w = size, h = size }
   if full then
@@ -325,6 +414,38 @@ local function render()
     ui.close = { x = close_x, y = top_y, w = size, h = size }
   else
     ui.close = nil
+  end
+
+  ui.subs_panel = nil
+  if subs_open then
+    local pw, ph = 320, 252
+    local px = math.min(w - pw - 16, math.max(16, sub_x + size - pw))
+    local py = top_y + size + 12
+    if py + ph > h - 16 then py = math.max(16, h - ph - 16) end
+    ui.subs_panel = { x = px, y = py, w = pw, h = ph }
+    parts[#parts + 1] = draw(round_rect(pw, ph, 18), px, py, c.panel, "18")
+    zones[#zones + 1] = { x = px, y = py, w = pw, h = ph, fn = function() end }
+    parts[#parts + 1] = label("AI 字幕", px + 18, py + 16, 22, c.text, 7)
+    parts[#parts + 1] = label(clip(ai_status, 24), px + 18, py + 48, 16, c.brass, 7)
+    local function choice(text, y, on, fn)
+      parts[#parts + 1] = label(text, px + 18, y, 20, on and c.brass or c.text, 7)
+      if on then parts[#parts + 1] = label("●", px + pw - 32, y, 18, c.brass, 7) end
+      zones[#zones + 1] = { x = px + 8, y = y - 4, w = pw - 16, h = 32, fn = fn }
+    end
+    choice("關閉", py + 86, ai_mode == "off", function() choose_ai("off") end)
+    choice("自動偵測語言", py + 120, ai_mode == "detect", function() choose_ai("detect") end)
+    choice("自動翻譯", py + 154, ai_mode == "translate", function() choose_ai("translate", ai_target) end)
+    parts[#parts + 1] = label("翻譯  " .. ai_target_name(), px + 18, py + 194, 18, c.dim, 7)
+    zones[#zones + 1] = {
+      x = px + 8, y = py + 188, w = pw - 16, h = 36,
+      fn = function()
+        local next_at = 1
+        for index, item in ipairs(ai_langs) do
+          if item[1] == ai_target then next_at = index % #ai_langs + 1 end
+        end
+        choose_ai("translate", ai_langs[next_at][1])
+      end,
+    }
   end
 
   local time_x = x0 + 146
@@ -403,11 +524,11 @@ local function cursor_over_chrome()
   local w, h = mp.get_osd_size()
   if not x or not w or w < 80 or not h or h < 80 then return false end
   if y >= h - 36 or x >= w - 28 then return true end
-  if y <= 130 and x >= w - 230 then return true end
+  if y <= 130 and x >= w - 310 then return true end
   local function over(box)
     return box and x >= box.x - 6 and x <= box.x + box.w + 6 and y >= box.y - 6 and y <= box.y + box.h + 6
   end
-  return over(ui.panel) or over(ui.list) or over(ui.close) or over(ui.full)
+  return over(ui.panel) or over(ui.list) or over(ui.close) or over(ui.full) or over(ui.subs) or over(ui.subs_panel)
 end
 
 local drawn = 0
@@ -458,7 +579,7 @@ mp.register_script_message("phoenix-embed", function()
 end)
 
 local function sync()
-  if dragging then
+  if subs_open or dragging then
     visible = true
     render()
     return
@@ -580,7 +701,7 @@ mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
 end)
 
 mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
-  if embedded then return end
+  if embedded or subs_open then return end
   if dragging then mp.commandv("script-message", "phoenix-scrub", "end") end
   dragging = false
   visible = false

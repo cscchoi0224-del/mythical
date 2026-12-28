@@ -1,14 +1,90 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import http from "node:http";
+import net from "node:net";
+import { createRequire } from "node:module";
 import test from "node:test";
-import { buildStartMessage, cuesToSrt, encodeAudioFrame, languageLabel, mergeCue, normalizeNodeUrl, parseServerMessage } from "./ai-subtitle.ts";
+import {
+  buildStartMessage,
+  cuesToSrt,
+  encodeAudioFrame,
+  feedDecision,
+  humanizeSubsrelayError,
+  isPikpakMediaUrl,
+  languageLabel,
+  mergeCue,
+  normalizeNodeUrl,
+  parseServerMessage,
+  resolveTargetLanguage,
+} from "./ai-subtitle.ts";
+import { openRelaySocket } from "./subsrelay-socket.server.ts";
 
-test("node url is rewritten onto mypikpak and must be subsrelay", () => {
-  assert.equal(
-    normalizeNodeUrl("wss://a1.subsrelay.pikpakdrive.com/v1"),
-    "wss://a1.subsrelay.mypikpak.com/v1",
+const require = createRequire(import.meta.url);
+const desktopAiSubs = require("../../../desktop/windows/ai-subs.cjs");
+
+function wsServerFrame(opcode: number, payload: Buffer, fin = true) {
+  const len = payload.length;
+  const head = len < 126 ? Buffer.alloc(2) : Buffer.alloc(4);
+  head[0] = (fin ? 0x80 : 0x00) | opcode;
+  if (len < 126) head[1] = len;
+  else {
+    head[1] = 126;
+    head.writeUInt16BE(len, 2);
+  }
+  return Buffer.concat([head, payload]);
+}
+
+function acceptWebSocket(req: http.IncomingMessage, socket: net.Socket) {
+  const key = String(req.headers["sec-websocket-key"] || "");
+  const accept = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+  socket.write(
+    "HTTP/1.1 101 Switching Protocols\r\n" +
+      "Upgrade: websocket\r\n" +
+      "Connection: Upgrade\r\n" +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
   );
-  assert.equal(normalizeNodeUrl("https://evil.example/v1"), "");
+}
+
+test("node url allows PikPak domains, preserves ports/paths, and rejects untrusted hosts", () => {
+  assert.equal(normalizeNodeUrl("wss://a1.subsrelay.pikpakdrive.com/v1"), "wss://a1.subsrelay.mypikpak.com/v1");
+  assert.equal(normalizeNodeUrl("wss://subsrelay.mypikpak.com/subsrelay/v1/stream"), "wss://subsrelay.mypikpak.com/subsrelay/v1/stream");
+  assert.equal(normalizeNodeUrl("wss://subsrelay-sg.mypikpak.com:8443/subsrelay/v1/stream?k=1"), "wss://subsrelay-sg.mypikpak.com:8443/subsrelay/v1/stream?k=1");
+  assert.equal(normalizeNodeUrl("https://api-drive.mypikpak.com/subsrelay/v1/stream"), "wss://api-drive.mypikpak.com/subsrelay/v1/stream");
   assert.equal(normalizeNodeUrl("ws://a1.subsrelay.mypikpak.com/v1"), "wss://a1.subsrelay.mypikpak.com/v1");
+  assert.equal(normalizeNodeUrl("https://evil.example/v1"), "");
+  assert.equal(desktopAiSubs.normalizeNodeUrl("wss://subsrelay-sg.mypikpak.com/subsrelay/v1/stream"), "wss://subsrelay-sg.mypikpak.com/subsrelay/v1/stream");
+  assert.equal(isPikpakMediaUrl("https://dl-sg.mypikpak.com/download/video.mp4"), "https://dl-sg.mypikpak.com/download/video.mp4");
+  assert.equal(isPikpakMediaUrl("http://127.0.0.1/secret"), "");
+});
+
+test("resolveTargetLanguage maps locale tags to server supported_languages", () => {
+  const shortCodes = [
+    { code: "zh", name: "Chinese" },
+    { code: "en", name: "English" },
+    { code: "ja", name: "Japanese" },
+    { code: "ko", name: "Korean" },
+  ];
+  assert.equal(resolveTargetLanguage("zh-TW", shortCodes), "zh");
+  assert.equal(resolveTargetLanguage("en-US", shortCodes), "en");
+  assert.equal(resolveTargetLanguage("ja-JP", shortCodes), "ja");
+  assert.equal(resolveTargetLanguage("", shortCodes), "");
+
+  const regionalCodes = [
+    { code: "zh-TW", name: "繁體中文" },
+    { code: "zh-CN", name: "簡體中文" },
+  ];
+  assert.equal(resolveTargetLanguage("zh-TW", regionalCodes), "zh-TW");
+  assert.equal(desktopAiSubs.resolveTargetLanguage("zh-TW", shortCodes), "zh");
+  assert.equal(desktopAiSubs.resolveTargetLanguage("zh-TW", regionalCodes), "zh-TW");
+});
+
+test("humanizeSubsrelayError surfaces actionable messages for PikPak refusal codes", () => {
+  assert.match(humanizeSubsrelayError({ code: "vip_required", status: 403 }), /會員/);
+  assert.match(humanizeSubsrelayError({ code: "quota_exceeded", status: 429, inSession: false }), /其他裝置/);
+  assert.match(humanizeSubsrelayError({ code: "quota_exceeded", inSession: true }), /額度已用完/);
+  assert.match(humanizeSubsrelayError({ code: "unauthenticated", status: 401 }), /重新登入/);
+  assert.match(humanizeSubsrelayError({ code: "bad_start", description: "unsupported language" }), /unsupported language/);
+  assert.match(desktopAiSubs.humanizeError({ code: "vip_required", status: 403 }), /會員/);
 });
 
 test("start message asks for original speech or a target language", () => {
@@ -51,6 +127,12 @@ test("server tokens become one cue and quota stop is recognized", () => {
   if (stop?.type === "stop") assert.equal(stop.quotaExceeded, true);
 });
 
+test("feedDecision enforces lead pacing and seek detection", () => {
+  assert.equal(feedDecision({ playbackMs: 1000, originMs: 0, sentMs: 3000 }), "run");
+  assert.equal(feedDecision({ playbackMs: 1000, originMs: 0, sentMs: 12000 }), "hold");
+  assert.equal(feedDecision({ playbackMs: 25000, originMs: 0, sentMs: 3000 }), "seek");
+});
+
 test("language labels match the PikPak sheet", () => {
   assert.equal(languageLabel("en-US"), "English (United States)");
   assert.equal(languageLabel("zh-TW"), "繁體中文");
@@ -60,4 +142,177 @@ test("language labels match the PikPak sheet", () => {
   assert.equal(cues.length, 1);
   assert.equal(cues[0]?.text, "你好");
   assert.match(cuesToSrt(cues), /你好/);
+});
+
+test("openRelaySocket handles fragmented frames, redirects, HTTP refusal JSON, and proxy CONNECT", async () => {
+  const received: string[] = [];
+  let sawAuth = "";
+  let sawOrigin: string | undefined = "not-called";
+
+  const openSockets = new Set<net.Socket>();
+  const server = http.createServer((req, res) => {
+    if (req.url?.startsWith("/subsrelay/v1/node")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          url: `ws://127.0.0.1:${(server.address() as net.AddressInfo).port}/subsrelay/v1/stream`,
+          source_language: "ja",
+          supported_languages: [{ code: "zh", name: "Chinese" }],
+          quota: { exceeded: false, limit: 3600, usage: 10, next_reset_time: "" },
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  server.on("upgrade", (req, rawSocket) => {
+    const socket = rawSocket as net.Socket;
+    openSockets.add(socket);
+    socket.once("close", () => openSockets.delete(socket));
+    if (req.url === "/redirect") {
+      socket.end("HTTP/1.1 302 Found\r\nLocation: /subsrelay/v1/stream\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    if (req.url === "/vip-refuse") {
+      const body = JSON.stringify({ error: "vip_required", error_description: "VIP required" });
+      socket.end(
+        `HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+      );
+      return;
+    }
+    sawAuth = String(req.headers.authorization || "");
+    sawOrigin = req.headers.origin;
+    acceptWebSocket(req, socket);
+    // Send a fragmented text message across 2 frames with an interleaved ping.
+    const msg = JSON.stringify({ type: "tokens", tokens: [{ text: "測試字幕", start_ms: 100, end_ms: 900, language: "zh" }] });
+    const buf = Buffer.from(msg, "utf8");
+    const mid = Math.floor(buf.length / 2);
+    socket.write(wsServerFrame(0x1, buf.subarray(0, mid), false));
+    socket.write(wsServerFrame(0x9, Buffer.from("hi"), true));
+    socket.write(wsServerFrame(0x0, buf.subarray(mid), true));
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as net.AddressInfo;
+
+  // Local HTTP CONNECT proxy server
+  let proxyTunnels = 0;
+  const proxy = http.createServer();
+  proxy.on("connect", (req, clientSocket, head) => {
+    proxyTunnels += 1;
+    openSockets.add(clientSocket as net.Socket);
+    clientSocket.once("close", () => openSockets.delete(clientSocket as net.Socket));
+    const [host, p] = String(req.url || "").split(":");
+    const upstream = net.connect(Number(p), host, () => {
+      openSockets.add(upstream);
+      upstream.once("close", () => openSockets.delete(upstream));
+      clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length) upstream.write(head);
+      upstream.pipe(clientSocket);
+      clientSocket.pipe(upstream);
+    });
+    upstream.on("error", () => clientSocket.destroy());
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const proxyPort = (proxy.address() as net.AddressInfo).port;
+
+  try {
+    // 1. Redirect + fragmented WebSocket frame + no Origin header + Bearer auth
+    const gotMessage = new Promise<string>((resolve, reject) => {
+      const sock = openRelaySocket(
+        `ws://127.0.0.1:${port}/redirect`,
+        "tok-1234567890",
+        {
+          onText(text) {
+            received.push(text);
+            sock.close();
+            resolve(text);
+          },
+          onClose() {},
+          onError(err) {
+            reject(err);
+          },
+        },
+        { proxyUrl: "" },
+      );
+      void sock.ready.catch(reject);
+    });
+    const text = await gotMessage;
+    assert.equal(sawAuth, "Bearer tok-1234567890");
+    assert.equal(sawOrigin, undefined);
+    const parsed = parseServerMessage(text);
+    assert.equal(parsed?.type, "cue");
+    if (parsed?.type === "cue") assert.equal(parsed.cue.text, "測試字幕");
+
+    // 2. HTTP 403 JSON refusal parses code + description
+    await assert.rejects(
+      async () => {
+        const sock = openRelaySocket(
+          `ws://127.0.0.1:${port}/vip-refuse`,
+          "tok-1234567890",
+          { onText() {}, onClose() {}, onError() {} },
+          { proxyUrl: "" },
+        );
+        await sock.ready;
+      },
+      (err: Error & { status?: number; code?: string }) => err.status === 403 && err.code === "vip_required",
+    );
+
+    // 3. HTTP CONNECT proxy tunneling works for both server socket and desktop socket + fetchNode
+    const viaProxy = new Promise<string>((resolve, reject) => {
+      const sock = openRelaySocket(
+        `ws://127.0.0.1:${port}/subsrelay/v1/stream`,
+        "tok-proxy-12345",
+        {
+          onText(t) {
+            sock.close();
+            resolve(t);
+          },
+          onClose() {},
+          onError(err) {
+            reject(err);
+          },
+        },
+        { proxyUrl: `http://127.0.0.1:${proxyPort}` },
+      );
+      void sock.ready.catch(reject);
+    });
+    assert.match(await viaProxy, /測試字幕/);
+    assert.ok(proxyTunnels >= 1);
+
+    const desktopNode = await desktopAiSubs.fetchNode("A".repeat(40), "tok-desktop-123", {
+      hosts: [`http://127.0.0.1:${port}`],
+      proxyUrl: `http://127.0.0.1:${proxyPort}`,
+      allowAnyHost: true,
+    });
+    assert.equal(desktopNode.sourceLanguage, "ja");
+    assert.deepEqual(desktopNode.supportedLanguages, [{ code: "zh", name: "Chinese" }]);
+
+    const desktopMsg = new Promise<string>((resolve, reject) => {
+      const sock = desktopAiSubs.openSocket(
+        desktopNode.nodeUrl,
+        "tok-desktop-123",
+        {
+          onText(t: string) {
+            sock.close();
+            resolve(t);
+          },
+          onError(err: Error) {
+            reject(err);
+          },
+        },
+        { proxyUrl: `http://127.0.0.1:${proxyPort}` },
+      );
+      void sock.ready.catch(reject);
+    });
+    assert.match(await desktopMsg, /測試字幕/);
+  } finally {
+    for (const sock of openSockets) sock.destroy();
+    server.closeAllConnections?.();
+    proxy.closeAllConnections?.();
+    server.close();
+    proxy.close();
+  }
 });

@@ -1,83 +1,100 @@
 import { withAppPrefix } from "@/lib/prefix";
-import { AUDIO_SAMPLE_RATE, readAiPref, type AiCue } from "@/lib/pikpak/ai-subtitle";
+import { readAiPref, resolveTargetLanguage, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
 import { pikpakAiNode } from "@/lib/pikpak/fns";
 import type { Creds } from "@/lib/pikpak/types";
+import { useShelf } from "@/lib/shelf";
 
 type Handlers = {
   onCue: (cue: AiCue) => void;
   onDetected: (code: string) => void;
   onNote: (message: string) => void;
+  onLanguages?: (languages: AiLanguage[]) => void;
 };
-
-function downsample(input: Float32Array, fromRate: number) {
-  const ratio = fromRate / AUDIO_SAMPLE_RATE;
-  const length = Math.max(0, Math.floor(input.length / ratio));
-  const out = new Int16Array(length);
-  for (let i = 0; i < length; i += 1) {
-    const sample = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)] || 0));
-    out[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-  }
-  return out;
-}
 
 export function attachLiveAi(
   video: HTMLVideoElement,
-  input: { creds?: Creds | null; gcid?: string; fileId?: string; mediaId?: string },
+  input: { creds?: Creds | null; gcid?: string; fileId?: string; mediaId?: string; url?: string },
   handlers: Handlers,
 ) {
   const pref = readAiPref();
   const creds = input.creds;
   const gcid = input.gcid || "";
   const fileId = input.fileId || "";
-  if (pref.mode === "off" || !creds || !gcid || !fileId) return () => {};
+  const mediaUrl = input.url || "";
+  if (pref.mode === "off") return () => {};
+  if (!creds) {
+    handlers.onNote("還沒登入 PikPak。");
+    return () => {};
+  }
+  if (!gcid || !fileId || !mediaUrl) {
+    handlers.onNote(!gcid ? "這部影片沒有 GCID，不能開 AI 字幕。" : "這部影片沒有可送給 PikPak 的直鏈。");
+    return () => {};
+  }
+
   let stopped = false;
   let session = "";
-  let audio: AudioContext | null = null;
   let stream: EventSource | null = null;
-  const cleanups: Array<() => void> = [];
+  let clockTimer = 0;
+  let gotError = false;
 
-  const control = (type: string) => {
+  const sendControl = (type: string, extra: Record<string, unknown> = {}) => {
     if (!session || stopped) return;
     void fetch(withAppPrefix("/api/ai-subs?op=control"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ session, type }),
+      body: JSON.stringify({ session, type, ...extra }),
     }).catch(() => {});
   };
+
+  const syncClock = () => {
+    sendControl("clock", {
+      position: Math.round((video.currentTime || 0) * 1000),
+      paused: video.paused,
+    });
+  };
+
+  const onPause = () => syncClock();
+  const onPlay = () => syncClock();
+  const onSeek = () => syncClock();
+  video.addEventListener("pause", onPause);
+  video.addEventListener("play", onPlay);
+  video.addEventListener("seeked", onSeek);
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    control("stop");
-    stream?.close();
-    for (const fn of cleanups) fn();
-    try {
-      void audio?.close();
-    } catch {
-      /* already closed */
-    }
-  };
-
-  const onPause = () => control("pause");
-  const onPlay = () => control("resume");
-  const onSeek = () => control("seek");
-  video.addEventListener("pause", onPause);
-  video.addEventListener("play", onPlay);
-  video.addEventListener("seeked", onSeek);
-  cleanups.push(() => {
+    window.clearInterval(clockTimer);
     video.removeEventListener("pause", onPause);
     video.removeEventListener("play", onPlay);
     video.removeEventListener("seeked", onSeek);
-  });
+    if (session) {
+      void fetch(withAppPrefix("/api/ai-subs?op=control"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ session, type: "stop" }),
+      }).catch(() => {});
+    }
+    stream?.close();
+  };
+
+  clockTimer = window.setInterval(syncClock, 700);
+  handlers.onNote(pref.mode === "translate" ? "正在連上 PikPak，準備翻譯…" : "正在連上 PikPak，準備聽寫…");
 
   void (async () => {
     const node = await pikpakAiNode({ data: { creds, gcid } });
     if (stopped) return;
+    if (node?.creds) useShelf.getState().setCreds(node.creds);
     if (!node?.ok || !node.url) {
-      handlers.onNote(node?.message || "沒有打開 AI 字幕。");
+      handlers.onNote(node?.message || "沒有打開 PikPak AI 字幕。");
       return;
     }
     if (node.sourceLanguage) handlers.onDetected(String(node.sourceLanguage));
+    const languages = Array.isArray(node.languages) ? (node.languages as AiLanguage[]) : [];
+    if (languages.length) handlers.onLanguages?.(languages);
+
+    const requestedTarget = pref.mode === "translate" ? pref.target : "";
+    const resolvedTarget = resolveTargetLanguage(requestedTarget, languages);
+
     const opened = await fetch(withAppPrefix("/api/ai-subs?op=open"), {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -87,68 +104,49 @@ export function attachLiveAi(
         gcid,
         fileId,
         mediaId: input.mediaId || fileId,
-        targetLanguage: pref.mode === "translate" ? pref.target : "",
+        mediaUrl,
+        targetLanguage: resolvedTarget,
+        supportedLanguages: languages,
       }),
     })
       .then((response) => response.json())
       .catch(() => null);
     if (stopped) return;
     if (!opened?.ok || !opened.id) {
-      handlers.onNote(opened?.message || "AI 字幕連線沒有建立。");
+      handlers.onNote(opened?.message || "PikPak AI 字幕沒有連上。");
       return;
     }
     session = String(opened.id);
+    handlers.onNote(pref.mode === "translate" ? "PikPak 正在翻譯字幕" : "PikPak 正在聽寫");
     stream = new EventSource(withAppPrefix(`/api/ai-subs?session=${encodeURIComponent(session)}`));
     stream.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
         if (payload?.type === "cue" && payload.cue?.text) {
+          gotError = false;
           handlers.onCue(payload.cue as AiCue);
           if (payload.cue.language) handlers.onDetected(String(payload.cue.language));
-        } else if (payload?.type === "stop" && payload.quotaExceeded) handlers.onNote("AI 字幕額度已用完。");
-        else if (payload?.type === "error" && payload.recoverable === false) handlers.onNote(payload.description || "AI 字幕中斷。");
+          handlers.onNote("");
+        } else if (payload?.type === "stop" && payload.quotaExceeded) {
+          gotError = true;
+          handlers.onNote("AI 字幕額度已用完。");
+        } else if (payload?.type === "error" && payload.description) {
+          if (payload.recoverable === false) gotError = true;
+          handlers.onNote(String(payload.description));
+        }
       } catch {
-        /* ignore a bad event */
+        /* ignore malformed event */
       }
     };
-    const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream }).captureStream
-      || (video as HTMLVideoElement & { mozCaptureStream?: () => MediaStream }).mozCaptureStream;
-    const captured = capture?.call(video);
-    if (!captured || !captured.getAudioTracks().length) {
-      handlers.onNote("這個瀏覽器抓不到音軌。Windows 版會改用 ffmpeg 送音訊。");
-      return;
-    }
-    audio = new AudioContext();
-    const source = audio.createMediaStreamSource(captured);
-    const processor = audio.createScriptProcessor(4096, 2, 1);
-    const mute = audio.createGain();
-    mute.gain.value = 0;
-    source.connect(processor);
-    processor.connect(mute);
-    mute.connect(audio.destination);
-    cleanups.push(() => {
-      processor.disconnect();
-      source.disconnect();
-    });
-    processor.onaudioprocess = (event) => {
-      if (stopped || !session || video.paused) return;
-      const left = event.inputBuffer.getChannelData(0);
-      const right = event.inputBuffer.numberOfChannels > 1 ? event.inputBuffer.getChannelData(1) : left;
-      const mixed = new Float32Array(left.length);
-      for (let i = 0; i < left.length; i += 1) mixed[i] = ((left[i] || 0) + (right[i] || 0)) / 2;
-      const pcm = downsample(mixed, event.inputBuffer.sampleRate);
-      if (!pcm.length) return;
-      const bufferMs = (event.inputBuffer.length / event.inputBuffer.sampleRate) * 1000;
-      const position = Math.max(0, Math.round(video.currentTime * 1000 - bufferMs));
-      const bytes = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
-      void fetch(withAppPrefix(`/api/ai-subs?op=audio&session=${encodeURIComponent(session)}&position=${position}`), {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: bytes,
-      }).catch(() => {});
+    stream.onerror = () => {
+      if (stopped || gotError) return;
+      if (stream?.readyState === EventSource.CLOSED) {
+        handlers.onNote("PikPak AI 字幕連線已中斷。");
+      }
     };
+    syncClock();
   })().catch(() => {
-    if (!stopped) handlers.onNote("AI 字幕沒有連上。");
+    if (!stopped) handlers.onNote("PikPak AI 字幕沒有連上。");
   });
 
   return stop;

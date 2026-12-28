@@ -29,7 +29,7 @@ export type DesktopPlayBody = {
   dlssNetwork?: "a" | "b";
   dlssMask?: boolean;
   ai?: {
-    mode: "detect" | "translate";
+    mode: "off" | "detect" | "translate";
     nodeUrl: string;
     accessToken: string;
     gcid: string;
@@ -38,6 +38,8 @@ export type DesktopPlayBody = {
     url: string;
     targetLanguage: string;
     sourceLanguage?: string;
+    supportedLanguages?: { code: string; name: string }[];
+    error?: string;
   } | null;
 };
 

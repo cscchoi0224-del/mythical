@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Captions, X } from "lucide-react";
-import { AiSubtitleSheet } from "@/components/library/AiSubtitleSheet";
+import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { MediaVideo } from "@/components/media-video";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
-import { mergeCue, readAiPref, type AiCue } from "@/lib/pikpak/ai-subtitle";
+import { AI_PREF_KEY, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
 import { useShelf } from "@/lib/shelf";
 
 type PlayItem = { url: string; title?: string; blob?: boolean; fileId?: string; gcid?: string; mediaId?: string };
@@ -24,38 +24,53 @@ export function WebPlayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [sheet, setSheet] = useState(false);
   const [cues, setCues] = useState<AiCue[]>([]);
+  const [count, setCount] = useState(0);
   const [line, setLine] = useState("");
   const [detected, setDetected] = useState("");
+  const [languages, setLanguages] = useState<AiLanguage[]>([]);
   const [note, setNote] = useState("");
-  const [modeLabel, setModeLabel] = useState("關閉");
+  const [prefTick, setPrefTick] = useState(0);
 
   useEffect(() => {
-    const pref = readAiPref();
-    setModeLabel(pref.mode === "off" ? "關閉" : pref.mode === "detect" ? "自動偵測" : "自動翻譯");
+    const bump = () => setPrefTick((n) => n + 1);
+    window.addEventListener(AI_PREF_KEY, bump);
+    return () => window.removeEventListener(AI_PREF_KEY, bump);
+  }, []);
+
+  useEffect(() => {
     setCues([]);
+    setCount(0);
     setLine("");
     setNote("");
     setDetected("");
-  }, [item?.url, sheet]);
+  }, [item?.url, prefTick]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !item || sheet) return;
+    if (!video || !item) return;
     const bag: AiCue[] = [];
-    return attachLiveAi(video, { creds, gcid: item.gcid, fileId: item.fileId, mediaId: item.mediaId }, {
-      onCue(cue) {
-        mergeCue(bag, cue);
-        setCues(bag.slice());
-        setLine(cue.text);
+    return attachLiveAi(
+      video,
+      { creds, gcid: item.gcid, fileId: item.fileId, mediaId: item.mediaId, url: item.url },
+      {
+        onCue(cue) {
+          mergeCue(bag, cue);
+          setCues(bag.slice());
+          setCount(bag.length);
+          setLine(cue.text);
+        },
+        onDetected(code) {
+          setDetected(code);
+        },
+        onLanguages(list) {
+          setLanguages(list);
+        },
+        onNote(message) {
+          setNote(message);
+        },
       },
-      onDetected(code) {
-        setDetected(code);
-      },
-      onNote(message) {
-        setNote(message);
-      },
-    });
-  }, [item, creds, sheet]);
+    );
+  }, [item, creds, prefTick]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -75,11 +90,6 @@ export function WebPlayer({
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <p className="min-w-0 truncate text-sm text-ivory">{item.title || "影片"}</p>
         <div className="flex items-center gap-1">
-          <button type="button" className="flex h-11 items-center gap-1 rounded-lg px-2 text-sm text-ivory" onClick={() => setSheet(true)}>
-            <Captions className="size-5" />
-            AI 字幕
-            <span className="text-mist">{modeLabel}</span>
-          </button>
           <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-ivory" aria-label="關閉" onClick={onClose}>
             <X className="size-5" />
           </button>
@@ -108,12 +118,21 @@ export function WebPlayer({
             if (index + 1 < items.length) onIndex(index + 1);
           }}
         />
+        <button
+          type="button"
+          className="absolute right-3 top-3 flex h-10 items-center gap-1 rounded-lg bg-black/70 px-3 text-sm text-white"
+          onClick={() => setSheet((open) => !open)}
+        >
+          <Captions className="size-4" />
+          字幕
+        </button>
+        <AiSubtitlePopover open={sheet} note={note} count={count} detected={detected} languages={languages} onClose={() => setSheet(false)} />
         {line ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 text-center text-lg font-medium text-white" style={{ textShadow: "0 1px 2px #000, 0 0 8px #000" }}>
             {line}
           </p>
         ) : null}
-        {note ? <p className="absolute left-4 top-3 max-w-[80%] rounded bg-black/70 px-2 py-1 text-xs text-ivory">{note}</p> : null}
+        {note && !sheet ? <p className="absolute left-4 top-3 max-w-[70%] rounded bg-black/70 px-2 py-1 text-xs text-ivory">{note}</p> : null}
       </div>
       {items.length > 1 ? (
         <div className="flex items-center gap-2 px-4 py-3">
@@ -126,7 +145,6 @@ export function WebPlayer({
           <p className="text-sm text-mist">{`${index + 1} / ${items.length}`}</p>
         </div>
       ) : null}
-      <AiSubtitleSheet open={sheet} onClose={() => setSheet(false)} detected={detected} />
     </div>
   );
 }
