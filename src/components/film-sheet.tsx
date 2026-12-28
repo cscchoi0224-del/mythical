@@ -4,7 +4,7 @@ import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { pikpakDetail, pikpakShareFile } from "@/lib/pikpak/fns";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
-import { AI_PREF_KEY, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
+import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
 import { picturePayload, useShelf } from "@/lib/shelf";
 import { MediaVideo } from "@/components/media-video";
 import { desktopBridge, desktopPlay } from "@/lib/desktop";
@@ -146,11 +146,13 @@ export function FilmSheet({
   const [detected, setDetected] = useState("");
   const [languages, setLanguages] = useState<AiLanguage[]>([]);
   const [prefTick, setPrefTick] = useState(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const cuesRef = useRef<AiCue[]>([]);
   const creds = useShelf((state) => state.creds);
 
   useEffect(() => {
     const bump = () => {
+      cuesRef.current = [];
       setPrefTick((n) => n + 1);
       setAiCount(0);
       setAiLine("");
@@ -162,11 +164,16 @@ export function FilmSheet({
   }, []);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !current) return;
+    if (!videoEl || !current) return;
     const bag: AiCue[] = [];
-    return attachLiveAi(
-      video,
+    cuesRef.current = bag;
+    const onSeeked = () => {
+      cutCues(bag, (videoEl.currentTime || 0) * 1000);
+      setAiLine(cueAt(bag, (videoEl.currentTime || 0) * 1000));
+    };
+    videoEl.addEventListener("seeked", onSeeked);
+    const detach = attachLiveAi(
+      videoEl,
       {
         creds,
         gcid: detail.hash,
@@ -178,7 +185,7 @@ export function FilmSheet({
         onCue(cue) {
           mergeCue(bag, cue);
           setAiCount(bag.length);
-          setAiLine(cue.text);
+          setAiLine(cueAt(bag, (videoEl.currentTime || 0) * 1000));
           setAiNote("");
         },
         onDetected: setDetected,
@@ -186,7 +193,26 @@ export function FilmSheet({
         onNote: setAiNote,
       },
     );
-  }, [creds, current?.id, current?.url, detail.hash, detail.id, prefTick]);
+    return () => {
+      videoEl.removeEventListener("seeked", onSeeked);
+      detach();
+    };
+  }, [videoEl, creds, current?.id, current?.url, detail.hash, detail.id, prefTick]);
+
+  useEffect(() => {
+    if (!videoEl) return;
+    const tick = () => {
+      setAiLine(cueAt(cuesRef.current, (videoEl.currentTime || 0) * 1000));
+    };
+    videoEl.addEventListener("timeupdate", tick);
+    videoEl.addEventListener("seeked", tick);
+    const timer = window.setInterval(tick, 150);
+    return () => {
+      window.clearInterval(timer);
+      videoEl.removeEventListener("timeupdate", tick);
+      videoEl.removeEventListener("seeked", tick);
+    };
+  }, [videoEl, current?.url]);
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/80 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={detail.name || "影片"}>
@@ -205,8 +231,8 @@ export function FilmSheet({
             <div className="overflow-hidden rounded-xl bg-ink">
               {current ? (
                 <div className="relative">
-                  <MediaVideo url={current.url} className="aspect-video w-full bg-black" poster={detail.thumbnailLink ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(detail.thumbnailLink)}`) : undefined} onVideo={(node) => { videoRef.current = node; }} />
-                  {aiLine ? <p className="pointer-events-none absolute inset-x-4 bottom-3 text-center text-base font-medium text-white" style={{ textShadow: "0 1px 2px #000, 0 0 8px #000" }}>{aiLine}</p> : null}
+                  <MediaVideo url={current.url} className="aspect-video w-full bg-black" poster={detail.thumbnailLink ? withAppPrefix(`/api/thumb?u=${encodeURIComponent(detail.thumbnailLink)}`) : undefined} onVideo={setVideoEl} />
+                  {aiLine ? <p className="pointer-events-none absolute inset-x-4 bottom-12 z-10 text-center text-base font-medium text-white" style={{ textShadow: "0 1px 3px #000, 0 0 10px #000" }}>{aiLine}</p> : null}
                 </div>
               ) : (
                 <div className="grid aspect-video place-items-center text-sm text-mist">{busy ? "正在取得直鏈" : "這部影片暫時沒有可播放的連結。"}</div>

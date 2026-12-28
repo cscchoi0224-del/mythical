@@ -3,7 +3,7 @@ import { Captions, X } from "lucide-react";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { MediaVideo } from "@/components/media-video";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
-import { AI_PREF_KEY, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
+import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
 import { useShelf } from "@/lib/shelf";
 
 type PlayItem = { url: string; title?: string; blob?: boolean; fileId?: string; gcid?: string; mediaId?: string };
@@ -21,9 +21,9 @@ export function WebPlayer({
 }) {
   const item = items[index];
   const creds = useShelf((state) => state.creds);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const cuesRef = useRef<AiCue[]>([]);
   const [sheet, setSheet] = useState(false);
-  const [cues, setCues] = useState<AiCue[]>([]);
   const [count, setCount] = useState(0);
   const [line, setLine] = useState("");
   const [detected, setDetected] = useState("");
@@ -38,7 +38,7 @@ export function WebPlayer({
   }, []);
 
   useEffect(() => {
-    setCues([]);
+    cuesRef.current = [];
     setCount(0);
     setLine("");
     setNote("");
@@ -46,18 +46,22 @@ export function WebPlayer({
   }, [item?.url, prefTick]);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !item) return;
+    if (!videoEl || !item) return;
     const bag: AiCue[] = [];
-    return attachLiveAi(
-      video,
+    cuesRef.current = bag;
+    const onSeeked = () => {
+      cutCues(bag, (videoEl.currentTime || 0) * 1000);
+      setLine(cueAt(bag, (videoEl.currentTime || 0) * 1000));
+    };
+    videoEl.addEventListener("seeked", onSeeked);
+    const detach = attachLiveAi(
+      videoEl,
       { creds, gcid: item.gcid, fileId: item.fileId, mediaId: item.mediaId, url: item.url },
       {
         onCue(cue) {
           mergeCue(bag, cue);
-          setCues(bag.slice());
           setCount(bag.length);
-          setLine(cue.text);
+          setLine(cueAt(bag, (videoEl.currentTime || 0) * 1000));
         },
         onDetected(code) {
           setDetected(code);
@@ -70,19 +74,26 @@ export function WebPlayer({
         },
       },
     );
-  }, [item, creds, prefTick]);
+    return () => {
+      videoEl.removeEventListener("seeked", onSeeked);
+      detach();
+    };
+  }, [videoEl, item, creds, prefTick]);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    if (!videoEl) return;
     const tick = () => {
-      const now = video.currentTime * 1000;
-      const hit = [...cues].reverse().find((cue) => now >= cue.startMs - 250 && now <= cue.endMs + 700);
-      setLine(hit?.text || "");
+      setLine(cueAt(cuesRef.current, (videoEl.currentTime || 0) * 1000));
     };
-    video.addEventListener("timeupdate", tick);
-    return () => video.removeEventListener("timeupdate", tick);
-  }, [cues, item?.url]);
+    videoEl.addEventListener("timeupdate", tick);
+    videoEl.addEventListener("seeked", tick);
+    const timer = window.setInterval(tick, 150);
+    return () => {
+      window.clearInterval(timer);
+      videoEl.removeEventListener("timeupdate", tick);
+      videoEl.removeEventListener("seeked", tick);
+    };
+  }, [videoEl, item?.url]);
 
   if (!item) return null;
   return (
@@ -101,9 +112,7 @@ export function WebPlayer({
           blob={Boolean(item.blob)}
           autoPlay
           className="h-full w-full bg-black"
-          onVideo={(node) => {
-            videoRef.current = node;
-          }}
+          onVideo={setVideoEl}
           onWheel={(event) => {
             const video = event.currentTarget;
             if (!video.duration || !Number.isFinite(video.duration)) return;
@@ -128,7 +137,7 @@ export function WebPlayer({
         </button>
         <AiSubtitlePopover open={sheet} note={note} count={count} detected={detected} languages={languages} onClose={() => setSheet(false)} />
         {line ? (
-          <p className="pointer-events-none absolute inset-x-6 bottom-8 text-center text-lg font-medium text-white" style={{ textShadow: "0 1px 2px #000, 0 0 8px #000" }}>
+          <p className="pointer-events-none absolute inset-x-6 bottom-12 z-10 text-center text-lg font-medium text-white" style={{ textShadow: "0 1px 3px #000, 0 0 10px #000" }}>
             {line}
           </p>
         ) : null}

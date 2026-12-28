@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, SlidersHorizontal, Star } from "lucide-react";
+import { Captions, Search, SlidersHorizontal, Star } from "lucide-react";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
 import type { KiteLink } from "@/lib/discover/kite";
 import { genreLabel, type CatalogChip, type CatalogPage, type CatalogRelease } from "@/lib/discover/catalog";
@@ -8,6 +8,7 @@ import type { LookupResult } from "@/lib/discover/lookup";
 import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
 import { FilmThumb, LocalPlaceholder } from "@/components/library/thumbs";
+import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { classifyCode, codeInName } from "@/lib/discover/kind";
 import { filmKey, readTagBook, SHELVES } from "@/lib/tags";
 import { rankDiscover } from "@/lib/recommend";
@@ -16,6 +17,9 @@ import { desktopBridge } from "@/lib/desktop";
 import { MediaVideo } from "@/components/media-video";
 import { withAppPrefix } from "@/lib/prefix";
 import { useMagnetQueue } from "@/lib/magnet-queue";
+import { attachLiveAi } from "@/lib/pikpak/ai-live";
+import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
+import { useShelf } from "@/lib/shelf";
 
 const WANT_KEY = "mythical-discover-want";
 
@@ -793,6 +797,7 @@ function WorkSheet({
   onOpenLibrary,
   playerRef = null,
   playerSrc = "",
+  playerAi = null,
 }: {
   code: string;
   work: WorkCard | null;
@@ -826,8 +831,92 @@ function WorkSheet({
   onOpenLibrary?: () => void;
   playerRef?: { current: HTMLDivElement | null } | null;
   playerSrc?: string;
+  playerAi?: { fileId?: string; gcid?: string; mediaId?: string; url?: string } | null;
 }) {
   const genreTags = work ? tagNames(work.tags) : [];
+  const creds = useShelf((state) => state.creds);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const cuesRef = useRef<AiCue[]>([]);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiLine, setAiLine] = useState("");
+  const [aiCount, setAiCount] = useState(0);
+  const [aiNote, setAiNote] = useState("");
+  const [detectedLang, setDetectedLang] = useState("");
+  const [languages, setLanguages] = useState<AiLanguage[]>([]);
+  const [prefTick, setPrefTick] = useState(0);
+
+  useEffect(() => {
+    const bump = () => {
+      cuesRef.current = [];
+      setPrefTick((n) => n + 1);
+      setAiCount(0);
+      setAiLine("");
+      setAiNote("");
+      setDetectedLang("");
+    };
+    window.addEventListener(AI_PREF_KEY, bump);
+    return () => window.removeEventListener(AI_PREF_KEY, bump);
+  }, []);
+
+  useEffect(() => {
+    cuesRef.current = [];
+    setAiCount(0);
+    setAiLine("");
+    setAiNote("");
+    setDetectedLang("");
+  }, [playerSrc]);
+
+  useEffect(() => {
+    if (!videoEl || !playerSrc || !playerAi?.gcid) return;
+    const bag: AiCue[] = [];
+    cuesRef.current = bag;
+    const onSeeked = () => {
+      cutCues(bag, (videoEl.currentTime || 0) * 1000);
+      setAiLine(cueAt(bag, (videoEl.currentTime || 0) * 1000));
+    };
+    videoEl.addEventListener("seeked", onSeeked);
+    const detach = attachLiveAi(
+      videoEl,
+      {
+        creds,
+        gcid: playerAi.gcid,
+        fileId: playerAi.fileId,
+        mediaId: playerAi.mediaId,
+        url: playerAi.url || playerSrc,
+      },
+      {
+        onCue(cue) {
+          mergeCue(bag, cue);
+          setAiCount(bag.length);
+          setAiLine(cueAt(bag, (videoEl.currentTime || 0) * 1000));
+          setAiNote("");
+        },
+        onDetected: setDetectedLang,
+        onLanguages: setLanguages,
+        onNote: setAiNote,
+      },
+    );
+    return () => {
+      videoEl.removeEventListener("seeked", onSeeked);
+      detach();
+    };
+  }, [videoEl, creds, playerSrc, playerAi?.fileId, playerAi?.gcid, playerAi?.mediaId, playerAi?.url, prefTick]);
+
+  useEffect(() => {
+    if (!videoEl || !playerAi?.gcid) return;
+    const tick = () => {
+      setAiLine(cueAt(cuesRef.current, (videoEl.currentTime || 0) * 1000));
+    };
+    videoEl.addEventListener("timeupdate", tick);
+    videoEl.addEventListener("seeked", tick);
+    const timer = window.setInterval(tick, 150);
+    return () => {
+      window.clearInterval(timer);
+      videoEl.removeEventListener("timeupdate", tick);
+      videoEl.removeEventListener("seeked", tick);
+    };
+  }, [videoEl, playerAi?.gcid, playerSrc]);
+
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
       <div className="rise-in max-h-full w-[min(64rem,calc(100vw-1.5rem))] min-w-0 max-w-full overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
@@ -854,10 +943,37 @@ function WorkSheet({
         </div>
         <div className="w-full min-w-0 max-w-full overflow-x-hidden p-4">
           {playerRef ? (
-            <div className="mb-4 overflow-hidden rounded-2xl bg-black">
-              <div ref={playerRef} className="aspect-video w-full bg-black">
-                {playerSrc ? <MediaVideo url={playerSrc} blob={playerSrc.startsWith("blob:") || playerSrc.startsWith("http://127.0.0.1")} autoPlay className="h-full w-full bg-black" /> : null}
+            <div className="relative mb-4 overflow-hidden rounded-2xl bg-black">
+              <div ref={playerRef} className="relative aspect-video w-full bg-black">
+                {playerSrc ? (
+                  <MediaVideo
+                    url={playerSrc}
+                    blob={playerSrc.startsWith("blob:") || playerSrc.startsWith("http://127.0.0.1")}
+                    autoPlay
+                    className="h-full w-full bg-black"
+                    onVideo={setVideoEl}
+                  />
+                ) : null}
+                {aiLine ? (
+                  <p className="pointer-events-none absolute inset-x-4 bottom-12 z-10 text-center text-base font-medium text-white" style={{ textShadow: "0 1px 3px #000, 0 0 10px #000" }}>
+                    {aiLine}
+                  </p>
+                ) : null}
               </div>
+              {playerSrc && playerAi?.gcid ? (
+                <>
+                  <button
+                    type="button"
+                    className="absolute right-2 top-2 z-10 flex h-10 items-center gap-1 rounded-lg bg-black/70 px-3 text-sm text-white"
+                    onClick={() => setAiOpen((open) => !open)}
+                  >
+                    <Captions className="size-4" />
+                    字幕
+                  </button>
+                  <AiSubtitlePopover open={aiOpen} note={aiNote} count={aiCount} detected={detectedLang} languages={languages} onClose={() => setAiOpen(false)} />
+                  {aiNote && !aiOpen ? <p className="absolute left-3 top-2 z-10 max-w-[70%] rounded bg-black/70 px-2 py-1 text-xs text-ivory">{aiNote}</p> : null}
+                </>
+              ) : null}
             </div>
           ) : null}
           {file && !work && !busy ? (

@@ -3,6 +3,11 @@ import type { WheelEvent } from "react";
 import { desktopBridge } from "@/lib/desktop";
 import { withAppPrefix } from "@/lib/prefix";
 
+function resolveMediaSrc(url: string, blob: boolean) {
+  if (!url) return "";
+  return blob ? url : withAppPrefix(`/api/media?u=${encodeURIComponent(url)}`);
+}
+
 export function MediaVideo({
   url,
   blob = false,
@@ -22,12 +27,12 @@ export function MediaVideo({
   onWheel?: (event: WheelEvent<HTMLVideoElement>) => void;
   onVideo?: (node: HTMLVideoElement | null) => void;
 }) {
-  const [src, setSrc] = useState("");
+  const [src, setSrc] = useState(() => resolveMediaSrc(url, blob));
   const [tried, setTried] = useState(false);
 
   useEffect(() => {
     setTried(false);
-    setSrc(blob ? url : withAppPrefix(`/api/media?u=${encodeURIComponent(url)}`));
+    setSrc(resolveMediaSrc(url, blob));
   }, [blob, url]);
 
   return (

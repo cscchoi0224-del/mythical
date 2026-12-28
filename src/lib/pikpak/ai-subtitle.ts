@@ -276,10 +276,14 @@ export function parseServerMessage(text: string): AiServerEvent | null {
       if (!item || typeof item !== "object") continue;
       const token = item as Record<string, unknown>;
       textOut += strOf(token.text);
-      const start = numOf(token.start_ms);
-      const end = numOf(token.end_ms);
-      if (start > 0 && start < minStart) minStart = start;
-      if (end > maxEnd) maxEnd = end;
+      if (token.start_ms != null && token.start_ms !== "") {
+        const start = numOf(token.start_ms);
+        if (start >= 0 && start < minStart) minStart = start;
+      }
+      if (token.end_ms != null && token.end_ms !== "") {
+        const end = numOf(token.end_ms);
+        if (end > maxEnd) maxEnd = end;
+      }
       if (!language) language = strOf(token.language);
     }
     const combined = textOut.trim();
@@ -334,22 +338,63 @@ export function cuesToSrt(cues: AiCue[]) {
     .join("\n");
 }
 
-export function mergeCue(cues: AiCue[], next: AiCue) {
-  const last = cues[cues.length - 1];
-  if (!last) {
-    cues.push(next);
-    return;
+export function mergeCue(cues: AiCue[], rawNext: AiCue) {
+  const text = String(rawNext.text || "").trim();
+  if (!text) return;
+  const startMs = Math.max(0, Math.round(rawNext.startMs || 0));
+  const endMs = Math.max(Math.round(rawNext.endMs || 0), startMs + 400);
+  const next: AiCue = { startMs, endMs, text, language: rawNext.language || "" };
+
+  let index = 0;
+  while (index < cues.length && cues[index].startMs < next.startMs) index += 1;
+
+  for (let i = Math.max(0, index - 1); i <= Math.min(cues.length - 1, index); i += 1) {
+    const existing = cues[i];
+    if (!existing) continue;
+    if (Math.abs(existing.startMs - next.startMs) <= 80) {
+      if (existing.text === next.text) {
+        existing.endMs = Math.max(existing.endMs, next.endMs);
+        if (!existing.language && next.language) existing.language = next.language;
+        return;
+      }
+      if (next.text.startsWith(existing.text) || existing.text.startsWith(next.text)) {
+        existing.text = next.text.length >= existing.text.length ? next.text : existing.text;
+        existing.endMs = Math.max(existing.endMs, next.endMs);
+        if (!existing.language && next.language) existing.language = next.language;
+        return;
+      }
+    }
   }
-  const overlap = next.startMs <= last.endMs + 80 && next.startMs >= last.startMs - 200;
-  if (!overlap) {
-    cues.push(next);
-    return;
+
+  if (index > 0 && cues[index - 1].endMs > next.startMs) {
+    cues[index - 1].endMs = next.startMs;
   }
-  if (next.text.startsWith(last.text) || last.text.startsWith(next.text) || next.text.length >= last.text.length) {
-    last.text = next.text.length >= last.text.length ? next.text : last.text;
-    last.endMs = Math.max(last.endMs, next.endMs);
-    if (!last.language && next.language) last.language = next.language;
-    return;
+  if (index < cues.length && next.endMs > cues[index].startMs) {
+    next.endMs = cues[index].startMs;
   }
-  cues.push(next);
+  cues.splice(index, 0, next);
 }
+
+export function cutCues(cues: AiCue[], positionMs: number) {
+  const cutoff = Math.max(0, Math.round(positionMs) - 500);
+  for (let i = cues.length - 1; i >= 0; i -= 1) {
+    if (cues[i].startMs >= cutoff) cues.splice(i, 1);
+  }
+}
+
+export function cueAt(cues: AiCue[], positionMs: number) {
+  if (!cues.length) return "";
+  let lo = 0;
+  let hi = cues.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].startMs <= positionMs + 150) lo = mid + 1;
+    else hi = mid;
+  }
+  const hit = lo > 0 ? cues[lo - 1] : null;
+  if (!hit) return "";
+  const next = lo < cues.length ? cues[lo] : null;
+  const maxEnd = next ? Math.min(hit.endMs + 400, next.startMs) : hit.endMs + 700;
+  return positionMs >= hit.startMs - 150 && positionMs <= maxEnd ? hit.text : "";
+}
+

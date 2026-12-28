@@ -40,12 +40,14 @@ local function toggle_pause()
   later({ "set", "pause", paused and "no" or "yes" })
 end
 
+local clear_ai_caption = nil
 local function close_player()
   if closing then return end
   closing = true
   subs_open = false
   visible = false
   osd:remove()
+  if clear_ai_caption then clear_ai_caption() end
   later({ "set", "ontop", "no" })
   later({ "set", "pause", "yes" })
   later({ "set", "window-minimized", "yes" })
@@ -249,20 +251,160 @@ local function pull_status()
   if visible and render then render() end
 end
 
+local ai_cap = mp.create_osd_overlay("ass-events")
+ai_cap.res_x = 1280
+ai_cap.res_y = 720
+ai_cap.z = 5
+local ai_caption = ""
+local ai_caption_drawn = nil
+local ai_caption_vis = nil
+local ai_caption_rx = nil
+
+local function ass_escape(text)
+  local s = tostring(text or "")
+  s = s:gsub("\r\n", "\n"):gsub("\r", "\n")
+  s = s:gsub("\\", "\\\226\129\160")
+  s = s:gsub("{", "\\{"):gsub("}", "\\}")
+  s = s:gsub("\n", "\\N")
+  return s
+end
+
+local function wrap_caption(text, max_units)
+  local out = {}
+  local normalized = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+  for raw in (normalized .. "\n"):gmatch("(.-)\n") do
+    local line = raw:gsub("^%s+", ""):gsub("%s+$", "")
+    if line ~= "" then
+      local cur = ""
+      local units = 0
+      local i = 1
+      local len = #line
+      while i <= len do
+        local b = line:byte(i)
+        local clen = 1
+        local w = 1
+        if b >= 240 then
+          clen = 4
+          w = 2
+        elseif b >= 224 then
+          clen = 3
+          w = 2
+        elseif b >= 192 then
+          clen = 2
+          w = 2
+        end
+        local ch = line:sub(i, i + clen - 1)
+        if units + w > max_units and cur ~= "" then
+          local sp = cur:match("^(.*)%s+([^%s]+)$")
+          if sp and #sp > 0 and w == 1 and ch ~= " " then
+            local head, tail = cur:match("^(.*)%s+([^%s]+)$")
+            table.insert(out, head)
+            cur = tail .. ch
+            units = #tail + w
+          else
+            table.insert(out, (cur:gsub("%s+$", "")))
+            cur = (ch == " ") and "" or ch
+            units = (ch == " ") and 0 or w
+          end
+        else
+          cur = cur .. ch
+          units = units + w
+        end
+        i = i + clen
+      end
+      if cur ~= "" then table.insert(out, (cur:gsub("%s+$", ""))) end
+    end
+  end
+  return table.concat(out, "\n")
+end
+
+local function render_caption(force)
+  if not ai_caption or ai_caption == "" then
+    if ai_caption_drawn ~= "" then
+      ai_caption_drawn = ""
+      ai_caption_vis = visible
+      ai_caption_rx = nil
+      ai_cap.data = ""
+      ai_cap:remove()
+    end
+    return
+  end
+  local w, h = mp.get_osd_size()
+  local res_x = (w and h and h > 0) and math.floor(720 * w / h + 0.5) or 1280
+  if res_x < 400 then res_x = 1280 end
+  if not force and ai_caption == ai_caption_drawn and visible == ai_caption_vis and res_x == ai_caption_rx then
+    return
+  end
+  local fs = res_x < 720 and 32 or 38
+  local max_units = math.max(20, math.floor((res_x * 0.84) / (fs * 0.55)))
+  local wrapped = wrap_caption(ai_caption, max_units)
+  local cx = math.floor(res_x / 2 + 0.5)
+  local y = visible and 578 or 686
+  ai_cap.res_x = res_x
+  ai_cap.res_y = 720
+  ai_cap.data = string.format(
+    "{\\an2\\pos(%d,%d)\\fnMicrosoft YaHei\\fs%d\\bord2.6\\shad1\\1c&HFFFFFF&\\3c&H000000&\\4c&H000000&\\4a&H80&}%s",
+    cx,
+    y,
+    fs,
+    ass_escape(wrapped)
+  )
+  ai_caption_drawn = ai_caption
+  ai_caption_vis = visible
+  ai_caption_rx = res_x
+  ai_cap:update()
+end
+
+local function set_ai_caption(text)
+  local next_text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if next_text == ai_caption then return end
+  ai_caption = next_text
+  render_caption(false)
+end
+clear_ai_caption = function() set_ai_caption("") end
+
+local function caption_path()
+  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
+  return temp .. "\\phoenix-ai-caption.txt"
+end
+
+local function pull_caption()
+  local file = io.open(caption_path(), "rb")
+  if not file then return end
+  local text = file:read("*a") or ""
+  file:close()
+  set_ai_caption(text)
+end
+
+mp.register_script_message("phoenix-ai-caption", function(text)
+  set_ai_caption(text or "")
+end)
+
 mp.register_script_message("phoenix-ai-status", function(status, mode)
   if status and status ~= "" then ai_status = status end
   if mode == "off" or mode == "detect" or mode == "translate" then ai_mode = mode end
   if visible and render then render() end
 end)
 
+mp.observe_property("idle-active", "bool", function(_, idle)
+  if idle then set_ai_caption("") end
+end)
+
+mp.observe_property("osd-dimensions", "native", function()
+  if ai_caption ~= "" then render_caption(false) end
+end)
+
 mp.add_periodic_timer(0.4, pull_status)
+mp.add_periodic_timer(0.15, pull_caption)
 local embedded = false
 local sized = { w = 0, h = 0 }
 function render()
   if not visible then
     osd:remove()
+    render_caption(false)
     return
   end
+  render_caption(false)
   local w, h = mp.get_osd_size()
   if not w or w < 80 or not h or h < 80 then
     return
@@ -593,6 +735,7 @@ local function sync()
     if visible then
       visible = false
       osd:remove()
+      render_caption(false)
     end
     return
   end
@@ -706,6 +849,7 @@ mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
   dragging = false
   visible = false
   osd:remove()
+  render_caption(false)
 end)
 
 mp.observe_property("time-pos", "number", function(_, value)

@@ -301,6 +301,7 @@ export function Library() {
 	const [note, setNote] = useState("");
 	const [dockTitle, setDockTitle] = useState("");
 	const [dockSrc, setDockSrc] = useState("");
+	const [dockAi, setDockAi] = useState(null);
 	const dockRef = useRef(null);
 	const pageHold = useRef(false);
 	useEffect(() => {
@@ -3129,12 +3130,14 @@ export function Library() {
 		setWorkQuery("");
 		setWorkFile(null);
 		setDockTitle("");
+		setDockAi(null);
 		rememberDockSrc("");
 		void desktopBridge()?.closeEmbed?.();
 	}
-	function showPagePlayer(file, url) {
+	function showPagePlayer(file, url, aiMeta = null) {
 		pageHold.current = true;
 		setDockTitle(file?.name || "影片");
+		setDockAi(aiMeta);
 		rememberDockSrc(url);
 		void desktopBridge()?.closeEmbed?.();
 		setNote("");
@@ -3189,6 +3192,16 @@ export function Library() {
 			return;
 		}
 		const stamp = cloudLinkNote(result.links);
+		const pageAi = {
+			fileId: file.id,
+			gcid: result.links[0]?.gcid || file.hash || "",
+			mediaId: result.links[0]?.mediaId || "",
+			url: result.links[0]?.url || ""
+		};
+		if (where === "page") {
+			showPagePlayer(file, result.links[0].url, pageAi);
+			return;
+		}
 		const payload = {
 			urls: result.links.map((link) => link.url),
 			titles: result.links.map(() => file.name),
@@ -3197,16 +3210,9 @@ export function Library() {
 			referrer: "https://mypikpak.com/",
 			ai: await loadAiPlay({
 				creds: useShelf.getState().creds,
-				fileId: file.id,
-				gcid: result.links[0]?.gcid || file.hash || "",
-				mediaId: result.links[0]?.mediaId || "",
-				url: result.links[0]?.url || ""
+				...pageAi
 			})
 		};
-		if (where === "page") {
-			showPagePlayer(file, result.links[0].url);
-			return;
-		}
 		const local = await play(payload);
 		if (local?.ok) {
 			setNote("");
@@ -4782,7 +4788,8 @@ export function Library() {
 				onAvTags: (work) => rememberAvWork(detailFile, work),
 				onClose: () => closeDetail(),
 				playerRef: dockTitle ? dockRef : null,
-				playerSrc: dockSrc
+				playerSrc: dockSrc,
+				playerAi: dockAi
 			}) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,

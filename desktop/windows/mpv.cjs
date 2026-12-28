@@ -1182,6 +1182,7 @@ async function stopDock() {
   dock = null;
   dockSawMedia = false;
   if (!current?.proc) return;
+  stopAiSubs();
   const pipe = current.pipe;
   const proc = current.proc;
   const gone = new Promise((resolve) => {
@@ -1268,7 +1269,13 @@ function embeddedResult(body, fellBack, hdrState) {
 }
 
 function playEmbedded(body, wid) {
-  const run = chain.then(() => playEmbeddedNow(body, wid));
+  const run = chain.then(() => playEmbeddedNow(body, wid)).then((result) => {
+    if (result?.ok && dock?.pipe) {
+      const pipe = dock.pipe;
+      void armAiSubs(body, (command, timeout) => ipc(command, timeout ?? 2500, pipe));
+    }
+    return result;
+  });
   chain = run.then(() => {}).catch(() => {});
   return run;
 }

@@ -6,7 +6,9 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import {
   buildStartMessage,
+  cueAt,
   cuesToSrt,
+  cutCues,
   encodeAudioFrame,
   feedDecision,
   humanizeSubsrelayError,
@@ -142,6 +144,76 @@ test("language labels match the PikPak sheet", () => {
   assert.equal(cues.length, 1);
   assert.equal(cues[0]?.text, "你好");
   assert.match(cuesToSrt(cues), /你好/);
+});
+
+test("parseServerMessage preserves start_ms=0 cues and mergeCue keeps adjacent sentences intact", () => {
+  const zeroCue = parseServerMessage(
+    JSON.stringify({
+      type: "tokens",
+      tokens: [{ text: "開場台詞", start_ms: 0, end_ms: 1500, language: "zh-TW" }],
+    }),
+  );
+  assert.equal(zeroCue?.type, "cue");
+  if (zeroCue?.type === "cue") {
+    assert.equal(zeroCue.cue.startMs, 0);
+    assert.equal(zeroCue.cue.endMs, 1500);
+    assert.equal(zeroCue.cue.text, "開場台詞");
+  }
+
+  const cues: { startMs: number; endMs: number; text: string; language: string }[] = [];
+  mergeCue(cues, { startMs: 0, endMs: 2000, text: "第一句", language: "zh-TW" });
+  // Back-to-back sentence starting right when the first ends (must NOT overwrite first)
+  mergeCue(cues, { startMs: 2000, endMs: 4500, text: "這是第二句比較長的字幕", language: "zh-TW" });
+  // Slightly overlapping third sentence (must trim second's endMs instead of overwriting)
+  mergeCue(cues, { startMs: 4400, endMs: 6200, text: "第三句台詞", language: "zh-TW" });
+  // Exact replay within 80ms deduplicates
+  mergeCue(cues, { startMs: 4420, endMs: 6300, text: "第三句台詞", language: "zh-TW" });
+
+  assert.equal(cues.length, 3);
+  assert.equal(cues[0]?.text, "第一句");
+  assert.equal(cues[1]?.text, "這是第二句比較長的字幕");
+  assert.equal(cues[1]?.endMs, 4400);
+  assert.equal(cues[2]?.text, "第三句台詞");
+  assert.equal(cues[2]?.endMs, 6300);
+
+  // Binary search cueAt finds the right cue across playback timestamps
+  assert.equal(cueAt(cues, 0), "第一句");
+  assert.equal(cueAt(cues, 1500), "第一句");
+  assert.equal(cueAt(cues, 2500), "這是第二句比較長的字幕");
+  assert.equal(cueAt(cues, 4450), "第三句台詞");
+  assert.equal(cueAt(cues, 9000), "");
+
+  // cutCues trims stale future cues after a seek (cutoff = pos - 500ms)
+  cutCues(cues, 2100);
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0]?.text, "第一句");
+});
+
+test("desktop ai-subs cue helpers mirror web semantics for 0ms, adjacent cues, seek trim, and lookup", () => {
+  const zero = desktopAiSubs.parseCue(
+    JSON.stringify({
+      type: "tokens",
+      tokens: [{ text: "開頭", start_ms: 0, end_ms: 1200 }],
+    }),
+  );
+  assert.equal(zero?.start, 0);
+  assert.equal(zero?.end, 1200);
+  assert.equal(zero?.text, "開頭");
+
+  const list: { start: number; end: number; text: string }[] = [];
+  desktopAiSubs.addCue(list, { start: 0, end: 1200, text: "開頭" });
+  desktopAiSubs.addCue(list, { start: 1200, end: 3600, text: "第二句完整台詞" });
+  desktopAiSubs.addCue(list, { start: 3500, end: 5000, text: "第三句" });
+  assert.equal(list.length, 3);
+  assert.equal(list[1].end, 3500);
+  assert.equal(desktopAiSubs.lineAt(list, 500), "開頭");
+  assert.equal(desktopAiSubs.lineAt(list, 2000), "第二句完整台詞");
+  assert.equal(desktopAiSubs.lineAt(list, 4000), "第三句");
+  assert.equal(desktopAiSubs.lineAt(list, 8000), "");
+
+  desktopAiSubs.cutCues(list, 1300);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].text, "開頭");
 });
 
 test("openRelaySocket handles fragmented frames, redirects, HTTP refusal JSON, and proxy CONNECT", async () => {
