@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.15.zip"
-BASE_ASSET = "Mythical-Windows-1.0.zip"
-TAG = "v8.15"
-BASE_TAG = "v1.0"
+ASSET = "Mythical-Windows-8.25.zip"
+BASE_ASSET = "Mythical-Windows-8.24.zip"
+TAG = "v8.25"
+BASE_TAG = "v8.24"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -97,8 +97,12 @@ def shell_files():
 
 def rewrite(base: Path, dest: Path, files: dict):
     seen = set()
+    web_prefix = PREFIX + "web/"
+    has_web = any(name.startswith(web_prefix) for name in files)
     with zipfile.ZipFile(base) as zin, zipfile.ZipFile(dest, "w") as zout:
         for info in zin.infolist():
+            if has_web and info.filename.startswith(web_prefix) and info.filename not in files:
+                continue
             data = files.get(info.filename)
             if data is None:
                 data = zin.read(info.filename)
@@ -136,8 +140,11 @@ def main():
         view = subprocess.run(["gh", "release", "view", TAG, "--repo", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
-            notes.write_text("8.15\n主頁不再在背景把整個雲端和本地資料夾一次讀完，待久了不會越卡。\n", encoding="utf-8")
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "7.94", "--notes-file", str(notes)])
+            notes.write_text(
+                "8.25\n修復 PikPak AI 字幕連線：改走 api-drive.mypikpak.com 節點並自動刷新憑證、支援系統/環境變數代理與重導向、修正語言碼對照與 RFC 6455 分片解碼、補齊 Windows ffmpeg 搜尋與平滑音訊串流，並在小窗顯示實際連線或失敗原因。\n",
+                encoding="utf-8",
+            )
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.25", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
