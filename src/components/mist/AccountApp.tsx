@@ -1098,7 +1098,7 @@ function ListPane(props: {
   }, [props.mode, props.rows.length]);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-b border-line bg-bg/95 px-3 pt-safe backdrop-blur sm:px-4">
+      <header className="shrink-0 border-b border-line bg-bg/98 px-3 pt-safe sm:px-4">
         <div className="flex h-14 items-center gap-2">
           {props.mode === "archived" ? (
             <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg" aria-label="返回對話" onClick={() => props.onMode("inbox")}>

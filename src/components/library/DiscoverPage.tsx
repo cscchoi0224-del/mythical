@@ -121,7 +121,22 @@ export function DiscoverPage({
   const [sheetCode, setSheetCode] = useState("");
   const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
   const [byTaste, setByTaste] = useState(true);
-  const owned = useMemo(() => ownedNames.map((name) => name.toUpperCase()), [ownedNames]);
+  const ownedIndex = useMemo(() => {
+    const codes = new Set<string>();
+    const names: string[] = [];
+    for (const raw of ownedNames) {
+      const upper = String(raw || "").toUpperCase();
+      if (!upper) continue;
+      names.push(upper);
+      const extracted = codeInName(upper);
+      if (extracted) {
+        codes.add(extracted);
+        codes.add(extracted.replace(/-/g, ""));
+      }
+    }
+    return { codes, names };
+  }, [ownedNames]);
+  const wantSet = useMemo(() => new Set(want), [want]);
   const shown = useMemo(() => {
     const items = catalog?.items || [];
     if (!byTaste || !items.length) return items;
@@ -129,16 +144,39 @@ export function DiscoverPage({
   }, [byTaste, catalog]);
 
   function ownedOf(code: string) {
-    const key = code.toUpperCase();
+    const key = String(code || "").toUpperCase();
     if (!key) return false;
-    return owned.some((name) => name.includes(key));
+    if (ownedIndex.codes.has(key) || ownedIndex.codes.has(key.replace(/-/g, ""))) return true;
+    return ownedIndex.names.some((name) => name.includes(key));
   }
 
   function statusOf(code: string) {
     if (ownedOf(code)) return "已入庫";
-    if (want.includes(code)) return "想要";
+    if (wantSet.has(code)) return "想要";
     return "";
   }
+
+  const statusMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of shown) {
+      if (item.releaseStatus === "PRE_ORDER") {
+        map.set(item.id, "預購");
+        continue;
+      }
+      const key = String(item.code || "").toUpperCase();
+      if (key) {
+        const hit = ownedIndex.codes.has(key)
+          || ownedIndex.codes.has(key.replace(/-/g, ""))
+          || ownedIndex.names.some((name) => name.includes(key));
+        if (hit) {
+          map.set(item.id, "已入庫");
+          continue;
+        }
+      }
+      if (wantSet.has(item.code)) map.set(item.id, "想要");
+    }
+    return map;
+  }, [shown, ownedIndex, wantSet]);
 
   useEffect(() => {
     let cancel = false;
@@ -288,12 +326,13 @@ export function DiscoverPage({
       {shown.length ? (
         <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
           {shown.map((item) => {
-            const mark = item.releaseStatus === "PRE_ORDER" ? "預購" : statusOf(item.code);
+            const mark = statusMap.get(item.id) || "";
             return (
               <button
                 key={item.id}
                 type="button"
                 className="min-w-0 text-left"
+                style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
                 onClick={() => { if (item.code) void run(item.code); else setNote("這部沒有番號，沒辦法走來源鏈。"); }}
               >
                 <span className="relative block overflow-hidden rounded-xl border border-line bg-ink">

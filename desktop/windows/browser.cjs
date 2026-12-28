@@ -51,22 +51,57 @@ function startPage() {
   return pathToFileURL(path.join(__dirname, "start.html")).href;
 }
 
-function linkStatus() {
-  return readStatus(path.join(app.getPath("userData"), "link.json"));
+const linkCache = { at: 0, mtime: -1, value: {} };
+
+function linkStatus(force = false) {
+  const now = Date.now();
+  if (!force && now - linkCache.at < 2000 && linkCache.mtime >= 0) return linkCache.value;
+  linkCache.at = now;
+  const file = path.join(app.getPath("userData"), "link.json");
+  try {
+    const stat = fs.statSync(file);
+    if (!force && stat.mtimeMs === linkCache.mtime) return linkCache.value;
+    linkCache.mtime = stat.mtimeMs;
+    linkCache.value = readStatus(file);
+    return linkCache.value;
+  } catch {
+    linkCache.mtime = 0;
+    linkCache.value = readStatus(file);
+    return linkCache.value;
+  }
 }
 
-function readEdgeFavorites() {
+const favCache = { at: 0, stateMtime: -1, bookMtime: -1, profile: "Default", list: [], rev: 0 };
+
+function readEdgeFavoritesCached(force = false) {
+  const now = Date.now();
+  if (!force && favCache.rev > 0 && now - favCache.at < 3500) {
+    return { list: favCache.list, rev: favCache.rev };
+  }
+  favCache.at = now;
   const root = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "Edge", "User Data");
-  let profile = "Default";
+  const statePath = path.join(root, "Local State");
+  let profile = favCache.profile || "Default";
   try {
-    const state = JSON.parse(fs.readFileSync(path.join(root, "Local State"), "utf8"));
-    const last = state?.profile?.last_used;
-    if (typeof last === "string" && fs.existsSync(path.join(root, last, "Bookmarks"))) profile = last;
+    const stateStat = fs.statSync(statePath);
+    if (stateStat.mtimeMs !== favCache.stateMtime) {
+      favCache.stateMtime = stateStat.mtimeMs;
+      const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+      const last = state?.profile?.last_used;
+      if (typeof last === "string" && fs.existsSync(path.join(root, last, "Bookmarks"))) profile = last;
+      favCache.profile = profile;
+    }
   } catch {
     /* Edge 沒裝，或最愛還沒寫入 */
   }
+  const bookPath = path.join(root, profile, "Bookmarks");
   try {
-    const data = JSON.parse(fs.readFileSync(path.join(root, profile, "Bookmarks"), "utf8"));
+    const bookStat = fs.statSync(bookPath);
+    if (favCache.rev > 0 && bookStat.mtimeMs === favCache.bookMtime) {
+      return { list: favCache.list, rev: favCache.rev };
+    }
+    favCache.bookMtime = bookStat.mtimeMs;
+    const data = JSON.parse(fs.readFileSync(bookPath, "utf8"));
     const roots = data?.roots || {};
     const bar = Array.isArray(roots.bookmark_bar?.children) ? roots.bookmark_bar.children.map(slim).filter(Boolean) : [];
     const extra = [
@@ -77,9 +112,16 @@ function readEdgeFavorites() {
       const children = Array.isArray(node?.children) ? node.children.map(slim).filter(Boolean) : [];
       if (children.length) bar.push({ type: "folder", name, children });
     }
-    return bar;
+    favCache.list = bar;
+    favCache.rev += 1;
+    return { list: favCache.list, rev: favCache.rev };
   } catch {
-    return [];
+    if (favCache.rev === 0 || favCache.list.length > 0) {
+      favCache.bookMtime = 0;
+      favCache.list = [];
+      favCache.rev += 1;
+    }
+    return { list: favCache.list, rev: favCache.rev };
   }
 }
 
@@ -136,17 +178,6 @@ const COPY_WATCH = `(() => {
 const WATCH = `(() => {
   if (window.__mythicalWatch) return;
   window.__mythicalWatch = true;
-  const mark = (event) => {
-    const node = event.target;
-    const video = node && node.closest ? node.closest("video") : null;
-    if (!video) return;
-    document.querySelectorAll("video.mythical-picked").forEach((item) => item.classList.remove("mythical-picked"));
-    video.classList.add("mythical-picked");
-  };
-  document.addEventListener("click", mark, true);
-  document.addEventListener("play", mark, true);
-  if (window.__mythMediaWatch) return;
-  window.__mythMediaWatch = true;
   const seen = new Set();
   const report = (url) => {
     const value = String(url || "");
@@ -155,17 +186,25 @@ const WATCH = `(() => {
     seen.add(value);
     console.log("MYTH_MEDIA " + value.slice(0, 2000));
   };
+  const mark = (event) => {
+    const node = event.target;
+    const video = node && node.closest ? node.closest("video") : null;
+    if (!video) return;
+    document.querySelectorAll("video.mythical-picked").forEach((item) => item.classList.remove("mythical-picked"));
+    video.classList.add("mythical-picked");
+    report(video.currentSrc || video.src);
+  };
+  document.addEventListener("click", mark, true);
+  document.addEventListener("play", mark, true);
+  if (window.__mythMediaWatch) return;
+  window.__mythMediaWatch = true;
   try {
     const observer = new PerformanceObserver((list) => {
       list.getEntries().forEach((entry) => report(entry.name));
     });
     observer.observe({ type: "resource", buffered: true });
   } catch (error) { /* this page has no resource observer */ }
-  const scan = () => {
-    document.querySelectorAll("video").forEach((video) => report(video.currentSrc || video.src));
-  };
-  scan();
-  setInterval(scan, 2000);
+  document.querySelectorAll("video").forEach((video) => report(video.currentSrc || video.src));
 })()`;
 
 const PROBE = `(() => {
@@ -432,8 +471,24 @@ function installBrowser(win, readHome) {
   let extWin = null;
   const extensionReloaded = new WeakSet();
 
+  let cachedHome = "";
+  let cachedOrigin = "";
+
+  function refreshHome(explicit) {
+    const next = typeof explicit === "string" ? explicit : readHome();
+    if (next === cachedHome) return cachedHome;
+    cachedHome = next || "";
+    try {
+      cachedOrigin = cachedHome ? new URL(cachedHome).origin : "";
+    } catch {
+      cachedOrigin = "";
+    }
+    return cachedHome;
+  }
+  refreshHome();
+
   function appUrl(realm) {
-    const home = readHome();
+    const home = cachedHome || refreshHome();
     if (!home) return "";
     try {
       const url = new URL(home);
@@ -446,13 +501,11 @@ function installBrowser(win, readHome) {
   }
 
   function isAppUrl(value) {
-    const home = readHome();
-    if (!home) return false;
-    try {
-      return new URL(value).origin === new URL(home).origin;
-    } catch {
-      return false;
-    }
+    if (!cachedOrigin) return false;
+    const raw = String(value || "");
+    if (!raw.startsWith(cachedOrigin)) return false;
+    const ch = raw.charCodeAt(cachedOrigin.length);
+    return Number.isNaN(ch) || ch === 47 || ch === 63 || ch === 35;
   }
 
   const block = installBlock(sess, () => extensions.folders(), isAppUrl);
@@ -463,12 +516,16 @@ function installBrowser(win, readHome) {
     win.webContents.send(channel, payload);
   }
 
-  function snapshot() {
-    return {
+  let sentFavRev = -1;
+  function snapshot(includeFavorites = true, forceRefresh = false) {
+    const fav = readEdgeFavoritesCached(forceRefresh);
+    const needFavs = includeFavorites || fav.rev !== sentFavRev;
+    if (needFavs) sentFavRev = fav.rev;
+    const out = {
       activeId,
-      home: readHome(),
-      link: linkStatus(),
-      favorites: readEdgeFavorites(),
+      home: cachedHome,
+      link: linkStatus(forceRefresh),
+      favoritesRev: fav.rev,
       tabs: [...tabs.values()].map((tab) => ({
         id: tab.id,
         kind: tab.kind,
@@ -478,10 +535,21 @@ function installBrowser(win, readHome) {
         loading: tab.view.webContents.isLoading(),
       })),
     };
+    if (needFavs) out.favorites = fav.list;
+    return out;
   }
 
-  function push() {
-    send("browser:state", snapshot());
+  let pushTimer = 0;
+  let pushForce = false;
+  function push(forceRefresh = false) {
+    if (forceRefresh) pushForce = true;
+    if (pushTimer) return;
+    pushTimer = setTimeout(() => {
+      pushTimer = 0;
+      const force = pushForce;
+      pushForce = false;
+      send("browser:state", snapshot(false, force));
+    }, 16);
   }
 
   let started = false;
@@ -568,32 +636,50 @@ function installBrowser(win, readHome) {
     if (typeof win.setTopBrowserView === "function") win.setTopBrowserView(dockView);
   }
 
-  function layout() {
-    if (win.isDestroyed()) return;
+  const lastCssStamp = new WeakMap();
+  let cssSyncTimer = 0;
+
+  function syncCssVars() {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
     const bounds = contentBounds();
-    for (const tab of tabs.values()) {
-      if (win.getBrowserViews().includes(tab.view)) tab.view.setBounds(bounds);
-    }
-    if (settingsView && !settingsView.webContents.isDestroyed() && win.getBrowserViews().includes(settingsView)) {
-      settingsView.setBounds(bounds);
-    }
-    placeDock();
-    if (win.webContents.isDestroyed()) return;
     const top = bounds.y;
     const [width, height] = win.getContentSize();
     const w = Math.round(width);
     const h = Math.round(height);
+    const chromeStamp = `${w}:${h}`;
+    const pageStamp = `${top}:${w}:${h}`;
     const page = `document.documentElement.style.setProperty("--myth-chrome","${top}px");document.documentElement.style.setProperty("--win-w","${w}px");document.documentElement.style.setProperty("--win-h","${h}px")`;
     const chrome = `document.documentElement.style.setProperty("--win-w","${w}px");document.documentElement.style.setProperty("--win-h","${h}px")`;
-    const run = (contents, code) => {
+    const run = (contents, stamp, code) => {
       if (!contents || contents.isDestroyed()) return;
+      if (lastCssStamp.get(contents) === stamp) return;
+      lastCssStamp.set(contents, stamp);
       void contents.executeJavaScript(code).catch(() => undefined);
     };
-    run(win.webContents, chrome);
+    run(win.webContents, chromeStamp, chrome);
+    const attached = win.getBrowserViews();
     for (const tab of tabs.values()) {
-      if (win.getBrowserViews().includes(tab.view)) run(tab.view.webContents, page);
+      if (attached.includes(tab.view)) run(tab.view.webContents, pageStamp, page);
     }
-    if (settingsView && win.getBrowserViews().includes(settingsView)) run(settingsView.webContents, page);
+    if (settingsView && attached.includes(settingsView)) run(settingsView.webContents, pageStamp, page);
+  }
+
+  function layout() {
+    if (win.isDestroyed()) return;
+    const bounds = contentBounds();
+    const attached = win.getBrowserViews();
+    for (const tab of tabs.values()) {
+      if (attached.includes(tab.view)) tab.view.setBounds(bounds);
+    }
+    if (settingsView && !settingsView.webContents.isDestroyed() && attached.includes(settingsView)) {
+      settingsView.setBounds(bounds);
+    }
+    placeDock();
+    if (cssSyncTimer) clearTimeout(cssSyncTimer);
+    cssSyncTimer = setTimeout(() => {
+      cssSyncTimer = 0;
+      syncCssVars();
+    }, 40);
   }
 
   function hideSettings() {
@@ -897,12 +983,18 @@ function installBrowser(win, readHome) {
     });
     contents.on("did-start-loading", touch);
     contents.on("did-stop-loading", touch);
-    contents.on("did-navigate", touch);
+    contents.on("did-navigate", () => {
+      lastCssStamp.delete(contents);
+      touch();
+    });
     contents.on("did-navigate-in-page", touch);
     contents.on("dom-ready", () => {
       contents.insertCSS("input::selection,textarea::selection,[contenteditable]::selection{background-color:rgba(212,161,90,.45)!important;color:#1a1208!important}").catch(() => undefined);
       contents.executeJavaScript(MENU_WATCH).catch(() => undefined);
-      if (tab.kind === "phoenix" || tab.kind === "chimera") return;
+      if (tab.kind === "phoenix" || tab.kind === "chimera") {
+        syncCssVars();
+        return;
+      }
       contents.executeJavaScript(WATCH).catch(() => undefined);
       contents.executeJavaScript(COPY_WATCH).catch(() => undefined);
     });
@@ -1013,7 +1105,7 @@ function installBrowser(win, readHome) {
   }
 
   win.on("resize", layout);
-  win.on("focus", push);
+  win.on("focus", () => push(true));
 
   dockView = new BrowserView({
     webPreferences: {
@@ -1299,8 +1391,8 @@ function installBrowser(win, readHome) {
     openStart() {
       if (started) return;
       started = true;
-      const home = readHome();
-      const status = linkStatus();
+      const home = refreshHome();
+      const status = linkStatus(true);
       const deadLocal = Boolean(home) && isLoopback(home) && status.ok === false;
       if (home && !deadLocal) {
         const opened = openApp("phoenix");
@@ -1308,8 +1400,8 @@ function installBrowser(win, readHome) {
       }
       createTab(startPage(), "start");
     },
-    applyHome() {
-      const home = readHome();
+    applyHome(info) {
+      const home = refreshHome(info?.url);
       let opened = false;
       for (const tab of tabs.values()) {
         if (tab.kind !== "phoenix" && tab.kind !== "chimera") continue;
@@ -1318,7 +1410,7 @@ function installBrowser(win, readHome) {
         opened = true;
       }
       if (!opened && home) openApp("phoenix");
-      push();
+      push(true);
     },
     isDock(sender) {
       return Boolean(dockView && sender && sender.id === dockView.webContents.id);
@@ -1338,7 +1430,7 @@ function installBrowser(win, readHome) {
       if (dockView && !dockView.webContents.isDestroyed()) dockView.webContents.send("browser:dock", list);
     },
     handlers: {
-      state: () => snapshot(),
+      state: () => snapshot(true, false),
       chrome(_event, height, dock) {
         const next = Number(height);
         const lower = Number(dock);

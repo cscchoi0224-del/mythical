@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.27.zip"
-BASE_ASSET = "Mythical-Windows-8.26.zip"
-TAG = "v8.27"
-BASE_TAG = "v8.26"
+ASSET = "Mythical-Windows-8.28.zip"
+BASE_ASSET = "Mythical-Windows-8.27.zip"
+TAG = "v8.28"
+BASE_TAG = "v8.27"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.27\n修復 MPV + SVP 4 補幀模式 AI 字幕卡在開頭且不顯示：改由 MPV 腳本直接同步播放進度檔（phoenix-ai-state.txt）並本地讀取時間軸字幕檔（phoenix-ai-cues.tsv）依 time-pos 即時繪製，完全避開 SVP 4 佔用 mpvpipe 造成的輪詢中斷與漏字。\n",
+                "8.28\n第一批全頁面零損效能優化：消除外殼每次 HTTP 請求與分頁事件同步讀硬碟（home.txt／Edge 書籤快取與擋廣告 LRU）、分頁列與最愛列改為就地差量更新、修復 FileGrid React.memo 失效並調降虛擬化門檻至 36 張、探索頁番號查詢改為 O(1) 索引與 content-visibility、移除靜態卡片與雙層 1.5x 背景過量 GPU 圖層及 Chimera 頂欄重繪模糊。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.27", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.28", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

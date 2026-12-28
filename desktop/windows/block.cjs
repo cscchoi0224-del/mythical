@@ -344,19 +344,34 @@ function blocked(engine, details) {
 function installBlock(sess, foldersOf, isAppUrl) {
   let engine = emptyEngine();
   let listening = false;
+  const cache = new Map();
+  const CACHE_MAX = 2000;
   const listener = (details, callback) => {
     if (!engine.blocks || isAppUrl(details.url)) {
       callback({});
       return;
     }
+    const key = `${details.resourceType || ""}\0${details.initiator || ""}\0${details.url}`;
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+      callback(cached ? { cancel: true } : {});
+      return;
+    }
     try {
-      callback(blocked(engine, details) ? { cancel: true } : {});
+      const hit = blocked(engine, details);
+      if (cache.size >= CACHE_MAX) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(key, hit);
+      callback(hit ? { cancel: true } : {});
     } catch {
       callback({});
     }
   };
   return {
     rebuild() {
+      cache.clear();
       try {
         engine = compile(foldersOf());
       } catch {

@@ -1634,13 +1634,28 @@ export function Library() {
 	const contentLane = homeLane;
 	const showingRec = view === "home" && contentLane === "rec";
 	const orderKey = cloudSearch ? "keep" : sort;
-	const shelfFiles = view !== "home" ? files : contentLane === "local" ? homeLocal : contentLane === "cloud" || contentLane === "discover" ? files : contentLane === "online" ? homeOnline : files.concat(homeLocal);
+	const shelfFiles = useMemo(() => (
+		view !== "home"
+			? files
+			: contentLane === "local"
+				? homeLocal
+				: contentLane === "cloud" || contentLane === "discover"
+					? files
+					: contentLane === "online"
+						? homeOnline
+						: files.concat(homeLocal)
+	), [view, contentLane, files, homeLocal, homeOnline]);
 	const hideFolders = view === "all" || (view === "home" && (contentLane === "all" || contentLane === "cloud"));
 	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
 	const presentedFiles = useMemo(() => hideFolders ? listing.filter((file) => file.kind !== "drive#folder") : listing, [hideFolders, listing]);
 	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0);
 	const shownGrid = useRef(visible);
-	const gridSource = showingRec ? recSnapshot.filter((file) => file.kind !== "drive#folder") : visible;
+	const recFiles = useMemo(() => recSnapshot.filter((file) => file.kind !== "drive#folder"), [recSnapshot]);
+	const gridSource = showingRec ? recFiles : visible;
+	const nearEndRef = useRef(() => {});
+	const handleNearEnd = useCallback(() => {
+		nearEndRef.current();
+	}, []);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const ownedNames = useMemo(() => files.concat(homeLocal).map((file) => file?.name || ""), [files, homeLocal]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
@@ -3641,6 +3656,11 @@ export function Library() {
 		}
 	};
 	// 卡片回呼每輪渲染寫進 ref。身份不變，FileCard 的 memo 才不會被上傳進度或提示洗掉。
+	nearEndRef.current = () => {
+		void moreLocal();
+		if (view !== "home" || homeLane === "all" || homeLane === "cloud") void moreCloud();
+		void moreOnline();
+	};
 	cardBridge.current = {
 		onCardPointerDown: (event, file) => {
 			if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
@@ -4213,7 +4233,7 @@ export function Library() {
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
 				}) }) }) : frameView === "init" ? /* @__PURE__ */ jsx(InitPage, { onAuth: noteAuth }) : /* @__PURE__ */ jsxs("div", {
-					className: `shelf-pane relative flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}`,
+					className: `shelf-pane relative flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}${selected.length || clip ? " has-dock" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
 						"data-lane": String(["rec", "all", "cloud", "local", "discover"].indexOf(homeLane)),
@@ -4337,11 +4357,7 @@ export function Library() {
 						bridge: cardBridge,
 						scrollRef: scrollerRef,
 						paging: localPaging,
-						onNearEnd: () => {
-							void moreLocal();
-							if (view !== "home" || homeLane === "all" || homeLane === "cloud") void moreCloud();
-							void moreOnline();
-						}
+						onNearEnd: handleNearEnd
 					}), selected.length || clip ? /* @__PURE__ */ jsx("div", {
 						className: "pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-3",
 						children: /* @__PURE__ */ jsx(SelectionBar, {

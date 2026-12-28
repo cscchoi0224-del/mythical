@@ -282,7 +282,6 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
-    void warm();
     const userData = app.getPath("userData");
     const versions = readVersions(__dirname);
     const pulled = await pullLatest({ appDir: __dirname, exe: app.getPath("exe"), local: versions });
@@ -320,6 +319,9 @@ if (!gotLock) {
       media: Boolean(media.ok),
     });
     createWindow();
+    setTimeout(() => {
+      if (!quitting) void warm();
+    }, 3500);
   });
 }
 

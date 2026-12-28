@@ -90,14 +90,14 @@ html[data-theme="light"] {
   }
   button:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle),
   [role="button"]:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle) {
-    filter: brightness(1.12) drop-shadow(0 0 6px color-mix(in srgb, var(--color-brass) 78%, transparent));
-    box-shadow: none;
+    background-color: color-mix(in srgb, var(--color-brass) 14%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brass) 32%, transparent);
   }
   .film-card button:hover,
   .folder-card button:hover,
   .card-lift button:hover,
   .shelf-rail button:hover {
-    filter: none;
+    background-color: transparent;
     box-shadow: none;
   }
   .shelf-app button:not(:disabled),
@@ -124,7 +124,6 @@ html[data-theme="light"] {
     position: relative;
     z-index: 1;
     height: 100%;
-    transform: translate3d(0, 0, 0) scale(1);
     transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
   }
   .film-card:hover .card-lift,
@@ -386,10 +385,7 @@ html:not([data-theme="light"]) .settings-shell::before {
   content: "";
   position: absolute;
   z-index: -1;
-  left: 0;
-  top: calc(var(--myth-chrome, 0px) * -1);
-  width: calc(var(--win-w, 100vw) * 1.5);
-  height: calc(var(--win-h, 100vh) * 1.5);
+  inset: 0;
   pointer-events: none;
   background-image: image-set(
     url("./assets/tyndall.avif") type("image/avif"),
@@ -397,9 +393,8 @@ html:not([data-theme="light"]) .settings-shell::before {
     url("./assets/tyndall.png") type("image/png")
   );
   background-repeat: no-repeat;
-  background-size: 100% 100%;
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
+  background-position: 0 calc(var(--myth-chrome, 0px) * -1);
+  background-size: calc(var(--win-w, 100vw) * 1.5) calc(var(--win-h, 100vh) * 1.5);
   contain: layout style paint;
 }
 @media (max-width: 768px), (prefers-reduced-motion: reduce) {
@@ -659,7 +654,7 @@ html[data-theme="light"] .file-menu {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 14%, transparent);
   font-size: 0.875rem;
 }
-.shelf-pane:has(.selection-dock) .lane > .relative {
+.shelf-pane.has-dock .lane > .relative {
   padding-bottom: 3.4rem;
   box-sizing: content-box;
 }

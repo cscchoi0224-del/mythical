@@ -9,18 +9,9 @@
       html, body {
         margin: 0; height: 100%; color: #f6f1e8;
         background-color: #110e0b;
-        background-image: image-set(
-          url("tyndall.avif") type("image/avif"),
-          url("tyndall.webp") type("image/webp"),
-          url("tyndall.png") type("image/png")
-        );
-        background-repeat: no-repeat;
-        background-position: left top;
-        background-size: calc(var(--win-w, 100vw) * 1.5) calc(var(--win-h, 100vh) * 1.5);
         font: 13px/1.3 "Segoe UI", "PingFang TC", sans-serif;
       }
       html.plain, html.plain body {
-        background-image: none;
         background-color: #110e0b;
       }
       html.dock, html.dock body { height: auto; background: transparent; overflow: hidden; }
@@ -33,7 +24,19 @@
       button.tab:active,
       button.tab * { cursor: default !important; }
       .tab img { -webkit-user-drag: none; pointer-events: none; }
-      .chrome { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 2px; background: transparent; }
+      .chrome {
+        display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 2px;
+        background-color: #110e0b;
+        background-image: image-set(
+          url("tyndall.avif") type("image/avif"),
+          url("tyndall.webp") type("image/webp"),
+          url("tyndall.png") type("image/png")
+        );
+        background-repeat: no-repeat;
+        background-position: left top;
+        background-size: calc(var(--win-w, 100vw) * 1.5) calc(var(--win-h, 100vh) * 1.5);
+      }
+      html.plain .chrome { background-image: none; }
       .tabs, .nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
       .tabs { height: 28px; }
       .nav { height: 30px; }
@@ -173,7 +176,7 @@
       const address = document.getElementById("address");
       const dock = document.getElementById("dock");
       const favToggle = document.getElementById("favs-toggle");
-      let state = { tabs: [], activeId: 0, favorites: [], home: "", link: {} };
+      let state = { tabs: [], activeId: 0, favorites: [], favoritesRev: -1, home: "", link: {} };
       let favOpen = false;
       let dragId = 0;
       let dragging = false;
@@ -181,15 +184,51 @@
       let crumb = [];
       let dockCards = [];
       let magnetAsks = [];
+      let favIndex = new Map();
+      let favIndexRev = -1;
+      let lastReport = "";
+      let lastFavKey = "";
+      const tabNodes = new Map();
+
+      function mergeState(next) {
+        if (!next || typeof next !== "object") return;
+        const keptFavs = Array.isArray(next.favorites) ? next.favorites : (state.favorites || []);
+        const nextRev = typeof next.favoritesRev === "number" ? next.favoritesRev : state.favoritesRev;
+        state = { ...next, favorites: keptFavs, favoritesRev: nextRev };
+        if (nextRev !== favIndexRev || (Array.isArray(next.favorites) && favIndexRev < 0)) {
+          favIndexRev = nextRev;
+          const map = new Map();
+          const walk = (nodes) => {
+            for (const node of nodes || []) {
+              if (node?.type === "url" && node.name && node.url) {
+                const key = canonUrl(node.url);
+                if (key && !map.has(key)) map.set(key, node.name);
+              } else if (node?.type === "folder") {
+                walk(node.children);
+              }
+            }
+          };
+          walk(keptFavs);
+          favIndex = map;
+        }
+      }
 
       function report() {
         if (dockOnly) {
-          bridge?.browserChrome?.(0, Math.ceil(dock.getBoundingClientRect().height));
+          const h = Math.ceil(dock.getBoundingClientRect().height);
+          const stamp = `d:${h}`;
+          if (stamp === lastReport) return;
+          lastReport = stamp;
+          bridge?.browserChrome?.(0, h);
           return;
         }
         const active = state.tabs.find((tab) => tab.id === state.activeId);
-        const show = dockCards.length > 0 && active && active.kind !== "phoenix" && active.kind !== "chimera";
-        bridge?.browserChrome?.(chrome.offsetHeight, show ? 1 : 0);
+        const show = dockCards.length > 0 && active && active.kind !== "phoenix" && active.kind !== "chimera" ? 1 : 0;
+        const h = chrome.offsetHeight;
+        const stamp = `c:${h}:${show}`;
+        if (stamp === lastReport) return;
+        lastReport = stamp;
+        bridge?.browserChrome?.(h, show);
       }
       new ResizeObserver(report).observe(chrome);
       new ResizeObserver(report).observe(dock);
@@ -211,19 +250,10 @@
       }
 
       function favoriteName(url) {
+        if (!url || !favIndex.size || String(url).startsWith("file:")) return "";
         const want = canonUrl(url);
         if (!want || want.startsWith("file:")) return "";
-        const walk = (nodes) => {
-          for (const node of nodes || []) {
-            if (node?.type === "url" && node.name && canonUrl(node.url) === want) return node.name;
-            if (node?.type === "folder") {
-              const found = walk(node.children);
-              if (found) return found;
-            }
-          }
-          return "";
-        };
-        return walk(state.favorites);
+        return favIndex.get(want) || "";
       }
 
       function tabLabel(tab) {
@@ -328,75 +358,94 @@
         button.addEventListener("pointercancel", finish);
       }
 
-      function draw() {
-        if (!dragging) tabs.replaceChildren(...state.tabs.map((tab) => {
+      function ensureTabNode(tab) {
+        let entry = tabNodes.get(tab.id);
+        if (!entry) {
           const button = document.createElement("button");
           button.type = "button";
-          button.className = `tab${tab.id === state.activeId ? " on" : ""}`;
+          button.className = "tab";
           button.dataset.id = String(tab.id);
-          if (tab.icon && /^https?:/i.test(tab.icon)) {
-            const img = document.createElement("img");
-            img.src = tab.icon;
-            img.alt = "";
-            img.draggable = false;
-            button.append(img);
-          }
+          const img = document.createElement("img");
+          img.alt = "";
+          img.draggable = false;
+          img.style.display = "none";
           const label = document.createElement("span");
           label.className = "name";
-          label.textContent = tabLabel(tab);
           const close = document.createElement("span");
           close.className = "x";
           close.textContent = "×";
           close.addEventListener("click", (event) => {
             event.stopPropagation();
-            void bridge.browserClose(tab.id);
+            void bridge.browserClose(Number(button.dataset.id));
           });
-          button.append(label, close);
+          button.append(img, label, close);
           button.addEventListener("click", (event) => {
             if (suppressClick) {
               suppressClick = false;
               event.preventDefault();
               return;
             }
-            void bridge.browserSelect(tab.id);
+            void bridge.browserSelect(Number(button.dataset.id));
           });
           button.draggable = false;
           button.addEventListener("dragstart", (event) => event.preventDefault());
           button.addEventListener("pointerdown", (event) => beginTabDrag(button, event));
-          return button;
-        }));
+          entry = { button, img, label, icon: "", text: "" };
+          tabNodes.set(tab.id, entry);
+        }
+        entry.button.classList.toggle("on", tab.id === state.activeId);
+        const icon = tab.icon && /^https?:/i.test(tab.icon) ? tab.icon : "";
+        if (icon !== entry.icon) {
+          entry.icon = icon;
+          if (icon) {
+            entry.img.src = icon;
+            entry.img.style.display = "";
+          } else {
+            entry.img.removeAttribute("src");
+            entry.img.style.display = "none";
+          }
+        }
+        const text = tabLabel(tab);
+        if (text !== entry.text) {
+          entry.text = text;
+          entry.label.textContent = text;
+        }
+        return entry.button;
+      }
+
+      function draw() {
+        if (!dragging) {
+          const alive = new Set();
+          const ordered = state.tabs.map((tab) => {
+            alive.add(tab.id);
+            return ensureTabNode(tab);
+          });
+          for (const [id, entry] of tabNodes) {
+            if (!alive.has(id)) {
+              entry.button.remove();
+              tabNodes.delete(id);
+            }
+          }
+          let sameOrder = tabs.childElementCount === ordered.length;
+          if (sameOrder) {
+            for (let i = 0; i < ordered.length; i += 1) {
+              if (tabs.children[i] !== ordered[i]) {
+                sameOrder = false;
+                break;
+              }
+            }
+          }
+          if (!sameOrder) {
+            for (const node of ordered) tabs.append(node);
+          }
+        }
         const active = state.tabs.find((tab) => tab.id === state.activeId);
         const app = active && (active.kind === "phoenix" || active.kind === "chimera");
         document.documentElement.classList.toggle("plain", !app);
-        if (document.activeElement !== address) address.value = active && !active.url.startsWith("file:") ? active.url : "";
+        const nextUrl = active && !active.url.startsWith("file:") ? active.url : "";
+        if (document.activeElement !== address && address.value !== nextUrl) address.value = nextUrl;
         favSlot.classList.toggle("open", favOpen);
         favToggle.classList.toggle("on", favOpen);
-        favs.replaceChildren();
-        if (!state.home) {
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.className = "app";
-          retry.textContent = "重試本機";
-          retry.addEventListener("click", async (event) => {
-            event.stopPropagation();
-            address.placeholder = "正在啟動本機服務…";
-            const result = await bridge.useLocal?.();
-            address.placeholder = result?.ok ? "已改回本機" : result?.message || "本機服務沒有起來";
-            if (result?.ok) void bridge.browserState().then((next) => { state = next; draw(); });
-          });
-          favs.append(retry);
-          const save = document.createElement("button");
-          save.type = "button";
-          save.className = "app";
-          save.textContent = "設為遠端網址";
-          save.addEventListener("click", async (event) => {
-            event.stopPropagation();
-            const result = await bridge.setHome(address.value.trim());
-            address.placeholder = result?.ok ? "已記住，正在打開片庫" : result?.message || "網址不對";
-            if (result?.ok) void bridge.browserState().then((next) => { state = next; draw(); });
-          });
-          favs.append(save);
-        }
         const link = state.link || {};
         const pill = document.getElementById("link");
         if (pill) {
@@ -419,33 +468,68 @@
           pill.title = link.error || "還沒有連上本機或遠端";
         }
         }
-        const opened = folderAt(crumb);
-        if (!opened) crumb = [];
-        const here = opened ? opened.children : state.favorites;
-        if (opened) {
-          const back = document.createElement("button");
-          back.type = "button";
-          back.className = "fav";
-          back.textContent = `← ${opened.name}`;
-          back.addEventListener("click", (event) => {
-            event.stopPropagation();
-            crumb = crumb.slice(0, -1);
-            draw();
-          });
-          favs.append(back);
+        const needFavDom = favOpen || !state.home;
+        const favKey = needFavDom ? `${favOpen ? 1 : 0}|${state.home ? 1 : 0}|${state.favoritesRev}|${crumb.join(",")}` : "hidden";
+        if (favKey !== lastFavKey) {
+          lastFavKey = favKey;
+          favs.replaceChildren();
+          if (needFavDom) {
+            if (!state.home) {
+              const retry = document.createElement("button");
+              retry.type = "button";
+              retry.className = "app";
+              retry.textContent = "重試本機";
+              retry.addEventListener("click", async (event) => {
+                event.stopPropagation();
+                address.placeholder = "正在啟動本機服務…";
+                const result = await bridge.useLocal?.();
+                address.placeholder = result?.ok ? "已改回本機" : result?.message || "本機服務沒有起來";
+                if (result?.ok) void bridge.browserState().then((next) => { mergeState(next); draw(); });
+              });
+              favs.append(retry);
+              const save = document.createElement("button");
+              save.type = "button";
+              save.className = "app";
+              save.textContent = "設為遠端網址";
+              save.addEventListener("click", async (event) => {
+                event.stopPropagation();
+                const result = await bridge.setHome(address.value.trim());
+                address.placeholder = result?.ok ? "已記住，正在打開片庫" : result?.message || "網址不對";
+                if (result?.ok) void bridge.browserState().then((next) => { mergeState(next); draw(); });
+              });
+              favs.append(save);
+            }
+            if (favOpen) {
+              const opened = folderAt(crumb);
+              if (!opened) crumb = [];
+              const here = opened ? opened.children : state.favorites;
+              if (opened) {
+                const back = document.createElement("button");
+                back.type = "button";
+                back.className = "fav";
+                back.textContent = `← ${opened.name}`;
+                back.addEventListener("click", (event) => {
+                  event.stopPropagation();
+                  crumb = crumb.slice(0, -1);
+                  draw();
+                });
+                favs.append(back);
+              }
+              for (let index = 0; index < here.length; index += 1) {
+                const item = here[index];
+                if (item.type === "url") favs.append(linkButton(item.name, item.url));
+                else favs.append(folderButton(item, index));
+              }
+              if (!here.length) {
+                const empty = document.createElement("span");
+                empty.className = "empty";
+                empty.textContent = opened ? "這個資料夾是空的" : "沒有讀到 Edge 最愛列";
+                favs.append(empty);
+              }
+              favs.scrollLeft = 0;
+            }
+          }
         }
-        for (let index = 0; index < here.length; index += 1) {
-          const item = here[index];
-          if (item.type === "url") favs.append(linkButton(item.name, item.url));
-          else favs.append(folderButton(item, index));
-        }
-        if (!here.length) {
-          const empty = document.createElement("span");
-          empty.className = "empty";
-          empty.textContent = opened ? "這個資料夾是空的" : "沒有讀到 Edge 最愛列";
-          favs.append(empty);
-        }
-        favs.scrollLeft = 0;
         report();
       }
 
@@ -660,12 +744,12 @@
 
       if (!dockOnly) {
       bridge?.onBrowserState?.((next) => {
-        state = next || state;
+        mergeState(next);
         draw();
       });
       void bridge?.browserState?.().then((next) => {
         if (!next) return;
-        state = next;
+        mergeState(next);
         draw();
       });
       document.getElementById("plus").addEventListener("click", () => void bridge.browserNew(""));

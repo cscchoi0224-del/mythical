@@ -153,7 +153,7 @@ export const FileGrid = memo(function FileGrid({
   const rowHeight = (lock.key === geomKey ? lock.height : 0) || estimate;
   const stride = rowHeight + COL_GAP;
   const rows = Math.ceil(files.length / Math.max(1, cols));
-  const showAll = files.length > 0 && files.length < 150;
+  const showAll = files.length > 0 && files.length <= 36;
   const geomRef = useRef({ key: geomKey, estimate, stride, rows });
   geomRef.current = { key: geomKey, estimate, stride, rows };
   const readFrame = useCallback(() => {
