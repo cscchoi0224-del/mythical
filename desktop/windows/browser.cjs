@@ -1175,8 +1175,11 @@ function installBrowser(win, readHome) {
   let clipReady = false;
   function readClipboard() {
     if (win.isDestroyed()) return;
-    const viewFocused = win.getBrowserViews().some((view) => !view.webContents.isDestroyed() && view.webContents.isFocused());
-    if (!win.isFocused() && !viewFocused) return;
+    if (!win.isFocused() && !win.getBrowserViews().some((view) => !view.webContents.isDestroyed() && view.webContents.isFocused())) return;
+    try {
+      const formats = clipboard.availableFormats();
+      if (!formats.includes("text/plain")) return;
+    } catch { return; }
     let text = "";
     try { text = clipboard.readText() || ""; } catch { return; }
     if (!clipReady) {
@@ -1186,6 +1189,7 @@ function installBrowser(win, readHome) {
     }
     if (text === lastClip) return;
     lastClip = text;
+    if (text.length > 16384) return;
     for (const url of saveLinks(text)) void offerMagnet(url);
   }
 
@@ -1245,7 +1249,7 @@ function installBrowser(win, readHome) {
     event.preventDefault();
   });
   try { lastClip = clipboard.readText() || ""; clipReady = true; } catch { /* clipboard is locked */ }
-  const clipTimer = setInterval(readClipboard, 400);
+  const clipTimer = setInterval(readClipboard, 1500);
   let clipAway = false;
   win.on("blur", () => { clipAway = true; });
   win.on("focus", () => {

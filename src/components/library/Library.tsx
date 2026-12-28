@@ -1,8 +1,72 @@
 // @ts-nocheck
-import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 import { InitDock, InitPage } from "@/components/library/InitPage";
+
+const noteListeners = new Set();
+let noteValue = "";
+let noteTimer = 0;
+function setNoteValue(next) {
+	const val = typeof next === "function" ? next(noteValue) : next;
+	const text = String(val || "");
+	if (noteTimer && typeof window !== "undefined") {
+		window.clearTimeout(noteTimer);
+		noteTimer = 0;
+	}
+	if (text && !text.startsWith("正在") && typeof window !== "undefined") {
+		const hold = text.includes("直鏈") ? 12000 : 5000;
+		noteTimer = window.setTimeout(() => {
+			noteTimer = 0;
+			if (noteValue === text) setNoteValue("");
+		}, hold);
+	}
+	if (noteValue === text) return;
+	noteValue = text;
+	for (const fn of noteListeners) fn();
+}
+function subscribeNote(fn) {
+	noteListeners.add(fn);
+	return () => noteListeners.delete(fn);
+}
+function getNoteSnapshot() {
+	return noteValue;
+}
+function LibraryNote({ filtered = false, className = "text-sm text-mist" }) {
+	const note = useSyncExternalStore(subscribeNote, getNoteSnapshot, () => "");
+	if (!note) return null;
+	if (filtered && /AV 標籤|放進標籤頁|正在打開|正在取得直鏈|正在讀取影片|分類為/.test(note)) return null;
+	return /* @__PURE__ */ jsx("p", { className, children: note });
+}
+
+const bandListeners = new Set();
+let bandValue = null;
+function setBandValue(next) {
+	const val = typeof next === "function" ? next(bandValue) : next;
+	if (bandValue === val) return;
+	bandValue = val;
+	for (const fn of bandListeners) fn();
+}
+function subscribeBand(fn) {
+	bandListeners.add(fn);
+	return () => bandListeners.delete(fn);
+}
+function getBandSnapshot() {
+	return bandValue;
+}
+function SelectionBand() {
+	const band = useSyncExternalStore(subscribeBand, getBandSnapshot, () => null);
+	if (!band) return null;
+	return /* @__PURE__ */ jsx("div", {
+		className: "pointer-events-none fixed z-40 border border-brass bg-brass/25",
+		style: {
+			left: band.left,
+			top: band.top,
+			width: band.width,
+			height: band.height
+		}
+	});
+}
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -298,7 +362,7 @@ export function Library() {
 	const [shareError, setShareError] = useState("");
 	const [shareBusy, setShareBusy] = useState(false);
 	const [shareSession, setShareSession] = useState(null);
-	const [note, setNote] = useState("");
+	const setNote = setNoteValue;
 	const [dockTitle, setDockTitle] = useState("");
 	const [dockSrc, setDockSrc] = useState("");
 	const [dockAi, setDockAi] = useState(null);
@@ -417,7 +481,7 @@ export function Library() {
 	const [shownPlace, setShownPlace] = useState("");
 	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
-	const [band, setBand] = useState(null);
+	const setBand = setBandValue;
 	const [carry, setCarry] = useState(null);
 	const [handOrder, setHandOrder] = useState({});
 	const [moveOpen, setMoveOpen] = useState(false);
@@ -1296,12 +1360,10 @@ export function Library() {
 			cancelAnimationFrame(inner);
 		};
 	}, [drawer, menu]);
-	useEffect(() => {
-		if (!note || note.startsWith("正在")) return;
-		const hold = note.includes("直鏈") ? 12000 : 5000;
-		const timer = window.setTimeout(() => setNote(""), hold);
-		return () => window.clearTimeout(timer);
-	}, [note]);
+	useEffect(() => () => {
+		setNoteValue("");
+		setBandValue(null);
+	}, []);
 	useEffect(() => {
 		if (!prefsReady || !credsUser) {
 			if (prefsReady) setStarReady(true);
@@ -3906,6 +3968,10 @@ export function Library() {
 							className: "shelf-rail-nav",
 							"aria-label": "片庫",
 							"data-lane": Math.max(0, ["home", "local", "folder", "tags", "star", "pins", "trash"].indexOf(view)),
+							onMouseLeave: (event) => {
+								event.currentTarget.style.removeProperty("--lane");
+								event.currentTarget.classList.remove("is-hover");
+							},
 							children: [
 								/* @__PURE__ */ jsx("span", {
 									className: `shelf-rail-glider ${["home", "local", "folder", "tags", "star", "pins", "trash"].includes(view) ? "" : "is-off"}`,
@@ -3919,12 +3985,19 @@ export function Library() {
 									["star", "收藏", Star],
 									["pins", "常用", Pin],
 									["trash", "垃圾桶", Trash2]
-								].map(([id, label, Icon]) => /* @__PURE__ */ jsxs("button", {
+								].map(([id, label, Icon], idx) => /* @__PURE__ */ jsxs("button", {
 									type: "button",
 									title: label,
 									"aria-label": label,
 									"aria-current": view === id ? "page" : undefined,
 									className: `shelf-rail-item ${view === id ? "is-on" : ""}`,
+									onMouseEnter: (event) => {
+										const nav = event.currentTarget.parentElement;
+										if (nav) {
+											nav.style.setProperty("--lane", String(idx));
+											nav.classList.add("is-hover");
+										}
+									},
 									onClick: () => {
 										if (id === "local") {
 											void enterLocal();
@@ -4171,10 +4244,7 @@ export function Library() {
 							className: "text-sm text-danger",
 							children: error
 						}) : null,
-						note && !/AV 標籤|放進標籤頁|正在打開|正在取得直鏈|正在讀取影片|分類為/.test(note) ? /* @__PURE__ */ jsx("p", {
-							className: "text-sm text-mist",
-							children: note
-						}) : null,
+						/* @__PURE__ */ jsx(LibraryNote, { filtered: true }),
 						folderDraft != null ? /* @__PURE__ */ jsxs("form", {
 							className: "flex flex-wrap items-center gap-2",
 							onSubmit: (event) => {
@@ -4239,6 +4309,9 @@ export function Library() {
 						"data-lane": String(["rec", "all", "cloud", "local", "discover"].indexOf(homeLane)),
 						role: "tablist",
 						"aria-label": "主頁分類",
+						onMouseLeave: (event) => {
+							event.currentTarget.style.removeProperty("--lane");
+						},
 						children: [
 						/* @__PURE__ */ jsx("span", { className: "home-lane-glider", "aria-hidden": true }),
 						[
@@ -4247,11 +4320,14 @@ export function Library() {
 							["cloud", "雲端"],
 							["local", "本地"],
 							["discover", "探索"]
-						].map(([id, label]) => /* @__PURE__ */ jsx("button", {
+						].map(([id, label], idx) => /* @__PURE__ */ jsx("button", {
 							type: "button",
 							role: "tab",
 							"aria-selected": homeLane === id,
 							className: `home-lane ${homeLane === id ? "is-on" : ""}`,
+							onMouseEnter: (event) => {
+								event.currentTarget.parentElement?.style.setProperty("--lane", String(idx));
+							},
 							onClick: () => setHomeLane(id),
 							children: label
 						}, id))
@@ -4666,15 +4742,7 @@ export function Library() {
 					setWebPlay(null);
 				}
 			}) }) : null,
-			band ? /* @__PURE__ */ jsx("div", {
-				className: "pointer-events-none fixed z-40 border border-brass bg-brass/25",
-				style: {
-					left: band.left,
-					top: band.top,
-					width: band.width,
-					height: band.height
-				}
-			}) : null,
+			/* @__PURE__ */ jsx(SelectionBand, {}),
 			carry ? /* @__PURE__ */ jsx("div", {
 				className: "pointer-events-none fixed z-50 rounded-lg border border-brass bg-panel px-3 py-2 text-sm text-ivory shadow-lg",
 				style: { left: carry.x + 14, top: carry.y + 14 },
@@ -4867,10 +4935,7 @@ export function Library() {
 								className: "mt-3 text-sm text-mist",
 								children: [filmCount, " 部影片", tagDetail.kind === "type" ? "。刪除類型會一併刪掉下面的標籤。" : ""]
 							}),
-							note ? /* @__PURE__ */ jsx("p", {
-								className: "mt-2 text-sm text-danger",
-								children: note
-							}) : null,
+							/* @__PURE__ */ jsx(LibraryNote, { className: "mt-2 text-sm text-danger" }),
 							/* @__PURE__ */ jsxs("div", {
 								className: "mt-4 flex justify-end gap-2",
 								children: [/* @__PURE__ */ jsx("button", {

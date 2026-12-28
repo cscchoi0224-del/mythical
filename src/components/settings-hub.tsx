@@ -103,12 +103,27 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
           <div className="shelf-rail-head">
             <p className="shelf-rail-label text-sm text-mist">設定</p>
           </div>
-          <nav className="shelf-rail-nav" aria-label="設定" data-lane={tabIndex}>
+          <nav
+            className="shelf-rail-nav"
+            aria-label="設定"
+            data-lane={tabIndex}
+            onMouseLeave={(event) => {
+              event.currentTarget.style.removeProperty("--lane");
+              event.currentTarget.classList.remove("is-hover");
+            }}
+          >
             <span className="shelf-rail-glider" aria-hidden />
-            {TABS.map((item) => (
+            {TABS.map((item, idx) => (
               <button
                 key={item.id}
                 type="button"
+                onMouseEnter={(event) => {
+                  const nav = event.currentTarget.parentElement;
+                  if (nav) {
+                    nav.style.setProperty("--lane", String(idx));
+                    nav.classList.add("is-hover");
+                  }
+                }}
                 onClick={() => setTab(item.id)}
                 className={cn("shelf-rail-item", tab === item.id && "is-on")}
               >

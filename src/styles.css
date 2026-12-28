@@ -450,11 +450,6 @@ html:not([data-theme="light"]) .settings-shell::before {
 .home-lanes[data-lane="2"] { --lane: 2; }
 .home-lanes[data-lane="3"] { --lane: 3; }
 .home-lanes[data-lane="4"] { --lane: 4; }
-.home-lanes:has(.home-lane:nth-child(2):hover) { --lane: 0; }
-.home-lanes:has(.home-lane:nth-child(3):hover) { --lane: 1; }
-.home-lanes:has(.home-lane:nth-child(4):hover) { --lane: 2; }
-.home-lanes:has(.home-lane:nth-child(5):hover) { --lane: 3; }
-.home-lanes:has(.home-lane:nth-child(6):hover) { --lane: 4; }
 .home-lane-glider {
   position: absolute;
   top: 0.2rem;
@@ -599,14 +594,7 @@ html[data-theme="light"] .file-menu {
 .shelf-rail-nav[data-lane="4"] { --lane: 4; }
 .shelf-rail-nav[data-lane="5"] { --lane: 5; }
 .shelf-rail-nav[data-lane="6"] { --lane: 6; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(2):hover) { --lane: 0; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(3):hover) { --lane: 1; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(4):hover) { --lane: 2; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(5):hover) { --lane: 3; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(6):hover) { --lane: 4; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(7):hover) { --lane: 5; }
-.shelf-rail-nav:has(.shelf-rail-item:nth-child(8):hover) { --lane: 6; }
-.shelf-rail-nav:has(.shelf-rail-item:hover) .shelf-rail-glider.is-off { opacity: 1; }
+.shelf-rail-nav.is-hover .shelf-rail-glider.is-off { opacity: 1; }
 .shelf-rail-glider {
   position: absolute;
   z-index: 0;
@@ -648,10 +636,8 @@ html[data-theme="light"] .file-menu {
   border-radius: 999px;
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 8%, transparent), transparent 22%),
-    color-mix(in srgb, var(--color-panel) 62%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 14%, transparent);
+    color-mix(in srgb, var(--color-panel) 94%, transparent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35), inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 14%, transparent);
   font-size: 0.875rem;
 }
 .shelf-pane.has-dock .lane > .relative {

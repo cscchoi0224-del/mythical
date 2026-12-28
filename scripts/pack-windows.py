@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.30.zip"
-BASE_ASSET = "Mythical-Windows-8.29.zip"
-TAG = "v8.30"
-BASE_TAG = "v8.29"
+ASSET = "Mythical-Windows-8.31.zip"
+BASE_ASSET = "Mythical-Windows-8.30.zip"
+TAG = "v8.31"
+BASE_TAG = "v8.30"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.30\n第三批捲動效能優化（方案 B，完整保留原有慣性手感）：useSmoothScroll 快取 prefers-reduced-motion 媒體查詢並以 ResizeObserver 維護容器高度與最大捲動距離，消除每次滾輪的同步強制重排；FileGrid 快取容器高度並將接近底部偵測移入 rAF 幀內以既有內容高度計算，移除每次捲動事件的 scrollHeight／clientHeight 同步讀取。\n",
+                "8.31\n第四批效能優化：將 Library 高頻狀態（上傳／GCID 提示 note 與拖曳框選 band）抽離至外部訂閱元件，消除整頁重繪；Google Fonts 改為 preconnect＋非阻塞載入加速首屏顯示；移除 13 條 :has(:hover) 選擇器（改由 CSS 變數驅動滑塊）與多選浮動列 backdrop-filter 模糊；桌面殼剪貼簿輪詢放寬至 1.5s 並跳過非純文字／超大內容。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.30", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.31", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

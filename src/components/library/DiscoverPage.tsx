@@ -365,14 +365,20 @@ export function DiscoverPage({
               <button type="button" className="grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={() => setFiltersOpen(false)}>×</button>
             </div>
             <div className="grid gap-4 p-4">
-              <div className="home-lanes shrink-0" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}>
-                <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)", ["--lane" as string]: releaseIndex }} />
-                {RELEASES.map((item) => (
+              <div
+                className="home-lanes shrink-0"
+                data-lane={releaseIndex}
+                style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}
+                onMouseLeave={(event) => { event.currentTarget.style.removeProperty("--lane"); }}
+              >
+                <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)" }} />
+                {RELEASES.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
                     className={`home-lane ${release === item.id ? "is-on" : ""}`}
                     aria-pressed={release === item.id}
+                    onMouseEnter={(event) => { event.currentTarget.parentElement?.style.setProperty("--lane", String(idx)); }}
                     onClick={() => { setRelease(item.id); setPage(1); }}
                   >
                     {item.label}
