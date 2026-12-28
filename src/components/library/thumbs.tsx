@@ -39,62 +39,79 @@ function thumbDone() {
   if (next) next();
   else thumbActive -= 1;
 }
+const scrollableCache = new WeakMap();
+const rootObservers = new WeakMap();
+
+function isScrollable(el) {
+  const cached = scrollableCache.get(el);
+  if (cached !== undefined) return cached;
+  const overflow = getComputedStyle(el).overflowY;
+  const ok = overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+  scrollableCache.set(el, ok);
+  return ok;
+}
+
 function scrollParent(node) {
   let el = node.parentElement;
   while (el && el !== document.documentElement) {
-    const overflow = getComputedStyle(el).overflowY;
-    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") return el;
+    if (isScrollable(el)) return el;
     el = el.parentElement;
   }
   return null;
 }
+
+function getSharedObserver(root) {
+  const key = root || document.documentElement;
+  let bucket = rootObservers.get(key);
+  if (bucket) return bucket;
+  const handlers = new Map();
+  const obs = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting && entry.intersectionRatio <= 0) continue;
+      const fn = handlers.get(entry.target);
+      if (fn) fn(entry);
+    }
+  }, { root, rootMargin: "640px 0px" });
+  bucket = { obs, handlers };
+  rootObservers.set(key, bucket);
+  return bucket;
+}
+
 function whenShown(node, run) {
   let started = false;
-  let obs = null;
   let stopLater = () => {};
-  let frames = 0;
-  let frame = 0;
+  if (typeof IntersectionObserver !== "function") {
+    stopLater = onIdle(() => {
+      if (!started) {
+        started = true;
+        run(true);
+      }
+    }, 40);
+    return () => {
+      started = true;
+      stopLater();
+    };
+  }
   const root = scrollParent(node);
-  const finish = () => {
-    started = true;
-    if (frame) cancelAnimationFrame(frame);
-    obs?.disconnect();
-    root?.removeEventListener("scroll", look);
-    window.removeEventListener("scroll", look, true);
+  const bucket = getSharedObserver(root);
+  const detach = () => {
+    bucket.handlers.delete(node);
+    bucket.obs.unobserve(node);
   };
-  const fire = (urgent) => {
+  const onHit = (entry) => {
     if (started) return;
-    finish();
-    if (urgent) run(true);
+    const box = entry.boundingClientRect;
+    if (box.width <= 0 || box.height <= 0) return;
+    started = true;
+    detach();
+    if (box.bottom > 0 && box.top < window.innerHeight + 80) run(true);
     else stopLater = onIdle(() => run(false), 40);
   };
-  const look = () => {
-    if (started) return;
-    const box = node.getBoundingClientRect();
-    if (box.width <= 0 || box.height <= 0) return;
-    if (box.bottom > 0 && box.top < window.innerHeight + 80) fire(true);
-    else if (box.bottom > -640 && box.top < window.innerHeight + 640) fire(false);
-  };
-  if (typeof IntersectionObserver === "function") {
-    obs = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting || entry.intersectionRatio > 0)) return;
-      look();
-    }, { root, rootMargin: "640px 0px" });
-    obs.observe(node);
-  }
-  const pump = () => {
-    frame = 0;
-    if (started) return;
-    look();
-    if (started) return;
-    frames += 1;
-    if (frames < 8) frame = requestAnimationFrame(pump);
-  };
-  root?.addEventListener("scroll", look, { passive: true });
-  window.addEventListener("scroll", look, true);
-  pump();
+  bucket.handlers.set(node, onHit);
+  bucket.obs.observe(node);
   return () => {
-    finish();
+    started = true;
+    detach();
     stopLater();
   };
 }

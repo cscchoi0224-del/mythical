@@ -3,11 +3,29 @@ import { withAppPrefix } from "@/lib/prefix";
 const DB_NAME = "phoenix-thumbs";
 const STORE = "thumbs";
 const META = "meta";
-const DB_VERSION = 4;
+const NAME = "names";
+const IDENT = "identities";
+const META_BY_AT = "by_at";
+const IDENT_MIGRATED_KEY = "__migrated__";
+const DB_VERSION = 5;
 const MAX_MEMORY = 240;
 const MAX_ROWS = 80000;
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const COVER_EDGE = 480;
+
+function scheduleIdle(run: () => void, timeout = 500): () => void {
+  if (typeof window === "undefined") return () => {};
+  const host = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (host.requestIdleCallback) {
+    const handle = host.requestIdleCallback(run, { timeout });
+    return () => host.cancelIdleCallback?.(handle);
+  }
+  const handle = window.setTimeout(run, Math.min(timeout, 120));
+  return () => window.clearTimeout(handle);
+}
 
 const memory = new Map<string, string>();
 const memoryRemote = new Map<string, string>();
@@ -80,23 +98,43 @@ export function thumbRevived(id: string) {
 export function forgetThumb(id: string) {
   if (!id) return;
   thumbWanted.delete(id);
+  cloudQueued.delete(id);
   dropThumb(id);
   void openDb().then((db) => {
     if (db) return drop(db, id);
   });
 }
 
-/** 新出現、而且還沒有 blob 的雲端檔案，低優先存起來。 */
-export function keepCloudThumbs(files: Array<{ id?: string; kind?: string; local?: boolean; online?: boolean; thumbnailLink?: string }>) {
-  for (const file of files || []) {
-    const id = String(file?.id || "");
-    if (!id || file.local || file.online || file.kind === "drive#folder") continue;
-    thumbRevive.delete(id);
+const CLOUD_CAP = 2;
+const cloudQueue: Array<{ id: string; remote: string }> = [];
+const cloudQueued = new Set<string>();
+let cloudActive = 0;
+let cloudScheduled = false;
+
+function scheduleCloudPump() {
+  if (cloudScheduled || !cloudQueue.length || cloudActive >= CLOUD_CAP) return;
+  cloudScheduled = true;
+  scheduleIdle(() => {
+    cloudScheduled = false;
+    pumpCloud();
+  }, 600);
+}
+
+function pumpCloud() {
+  if (!cloudQueue.length || cloudActive >= CLOUD_CAP) return;
+  // 若有畫面上正在急需的縮圖，先讓位，等主佇列消化後再續跑
+  if (urgentWait.length > 0) {
+    scheduleCloudPump();
+    return;
+  }
+  while (cloudQueue.length && cloudActive < CLOUD_CAP) {
+    const job = cloudQueue.shift();
+    if (!job) break;
+    const { id, remote } = job;
+    if (!cloudQueued.delete(id)) continue;
     if (thumbWanted.has(id) || peekThumb(id)) continue;
-    const link = String(file.thumbnailLink || "");
-    if (!/^https?:\/\//i.test(link)) continue;
     thumbWanted.add(id);
-    const remote = withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
+    cloudActive += 1;
     void recallThumb(id, [remote])
       .then((hit) => hit || loadThumb(id, remote, undefined, false))
       .then((url) => {
@@ -104,14 +142,34 @@ export function keepCloudThumbs(files: Array<{ id?: string; kind?: string; local
       })
       .catch(() => {
         thumbWanted.delete(id);
+      })
+      .finally(() => {
+        cloudActive = Math.max(0, cloudActive - 1);
+        scheduleCloudPump();
       });
   }
+}
+
+/** 新出現、而且還沒有 blob 的雲端檔案，低優先排隊存起來。 */
+export function keepCloudThumbs(files: Array<{ id?: string; kind?: string; local?: boolean; online?: boolean; thumbnailLink?: string }>) {
+  let added = false;
+  for (const file of files || []) {
+    const id = String(file?.id || "");
+    if (!id || file.local || file.online || file.kind === "drive#folder") continue;
+    thumbRevive.delete(id);
+    if (thumbWanted.has(id) || cloudQueued.has(id) || peekThumb(id)) continue;
+    const link = String(file.thumbnailLink || "");
+    if (!/^https?:\/\//i.test(link)) continue;
+    const remote = withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
+    cloudQueued.add(id);
+    cloudQueue.push({ id, remote });
+    added = true;
+  }
+  if (added) scheduleCloudPump();
 }
 let opening: Promise<IDBDatabase | null> | null = null;
 
 type Meta = { at: number; bytes: number; remote: string };
-
-const NAME = "names";
 
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -121,8 +179,14 @@ function openDb(): Promise<IDBDatabase | null> {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
+      const metaStore = db.objectStoreNames.contains(META)
+        ? request.transaction!.objectStore(META)
+        : db.createObjectStore(META);
+      if (!metaStore.indexNames.contains(META_BY_AT)) {
+        metaStore.createIndex(META_BY_AT, "at", { unique: false });
+      }
       if (!db.objectStoreNames.contains(NAME)) db.createObjectStore(NAME);
+      if (!db.objectStoreNames.contains(IDENT)) db.createObjectStore(IDENT);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => {
@@ -160,39 +224,115 @@ async function readBlob(id: string, _remote: string): Promise<Blob | null> {
 
 function drop(db: IDBDatabase, id: string) {
   return new Promise<void>((resolve) => {
-    const tx = db.transaction([STORE, META], "readwrite");
+    const hasIdent = db.objectStoreNames.contains(IDENT);
+    const stores = hasIdent ? [STORE, META, IDENT] : [STORE, META];
+    const tx = db.transaction(stores, "readwrite");
     tx.objectStore(STORE).delete(id);
-    tx.objectStore(META).delete(id);
+    const metaStore = tx.objectStore(META);
+    if (hasIdent) {
+      const identStore = tx.objectStore(IDENT);
+      const req = metaStore.get(id);
+      req.onsuccess = () => {
+        const meta = req.result as Meta | null;
+        const identKey = thumbIdentity(meta?.remote || "");
+        if (identKey) {
+          identStore.delete(identKey);
+          thumbIdentities.delete(identKey);
+        }
+        metaStore.delete(id);
+      };
+      req.onerror = () => {
+        metaStore.delete(id);
+      };
+    } else {
+      metaStore.delete(id);
+    }
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
     tx.onabort = () => resolve();
   });
 }
 
-async function prune(db: IDBDatabase) {
-  const rows = await new Promise<{ id: string; meta: Meta }[]>((resolve) => {
-    const out: { id: string; meta: Meta }[] = [];
-    const request = db.transaction(META).objectStore(META).openCursor();
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) {
-        resolve(out);
-        return;
+function countStore(db: IDBDatabase, store: string): Promise<number> {
+  return new Promise((resolve) => {
+    const req = db.transaction(store).objectStore(store).count();
+    req.onsuccess = () => resolve(Number(req.result || 0));
+    req.onerror = () => resolve(0);
+  });
+}
+
+let pruneScheduled = false;
+let pruning = false;
+
+function schedulePrune(db: IDBDatabase) {
+  if (pruneScheduled || pruning) return;
+  pruneScheduled = true;
+  scheduleIdle(() => {
+    pruneScheduled = false;
+    void pruneIdle(db);
+  }, 1500);
+}
+
+async function pruneIdle(db: IDBDatabase) {
+  if (pruning) return;
+  pruning = true;
+  let needMore = false;
+  try {
+    const count = await countStore(db, META);
+    let overBytes = false;
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est && typeof est.usage === "number" && est.usage > MAX_BYTES) overBytes = true;
+    } catch {
+      /* ignore estimate failures */
+    }
+    if (count <= MAX_ROWS && !overBytes) return;
+    const limit = overBytes ? 128 : Math.min(count - MAX_ROWS + 64, 256);
+    const deleted = await deleteOldestBatch(db, limit);
+    if (deleted >= limit && (count - deleted > MAX_ROWS || overBytes)) {
+      needMore = true;
+    }
+  } finally {
+    pruning = false;
+  }
+  if (needMore) schedulePrune(db);
+}
+
+function deleteOldestBatch(db: IDBDatabase, limit: number): Promise<number> {
+  return new Promise((resolve) => {
+    const hasIdent = db.objectStoreNames.contains(IDENT);
+    const stores = hasIdent ? [STORE, META, IDENT] : [STORE, META];
+    const tx = db.transaction(stores, "readwrite");
+    const blobStore = tx.objectStore(STORE);
+    const metaStore = tx.objectStore(META);
+    const identStore = hasIdent ? tx.objectStore(IDENT) : null;
+    if (!metaStore.indexNames.contains(META_BY_AT)) {
+      resolve(0);
+      return;
+    }
+    let deleted = 0;
+    const req = metaStore.index(META_BY_AT).openCursor(null, "next");
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor || deleted >= limit) return;
+      const id = cursor.primaryKey;
+      const meta = cursor.value as Meta | null;
+      blobStore.delete(id);
+      cursor.delete();
+      if (identStore && meta?.remote) {
+        const identKey = thumbIdentity(meta.remote);
+        if (identKey) {
+          identStore.delete(identKey);
+          thumbIdentities.delete(identKey);
+        }
       }
-      const meta = cursor.value as Meta;
-      if (meta && typeof cursor.key === "string") out.push({ id: cursor.key, meta });
-      cursor.continue();
+      deleted += 1;
+      if (deleted < limit) cursor.continue();
     };
-    request.onerror = () => resolve(out);
+    tx.oncomplete = () => resolve(deleted);
+    tx.onerror = () => resolve(deleted);
+    tx.onabort = () => resolve(deleted);
   });
-  rows.sort((a, b) => b.meta.at - a.meta.at);
-  let bytes = 0;
-  const stale: string[] = [];
-  rows.forEach((row, index) => {
-    bytes += row.meta.bytes || 0;
-    if (index >= MAX_ROWS || bytes > MAX_BYTES) stale.push(row.id);
-  });
-  for (const id of stale) await drop(db, id);
 }
 
 let writes = 0;
@@ -201,18 +341,20 @@ async function writeBlob(id: string, blob: Blob, remote: string) {
   const db = await openDb();
   if (!db) return;
   const meta: Meta = { at: Date.now(), bytes: blob.size, remote };
+  const identKey = thumbIdentity(remote);
+  const hasIdent = Boolean(identKey) && db.objectStoreNames.contains(IDENT);
   await new Promise<void>((resolve) => {
-    const tx = db.transaction([STORE, META], "readwrite");
+    const tx = db.transaction(hasIdent ? [STORE, META, IDENT] : [STORE, META], "readwrite");
     tx.objectStore(STORE).put(blob, id);
     tx.objectStore(META).put(meta, id);
+    if (hasIdent) tx.objectStore(IDENT).put({ id }, identKey);
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
     tx.onabort = () => resolve();
   });
+  if (identKey) cacheIdentity(identKey, id);
   writes += 1;
-  if (writes % 48 === 0) await prune(db);
-  const key = thumbIdentity(remote);
-  if (key && thumbIdentities) thumbIdentities.set(key, id);
+  if (writes % 64 === 0) schedulePrune(db);
 }
 
 export function shareThumb(fromId: string, toId: string) {
@@ -257,40 +399,51 @@ async function readStored(id: string, remotes: string[]) {
   return remember(id, URL.createObjectURL(blob), remote);
 }
 
+const MAX_LOOKUP_CACHE = 4000;
 const thumbNames = new Map<string, string>();
-let namesLoaded: Promise<void> | null = null;
+const thumbIdentities = new Map<string, string>();
 
-function loadThumbNames() {
-  if (namesLoaded) return namesLoaded;
-  namesLoaded = (async () => {
-    const db = await openDb();
-    if (!db || !db.objectStoreNames.contains(NAME)) return;
-    await new Promise<void>((resolve) => {
-      const request = db.transaction(NAME).objectStore(NAME).openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) {
-          resolve();
-          return;
-        }
-        const id = String((cursor.value as { id?: string } | null)?.id || "");
-        if (id && typeof cursor.key === "string") thumbNames.set(cursor.key, id);
-        cursor.continue();
-      };
-      request.onerror = () => resolve();
-    });
-  })();
-  return namesLoaded;
+function cacheName(key: string, id: string) {
+  if (thumbNames.size >= MAX_LOOKUP_CACHE && !thumbNames.has(key)) {
+    const first = thumbNames.keys().next().value;
+    if (first !== undefined) thumbNames.delete(first);
+  }
+  thumbNames.set(key, id);
+}
+
+function cacheIdentity(key: string, id: string) {
+  if (thumbIdentities.size >= MAX_LOOKUP_CACHE && !thumbIdentities.has(key)) {
+    const first = thumbIdentities.keys().next().value;
+    if (first !== undefined) thumbIdentities.delete(first);
+  }
+  thumbIdentities.set(key, id);
 }
 
 export async function thumbIdForName(name: string) {
   const key = thumbNameKey(name);
   if (!key) return "";
-  await loadThumbNames();
-  return thumbNames.get(key) || thumbNames.get(key.replace(/\.[a-z0-9]{2,5}$/, "")) || "";
+  const stem = key.replace(/\.[a-z0-9]{2,5}$/, "");
+  const memExact = thumbNames.get(key);
+  if (memExact) return memExact;
+  if (stem && stem !== key) {
+    const memStem = thumbNames.get(stem);
+    if (memStem) return memStem;
+  }
+  if (thumbNames.has(key) && (!stem || stem === key || thumbNames.has(stem))) return "";
+  const db = await openDb();
+  if (!db || !db.objectStoreNames.contains(NAME)) return "";
+  const exactRec = (await readRecord(db, NAME, key)) as { id?: string } | null;
+  const exactId = String(exactRec?.id || "");
+  cacheName(key, exactId);
+  if (exactId) return exactId;
+  if (stem && stem !== key) {
+    const stemRec = (await readRecord(db, NAME, stem)) as { id?: string } | null;
+    const stemId = String(stemRec?.id || "");
+    cacheName(stem, stemId);
+    if (stemId) return stemId;
+  }
+  return "";
 }
-let thumbIdentities: Map<string, string> | null = null;
-let thumbIdentityLoad: Promise<Map<string, string>> | null = null;
 
 export function thumbNameKey(name: string) {
   return String(name || "").trim().toLowerCase();
@@ -318,8 +471,8 @@ export function rememberThumbName(id: string, name: string) {
   const key = thumbNameKey(name);
   if (!id || !key) return;
   const stem = key.replace(/\.[a-z0-9]{2,5}$/, "");
-  thumbNames.set(key, id);
-  if (stem && stem !== key) thumbNames.set(stem, id);
+  cacheName(key, id);
+  if (stem && stem !== key) cacheName(stem, id);
   void openDb().then((db) => {
     if (!db || !db.objectStoreNames.contains(NAME)) return;
     const tx = db.transaction(NAME, "readwrite");
@@ -329,34 +482,64 @@ export function rememberThumbName(id: string, name: string) {
   });
 }
 
-async function identityIndex() {
-  if (thumbIdentities) return thumbIdentities;
-  if (!thumbIdentityLoad) {
-    thumbIdentityLoad = (async () => {
-      const map = new Map<string, string>();
-      const db = await openDb();
-      if (db) {
+let backfillStarted = false;
+
+function scheduleIdentityBackfill(db: IDBDatabase) {
+  if (backfillStarted || !db.objectStoreNames.contains(IDENT)) return;
+  backfillStarted = true;
+  void readRecord(db, IDENT, IDENT_MIGRATED_KEY).then((flag) => {
+    if (flag) return;
+    let lastKey: IDBValidKey | null = null;
+    const step = () => {
+      scheduleIdle(async () => {
+        const batch: Array<{ key: string; id: string }> = [];
+        let done = true;
         await new Promise<void>((resolve) => {
-          const request = db.transaction(META).objectStore(META).openCursor();
-          request.onsuccess = () => {
-            const cursor = request.result;
+          const range = lastKey !== null ? IDBKeyRange.lowerBound(lastKey, true) : null;
+          const req = db.transaction(META).objectStore(META).openCursor(range);
+          let seen = 0;
+          req.onsuccess = () => {
+            const cursor = req.result;
             if (!cursor) {
+              done = true;
               resolve();
               return;
             }
+            lastKey = cursor.key;
             const meta = cursor.value as Meta | null;
-            const key = thumbIdentity(meta?.remote || "");
-            if (key && typeof cursor.key === "string") map.set(key, cursor.key);
+            const identKey = thumbIdentity(meta?.remote || "");
+            if (identKey && typeof cursor.key === "string") {
+              batch.push({ key: identKey, id: cursor.key });
+            }
+            seen += 1;
+            if (seen >= 120) {
+              done = false;
+              resolve();
+              return;
+            }
             cursor.continue();
           };
-          request.onerror = () => resolve();
+          req.onerror = () => {
+            done = true;
+            resolve();
+          };
         });
-      }
-      thumbIdentities = map;
-      return map;
-    })();
-  }
-  return thumbIdentityLoad;
+        if (batch.length || done) {
+          await new Promise<void>((resolve) => {
+            const tx = db.transaction(IDENT, "readwrite");
+            const store = tx.objectStore(IDENT);
+            for (const item of batch) store.put({ id: item.id }, item.key);
+            if (done) store.put({ id: "1" }, IDENT_MIGRATED_KEY);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+            tx.onabort = () => resolve();
+          });
+        }
+        if (!done) step();
+      }, 1500);
+    };
+    step();
+  });
 }
 
 export async function recallNamedThumb(name: string) {
@@ -385,8 +568,19 @@ export async function storedThumb(ids: string[], name = ""): Promise<{ id: strin
 export async function recallLinkedThumb(link: string) {
   const key = thumbIdentity(link);
   if (!key) return "";
-  const id = (await identityIndex()).get(key) || "";
-  return id ? recallThumb(id, []) : "";
+  const cached = thumbIdentities.get(key);
+  if (cached) return recallThumb(cached, []);
+  if (thumbIdentities.has(key)) return "";
+  const db = await openDb();
+  if (!db || !db.objectStoreNames.contains(IDENT)) return "";
+  const rec = (await readRecord(db, IDENT, key)) as { id?: string } | null;
+  const id = String(rec?.id || "");
+  if (id) {
+    cacheIdentity(key, id);
+    return recallThumb(id, []);
+  }
+  scheduleIdentityBackfill(db);
+  return "";
 }
 
 const URGENT_CAP = 14;
@@ -404,6 +598,9 @@ function pumpThumbs() {
     thumbActive += 1;
     lazyWait.shift()?.();
   }
+  if (!urgentWait.length && cloudQueue.length && cloudActive < CLOUD_CAP) {
+    scheduleCloudPump();
+  }
 }
 
 function takeThumbSlot(urgent: boolean) {
@@ -420,11 +617,12 @@ function releaseThumbSlot() {
   pumpThumbs();
 }
 
+const FIT_CAP = 2;
 let fitActive = 0;
 const fitWait: Array<() => void> = [];
 
 function takeFit() {
-  if (fitActive < 4) {
+  if (fitActive < FIT_CAP) {
     fitActive += 1;
     return Promise.resolve();
   }
@@ -440,10 +638,99 @@ function releaseFit() {
   }
 }
 
-async function fitCover(blob: Blob): Promise<Blob> {
-  if (blob.type === "image/gif" || blob.size < 180 * 1024) return blob;
+const FIT_WORKER_SRC = `
+self.onmessage = async (e) => {
+  const { seq, blob, edge } = e.data;
+  let bitmap = null;
+  let fitted = null;
+  try {
+    bitmap = await createImageBitmap(blob);
+    if (bitmap.width <= edge && bitmap.height <= edge) {
+      self.postMessage({ seq, blob: null });
+      return;
+    }
+    const scale = edge / Math.max(bitmap.width, bitmap.height);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    fitted = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "low" });
+    bitmap.close();
+    bitmap = null;
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) {
+      self.postMessage({ seq, blob: null });
+      return;
+    }
+    ctx.drawImage(fitted, 0, 0);
+    const next = await canvas.convertToBlob({ type: "image/webp", quality: 0.72 });
+    self.postMessage({ seq, blob: next && next.size > 0 && next.size < blob.size ? next : null });
+  } catch {
+    self.postMessage({ seq, blob: null });
+  } finally {
+    if (bitmap) bitmap.close();
+    if (fitted) fitted.close();
+  }
+};
+`;
+
+let fitWorker: Worker | null = null;
+let fitWorkerBroken = false;
+let fitSeq = 0;
+const fitPending = new Map<number, (blob: Blob | null) => void>();
+
+function getFitWorker(): Worker | null {
+  if (fitWorkerBroken) return null;
+  if (fitWorker) return fitWorker;
+  if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof URL === "undefined") {
+    fitWorkerBroken = true;
+    return null;
+  }
+  try {
+    const url = URL.createObjectURL(new Blob([FIT_WORKER_SRC], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    worker.onmessage = (event: MessageEvent<{ seq: number; blob: Blob | null }>) => {
+      const { seq, blob } = event.data || {};
+      const resolve = fitPending.get(seq);
+      if (resolve) {
+        fitPending.delete(seq);
+        resolve(blob instanceof Blob ? blob : null);
+      }
+    };
+    worker.onerror = () => {
+      fitWorkerBroken = true;
+      fitWorker?.terminate();
+      fitWorker = null;
+      for (const resolve of fitPending.values()) resolve(null);
+      fitPending.clear();
+    };
+    fitWorker = worker;
+    return worker;
+  } catch {
+    fitWorkerBroken = true;
+    return null;
+  }
+}
+
+function fitCoverWorker(blob: Blob): Promise<Blob | null> {
+  const worker = getFitWorker();
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    fitSeq += 1;
+    const seq = fitSeq;
+    fitPending.set(seq, resolve);
+    try {
+      worker.postMessage({ seq, blob, edge: COVER_EDGE });
+    } catch {
+      fitPending.delete(seq);
+      fitWorkerBroken = true;
+      resolve(null);
+    }
+  });
+}
+
+async function fitCoverMain(blob: Blob): Promise<Blob> {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return blob;
-  await takeFit();
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await createImageBitmap(blob);
@@ -466,6 +753,20 @@ async function fitCover(blob: Blob): Promise<Blob> {
     return blob;
   } finally {
     bitmap?.close();
+  }
+}
+
+async function fitCover(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/gif" || blob.size < 180 * 1024) return blob;
+  await takeFit();
+  try {
+    if (!fitWorkerBroken) {
+      const next = await fitCoverWorker(blob);
+      if (next && next.size > 0 && next.size < blob.size) return next;
+      if (!fitWorkerBroken) return blob;
+    }
+    return await fitCoverMain(blob);
+  } finally {
     releaseFit();
   }
 }

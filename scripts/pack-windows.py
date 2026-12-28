@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.28.zip"
-BASE_ASSET = "Mythical-Windows-8.27.zip"
-TAG = "v8.28"
-BASE_TAG = "v8.27"
+ASSET = "Mythical-Windows-8.29.zip"
+BASE_ASSET = "Mythical-Windows-8.28.zip"
+TAG = "v8.29"
+BASE_TAG = "v8.28"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.28\n第一批全頁面零損效能優化：消除外殼每次 HTTP 請求與分頁事件同步讀硬碟（home.txt／Edge 書籤快取與擋廣告 LRU）、分頁列與最愛列改為就地差量更新、修復 FileGrid React.memo 失效並調降虛擬化門檻至 36 張、探索頁番號查詢改為 O(1) 索引與 content-visibility、移除靜態卡片與雙層 1.5x 背景過量 GPU 圖層及 Chimera 頂欄重繪模糊。\n",
+                "8.29\n第二批縮圖快取與捲動觀察器零損效能優化：IndexedDB 升級 v5 新增 by_at 索引與 identities 表，消除每 48 次寫入的全表掃描與排序（改為閒置分批清理）、檔名／連結縮圖查詢改為 O(1) 直接查詢、縮圖 WebP 轉檔移至背景 Web Worker（OffscreenCanvas）、雲端縮圖預存改為低優先閒置佇列，並將每張縮圖獨立的 IntersectionObserver＋全域捲動監聽＋8 幀 rAF 強制重排合併為單一共用觀察器。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.28", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.29", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
