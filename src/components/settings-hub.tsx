@@ -241,7 +241,6 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
     <div className="mx-auto max-w-xl space-y-5 text-sm">
       <header>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">Chimera 設定</h1>
-        <p className="mt-1 text-xs text-mist">外觀主題、對話列表密度與登入狀態</p>
       </header>
       <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
         <div className="space-y-1.5">
@@ -300,7 +299,6 @@ function BrowserSetting() {
     <div className="mx-auto max-w-xl space-y-5 text-sm">
       <header>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">瀏覽器設定</h1>
-        <p className="mt-1 text-xs text-mist">內建分頁列搜尋引擎偏好</p>
       </header>
       <section className="rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
         <label className="block space-y-1.5 text-xs text-mist">
@@ -348,7 +346,6 @@ function AppSetting() {
     <div className="mx-auto max-w-xl space-y-5 text-sm">
       <header>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">應用程式設定</h1>
-        <p className="mt-1 text-xs text-mist">連線網址、本機服務與 Windows 版本更新</p>
       </header>
       <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
         <label className="block space-y-1.5 text-xs text-mist">

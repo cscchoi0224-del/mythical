@@ -231,10 +231,7 @@ export function AiSubtitleSetting() {
         className="flex w-full items-center justify-between gap-3 rounded-lg py-0.5 text-left text-ivory"
         onClick={() => setOpen(true)}
       >
-        <span className="min-w-0">
-          <span className="block font-medium text-ivory">AI 字幕</span>
-          <span className="mt-0.5 block text-xs text-mist">PikPak 即時聽寫與翻譯，字幕直接疊於畫面</span>
-        </span>
+        <span className="font-medium text-ivory">AI 字幕</span>
         <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${active ? "glass-select text-brass" : "border-line bg-ink/50 text-mist"}`}>
           {label}
         </span>

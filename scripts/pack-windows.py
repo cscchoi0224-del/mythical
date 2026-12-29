@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.42.zip"
-BASE_ASSET = "Mythical-Windows-8.41.zip"
-TAG = "v8.42"
-BASE_TAG = "v8.41"
+ASSET = "Mythical-Windows-8.43.zip"
+BASE_ASSET = "Mythical-Windows-8.42.zip"
+TAG = "v8.43"
+BASE_TAG = "v8.42"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.42\n重新優化 Phoenix 設定排版與「依來源分頁預設開啟對應設定頁」：\n1. 依來源自動定位設定分頁：從 Phoenix 分頁點齒輪或側邊欄「設定」會直接進入 Phoenix Setting；從 Chimera 分頁開啟會直接進入 Chimera Setting；從瀏覽器分頁開啟會直接進入瀏覽器設定（同步支援 ?settings=phoenix / chimera / browser / app 與開啟時即時同步本機狀態）。\n2. 全新 Phoenix 設定雙欄毛玻璃排版：設定頁置中收斂至 max-w-5xl，上方為整合式帳戶／雲端空間（自動讀取 PikPak 空間進度條）／連接 Grok／登出列；左側為畫質增強卡片（總開關、三段預設、NVIDIA 硬體強化與雙欄後處理網格），右側為播放與引擎＋片庫與資料夾卡片。\n3. 行動端與深淺主題一致性：設定殼層在窄螢幕自動切換為頂部橫向導覽列，並統一全部四個設定分頁的淺色／深色語意色盤。\n",
+                "8.43\n精簡所有設定頁介面文案：\n1. 移除 Phoenix、Chimera、瀏覽器與應用程式設定頁中各標題與選項的說明／解釋文字，保留純粹俐落的選項與開關，版面更緊湊清爽。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.42", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.43", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -13,27 +13,16 @@ type CloudFolder = { id: string; name: string; kind?: string };
 
 function SwitchRow({
   label,
-  hint,
-  hintTone = "mist",
   on,
   onChange,
 }: {
   label: string;
-  hint?: string;
-  hintTone?: "mist" | "brass";
   on: boolean;
   onChange: (next: boolean) => void;
 }) {
   return (
     <div className="flex items-center justify-between gap-3 py-2.5">
-      <div className="min-w-0">
-        <span className="block font-medium text-ivory">{label}</span>
-        {hint ? (
-          <span className={`mt-0.5 block text-xs leading-snug ${hintTone === "brass" ? "text-brass" : "text-mist"}`}>
-            {hint}
-          </span>
-        ) : null}
-      </div>
+      <span className="min-w-0 font-medium text-ivory">{label}</span>
       <button
         type="button"
         role="switch"
@@ -181,8 +170,6 @@ export function Settings({
   const defaultSort = useShelf((s) => s.defaultSort);
   const setDefaultSort = useShelf((s) => s.setDefaultSort);
   const openHdr = useShelf((s) => s.openHdr);
-  const pictureEnabled = useShelf((s) => s.pictureEnabled !== false);
-  const nvidiaHdr = useShelf((s) => s.nvidiaHdr);
   const fullscreen = useShelf((s) => s.fullscreen);
   const closeOnEnd = useShelf((s) => s.closeOnEnd);
   const autoplay = useShelf((s) => s.autoplay);
@@ -229,10 +216,7 @@ export function Settings({
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5 pb-10 text-sm">
       <header className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">Phoenix 設定</h1>
-          <p className="mt-1 text-xs text-mist">管理雲端帳戶、畫質增強、SVP 補幀與片庫偏好</p>
-        </div>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">Phoenix 設定</h1>
       </header>
 
       <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
@@ -242,15 +226,8 @@ export function Settings({
               {initialChar}
             </div>
             <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="truncate font-semibold text-ivory">{username || "未登入 PikPak"}</p>
-                {username ? (
-                  <span className="rounded-md bg-panel-2 px-2 py-0.5 text-[11px] text-mist">雲端片庫</span>
-                ) : null}
-              </div>
-              <p className="text-xs text-mist">
-                {creds ? quotaLabel(liveQuota) : "登入後顯示雲端空間與資料夾設定"}
-              </p>
+              <p className="truncate font-semibold text-ivory">{username || "未登入 PikPak"}</p>
+              {creds ? <p className="text-xs text-mist">{quotaLabel(liveQuota)}</p> : null}
               {quotaPct !== null ? (
                 <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-panel-2">
                   <div className="h-full rounded-full bg-brass transition-all duration-300" style={{ width: `${quotaPct}%` }} />
@@ -292,26 +269,16 @@ export function Settings({
 
         <section className="flex flex-col justify-between rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5 lg:col-span-5">
           <div>
-            <div className="mb-2">
-              <h2 className="text-base font-semibold text-ivory">播放與引擎</h2>
-              <p className="mt-0.5 text-xs text-mist">MPV 播放器行為、SVP 補幀與渲染介面</p>
-            </div>
+            <h2 className="mb-2 text-base font-semibold text-ivory">播放與引擎</h2>
 
             <div className="divide-y divide-line/50">
               <SwitchRow
                 label="補幀（SVP）"
-                hint="透過 SVP 4 進行即時動態補幀"
                 on={Boolean(interpolate)}
                 onChange={(value) => useShelf.getState().setInterpolate(value)}
               />
               <SwitchRow
                 label="播放時開啟 Windows HDR"
-                hint={
-                  pictureEnabled && nvidiaHdr
-                    ? "NVIDIA HDR 已開啟，播放時會自動連動開啟 Windows HDR。"
-                    : "播放影片時自動啟用系統 HDR 輸出"
-                }
-                hintTone={pictureEnabled && nvidiaHdr ? "brass" : "mist"}
                 on={openHdr}
                 onChange={(value) => useShelf.getState().setOpenHdr(value)}
               />
@@ -363,10 +330,7 @@ export function Settings({
       </div>
 
       <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
-        <div>
-          <h2 className="text-base font-semibold text-ivory">片庫與資料夾</h2>
-          <p className="mt-0.5 text-xs text-mist">外觀主題、預設排序與雲端／本地保存位置</p>
-        </div>
+        <h2 className="text-base font-semibold text-ivory">片庫與資料夾</h2>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
