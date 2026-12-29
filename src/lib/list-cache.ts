@@ -59,14 +59,18 @@ export async function readCachedList(key: string): Promise<CachedList | null> {
   });
 }
 
-export async function writeCachedList(key: string, entry: CachedList): Promise<void> {
+async function writeStoreMain(store: string, key: string, entry: unknown): Promise<void> {
   const db = await openDb();
-  if (!db) return;
+  if (!db || !db.objectStoreNames.contains(store)) return;
   await new Promise<void>((resolve) => {
-    const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(entry, key);
+    const request = db.transaction(store, "readwrite").objectStore(store).put(entry, key);
     request.onsuccess = () => resolve();
     request.onerror = () => resolve();
   });
+}
+
+export async function writeCachedList(key: string, entry: CachedList): Promise<void> {
+  await writeStoreViaWorker(STORE, key, entry);
 }
 
 export async function readCachedCloudFiles(): Promise<Array<{ id: string; name: string; thumbnailLink: string }>> {
@@ -117,13 +121,7 @@ export async function readLocalList(key: string): Promise<LocalCachedList | null
 }
 
 export async function writeLocalList(key: string, entry: LocalCachedList): Promise<void> {
-  const db = await openDb();
-  if (!db || !db.objectStoreNames.contains(LOCAL_STORE)) return;
-  await new Promise<void>((resolve) => {
-    const request = db.transaction(LOCAL_STORE, "readwrite").objectStore(LOCAL_STORE).put(entry, key);
-    request.onsuccess = () => resolve();
-    request.onerror = () => resolve();
-  });
+  await writeStoreViaWorker(LOCAL_STORE, key, entry);
 }
 
 export async function deleteLocalList(key: string): Promise<void> {
@@ -141,43 +139,75 @@ const HEAD_COUNT = 96;
 let workerSeq = 0;
 let listWorker: Worker | null | undefined;
 const workerJobs = new Map<number, { head: (files: CloudFile[]) => void; full: (entry: CachedList | null) => void }>();
+const writeJobs = new Map<number, () => void>();
 
 const WORKER_SOURCE = `
-self.onmessage = (event) => {
+let dbPromise = null;
+function openListDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve) => {
+    const open = indexedDB.open("phoenix-lists", 2);
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains("lists")) db.createObjectStore("lists");
+      if (!db.objectStoreNames.contains("local")) db.createObjectStore("local");
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => {
+      dbPromise = null;
+      resolve(null);
+    };
+  });
+  return dbPromise;
+}
+
+self.onmessage = async (event) => {
   const data = event.data || {};
   const id = data.id;
-  const key = data.key;
-  const headOnly = !!data.headOnly;
-  const open = indexedDB.open("phoenix-lists", 2);
-  open.onerror = () => self.postMessage({ id, phase: "full", files: null });
-  open.onsuccess = () => {
-    const db = open.result;
-    if (!db.objectStoreNames.contains("lists")) {
-      self.postMessage({ id, phase: "full", files: null });
+  const op = data.op || "read";
+  const db = await openListDb();
+  if (op === "write") {
+    const store = data.store === "local" ? "local" : "lists";
+    if (!db || !db.objectStoreNames.contains(store)) {
+      self.postMessage({ id, op: "write", ok: false });
       return;
     }
-    const request = db.transaction("lists").objectStore("lists").get(key);
-    request.onerror = () => self.postMessage({ id, phase: "full", files: null });
-    request.onsuccess = () => {
-      const value = request.result;
-      const files = value && value.files;
-      if (!files || !files.length) {
-        self.postMessage({ id, phase: "full", files: null });
-        return;
-      }
-      const done = !!value.done;
-      if (headOnly) {
-        self.postMessage({ id, phase: "head", files: files.slice(0, ${HEAD_COUNT}) });
-        self.postMessage({ id, phase: "full", files: null });
-        return;
-      }
-      if (files.length <= ${HEAD_COUNT}) {
-        self.postMessage({ id, phase: "full", files, done });
-        return;
-      }
-      self.postMessage({ id, phase: "head", files: files.slice(0, ${HEAD_COUNT}), done });
-      setTimeout(() => self.postMessage({ id, phase: "full", files, done }), 64);
-    };
+    try {
+      const request = db.transaction(store, "readwrite").objectStore(store).put(data.entry, data.key);
+      request.onsuccess = () => self.postMessage({ id, op: "write", ok: true });
+      request.onerror = () => self.postMessage({ id, op: "write", ok: false });
+    } catch {
+      self.postMessage({ id, op: "write", ok: false });
+    }
+    return;
+  }
+  const key = data.key;
+  const headOnly = !!data.headOnly;
+  if (!db || !db.objectStoreNames.contains("lists")) {
+    self.postMessage({ id, op: "read", phase: "full", files: null });
+    return;
+  }
+  const request = db.transaction("lists").objectStore("lists").get(key);
+  request.onerror = () => self.postMessage({ id, op: "read", phase: "full", files: null });
+  request.onsuccess = () => {
+    const value = request.result;
+    const files = value && value.files;
+    if (!files || !files.length) {
+      self.postMessage({ id, op: "read", phase: "full", files: null });
+      return;
+    }
+    const done = !!value.done;
+    if (headOnly) {
+      self.postMessage({ id, op: "read", phase: "head", files: files.slice(0, ${HEAD_COUNT}) });
+      self.postMessage({ id, op: "read", phase: "full", files: null });
+      return;
+    }
+    if (files.length <= ${HEAD_COUNT}) {
+      self.postMessage({ id, op: "read", phase: "full", files, done });
+      return;
+    }
+    self.postMessage({ id, op: "read", phase: "head", files: files.slice(0, ${HEAD_COUNT}), done });
+    setTimeout(() => self.postMessage({ id, op: "read", phase: "full", files, done }), 64);
   };
 };
 `;
@@ -193,7 +223,21 @@ function cacheWorker(): Worker | null {
     const worker = new Worker(url);
     URL.revokeObjectURL(url);
     worker.onmessage = (event) => {
-      const message = event.data as { id: number; phase: "head" | "full"; files: CloudFile[] | null; done?: boolean };
+      const message = event.data as {
+        id: number;
+        op?: "read" | "write";
+        phase?: "head" | "full";
+        files?: CloudFile[] | null;
+        done?: boolean;
+      };
+      if (message.op === "write") {
+        const finish = writeJobs.get(message.id);
+        if (finish) {
+          writeJobs.delete(message.id);
+          finish();
+        }
+        return;
+      }
       const job = workerJobs.get(message.id);
       if (!job) return;
       if (message.phase === "head" && message.files?.length) job.head(message.files);
@@ -204,6 +248,10 @@ function cacheWorker(): Worker | null {
     };
     worker.onerror = () => {
       listWorker = null;
+      for (const job of workerJobs.values()) job.full(null);
+      workerJobs.clear();
+      for (const finish of writeJobs.values()) finish();
+      writeJobs.clear();
     };
     listWorker = worker;
     return worker;
@@ -211,6 +259,24 @@ function cacheWorker(): Worker | null {
     listWorker = null;
     return null;
   }
+}
+
+async function writeStoreViaWorker(store: string, key: string, entry: unknown): Promise<void> {
+  const host = cacheWorker();
+  if (!host) {
+    await writeStoreMain(store, key, entry);
+    return;
+  }
+  const id = ++workerSeq;
+  await new Promise<void>((resolve) => {
+    writeJobs.set(id, resolve);
+    try {
+      host.postMessage({ id, op: "write", store, key, entry });
+    } catch {
+      writeJobs.delete(id);
+      void writeStoreMain(store, key, entry).then(resolve);
+    }
+  });
 }
 
 /** 先把第一屏交回主執行緒。headOnly 時不把整包清單送回主執行緒。 */
@@ -248,7 +314,7 @@ export function readCachedListAhead(
   }
   const id = ++workerSeq;
   workerJobs.set(id, { head, full });
-  host.postMessage({ id, key, headOnly });
+  host.postMessage({ id, op: "read", key, headOnly });
   return () => {
     live = false;
     workerJobs.delete(id);

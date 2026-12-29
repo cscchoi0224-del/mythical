@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.36.zip"
-BASE_ASSET = "Mythical-Windows-8.35.zip"
-TAG = "v8.36"
-BASE_TAG = "v8.35"
+ASSET = "Mythical-Windows-8.37.zip"
+BASE_ASSET = "Mythical-Windows-8.36.zip"
+TAG = "v8.37"
+BASE_TAG = "v8.36"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.36\n全鏈路縮圖優化（階段 1～3）：\n1. 雲端片庫快取與排程：單一 IDB 交易查詢候選 id／檔名／正規化連結，批次寫入檔名索引，InitPage／keepCloudThumbs 改為純落盤寫入且不沖刷 UI 記憶體；移除雙層限流衝突並補齊 FileGrid 預載捲離中止；RAM LRU 升級（桌面 640 張、命中刷新順序），fitCover 升級 640px medium 品質 WebP。\n2. 本地片庫與多幀預覽：改用 Electron 原生 nativeImage 提取 480×270 Q80 縮圖（取代逐檔冷啟 PowerShell 重編譯 C#），並補 ffmpeg／mpv 3 併發備援與非同步快取清理；media-proxy 新增長效 /thumb 短網址免 base64 傳輸；本地圖片卡片統一縮圖化（PhotoViewer 維持檢視原圖）；Library 改為 24 筆批次請求與 60ms 合併更新；preview.cjs 支援快取清單秒回、3 併發抽幀與硬解失敗記憶。\n3. 代理、資料夾封面、發現頁與奇美拉：proxyThumb 改用去簽名正規化 key、true LRU、上游併發限流與靜態站點 24 小時快取；FolderCover 改走快取／代理並鎖定 blob 生命週期；奇美拉 MediaFrame 改共享 IntersectionObserver、聊天氣泡優先抓 Telegram 中等縮圖（點開燈箱漸進升原圖）、加入 5 併發與捲離中止及有界 LRU 回收。\n",
+                "8.37\n不影響排序的 5 項「全部」頁萬筆流暢度優化：\n1. Web Worker 背景排序＋預計算 Sort Key：超過 800 筆時將完整過濾與排序（100% 沿用 Intl.Collator(\"zh-Hant\", { numeric: true, sensitivity: \"base\" })、score、size、modifiedTime、taste 與 handOrder 規則）交由背景 Web Worker 執行，先預取 sort key，僅以 Transferable Int32Array 零拷貝回傳索引；首屏仍以同一比較器秒出並無縫補齊，畫面與排序完全不跳動。\n2. 標籤可見列懶裝飾：移除全量 list.map(decorate) 萬筆物件預複製；搜尋／篩選直接查 WeakMap 標籤索引，僅在 FileGrid 渲染可見的 30～60 張卡片時 O(1) 讀取 tagLabel。\n3. 縮圖狀態與列表排序解耦：本地縮圖改用獨立 localThumbMap 傳給 FileGrid 按 localPath 查表，不再替換 files／homeLocal 陣列引用，縮圖到達 0 次重排、僅更新拿到圖的卡片。\n4. 「全部」背景抓頁緩衝合併＋Worker 落盤：moreCloud 在 scope === \"all\" 有快取時於背景靜默累積至撈完才一次合併，首次無快取改為 500ms 批次增量提交；writeCachedList／writeLocalList 搬入既有 list Web Worker 非同步寫入 IndexedDB，消除每 5 頁主執行緒落盤卡頓。\n5. 剪除無效全量掃描：savedFiles 改為進入標籤頁或需要時才即時彙整；資料夾封面掃描在 hideFolders（all／主頁全部／雲端）與主頁直接早退。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.36", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.37", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

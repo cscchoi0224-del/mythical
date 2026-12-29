@@ -22,9 +22,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run AI subtitle tests and typecheck
+      - name: Run unit tests and typecheck
         run: |
-          node --experimental-strip-types --test src/lib/pikpak/ai-subtitle.test.ts
+          node --experimental-strip-types --test src/lib/pikpak/ai-subtitle.test.ts src/lib/library/sort-worker.test.ts
           npm run typecheck
 
       - name: Build desktop web bundle

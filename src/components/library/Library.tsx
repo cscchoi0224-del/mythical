@@ -177,13 +177,14 @@ import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readRating, readRatings, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeRatings, writeSlidePref, writeStars } from "@/lib/library/prefs";
-import { isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
+import { isStarredFile, keepKind, mergeFiles, orderOf, publishList, snapKey } from "@/lib/library/present";
 import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
 
 const LOCAL_PAGE = 400;
 const LIST_LIMIT = 100;
 const ALL_PAGE_LIMIT = 400;
+const ALL_COMMIT_INTERVAL_MS = 500;
 
 function loadDownloads() {
 	return import("@/lib/download-manager");
@@ -198,25 +199,6 @@ function asLocalPage(listed) {
 
 function normPath(value) {
 	return String(value || "").replace(/[\\/]+/g, "/").toLowerCase();
-}
-
-function mergeThumbs(current, items) {
-	if (!items?.length) return current;
-	const byPath = new Map();
-	for (const item of items) {
-		const key = normPath(item?.path);
-		if (key && item?.thumbnail) byPath.set(key, item.thumbnail);
-	}
-	if (!byPath.size) return current;
-	let changed = false;
-	const next = current.map((file) => {
-		if (!file?.localPath) return file;
-		const hit = byPath.get(normPath(file.localPath));
-		if (!hit || hit === file.thumbnailLink) return file;
-		changed = true;
-		return { ...file, thumbnailLink: hit };
-	});
-	return changed ? next : current;
 }
 
 function cloudFileId(file) {
@@ -334,8 +316,9 @@ function cloudPlace(view, crumbs) {
 	return names.length > 1 ? names.join(" / ") : "";
 }
 
-function cardThumb(file) {
-	const link = file?.thumbnailLink || "";
+function cardThumb(file, localThumbs) {
+	const localHit = file?.local && file?.localPath && localThumbs ? localThumbs[normPath(file.localPath)] || "" : "";
+	const link = localHit || file?.thumbnailLink || "";
 	if (!link) return "";
 	if (link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || file.local) return link;
 	return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
@@ -612,6 +595,37 @@ export function Library() {
 	});
 	const listCache = useRef(/* @__PURE__ */ new Map());
 	const savedFiles = useRef([]);
+	const lastLibraryFilesRef = useRef([]);
+	const homeLocalRef = useRef([]);
+	const savedFilesStamp = useRef({ files: null, homeLocal: null, cacheSize: -1 });
+	const collectSavedFiles = useCallback(() => {
+		const stamp = savedFilesStamp.current;
+		if (
+			stamp.files === lastLibraryFilesRef.current
+			&& stamp.homeLocal === homeLocalRef.current
+			&& stamp.cacheSize === listCache.current.size
+			&& savedFiles.current.length
+		) {
+			return savedFiles.current;
+		}
+		const pool = [];
+		const seen = new Set();
+		const pushList = (list) => {
+			for (const file of list || []) {
+				if (!file || file.kind === "drive#folder" || !file.id || seen.has(file.id)) continue;
+				seen.add(file.id);
+				pool.push(file);
+			}
+		};
+		pushList(lastLibraryFilesRef.current);
+		pushList(homeLocalRef.current);
+		for (const entry of listCache.current.values()) pushList(entry?.files);
+		stamp.files = lastLibraryFilesRef.current;
+		stamp.homeLocal = homeLocalRef.current;
+		stamp.cacheSize = listCache.current.size;
+		if (pool.length) savedFiles.current = pool;
+		return savedFiles.current;
+	}, []);
 	const avPulling = useRef(false);
 	const prefetched = useRef(/* @__PURE__ */ new Map());
 	const prefetching = useRef(/* @__PURE__ */ new Set());
@@ -632,6 +646,9 @@ export function Library() {
 	const localThumbBatchTimer = useRef(0);
 	const localThumbFlushTimer = useRef(0);
 	const localThumbPending = useRef(new Map());
+	const [localThumbMap, setLocalThumbMap] = useState(() => ({}));
+	const localThumbMapRef = useRef(localThumbMap);
+	localThumbMapRef.current = localThumbMap;
 	const queueLocalThumbMerge = useCallback((items) => {
 		if (!items?.length) return;
 		let added = false;
@@ -640,6 +657,7 @@ export function Library() {
 			const thumbnail = String(item?.thumbnail || "");
 			if (!path || !thumbnail) continue;
 			const key = normPath(path);
+			if (localThumbMapRef.current[key] === thumbnail) continue;
 			if (localThumbPending.current.get(key)?.thumbnail === thumbnail) continue;
 			localThumbPending.current.set(key, { path, thumbnail });
 			added = true;
@@ -650,15 +668,41 @@ export function Library() {
 			const batch = [...localThumbPending.current.values()];
 			localThumbPending.current.clear();
 			if (!batch.length) return;
-			setFiles((current) => mergeThumbs(current, batch));
-			setHomeLocal((current) => mergeThumbs(current, batch));
+			setLocalThumbMap((current) => {
+				let next = null;
+				for (const item of batch) {
+					const key = normPath(item.path);
+					if (!key || !item.thumbnail || current[key] === item.thumbnail) continue;
+					if (!next) next = { ...current };
+					next[key] = item.thumbnail;
+				}
+				if (!next) return current;
+				const keys = Object.keys(next);
+				if (keys.length > 2500) {
+					const drop = keys.length - 2000;
+					for (let i = 0; i < drop; i += 1) delete next[keys[i]];
+				}
+				return next;
+			});
 		}, 60);
+	}, []);
+	const cloudPage = useRef(null);
+	const clearCloudPage = useCallback(() => {
+		const prev = cloudPage.current;
+		if (prev?.commitTimer) {
+			window.clearTimeout(prev.commitTimer);
+			prev.commitTimer = 0;
+		}
+		cloudPage.current = null;
 	}, []);
 	useEffect(() => () => {
 		if (localThumbBatchTimer.current) window.clearTimeout(localThumbBatchTimer.current);
 		if (localThumbFlushTimer.current) window.clearTimeout(localThumbFlushTimer.current);
+		if (cloudPage.current?.commitTimer) {
+			window.clearTimeout(cloudPage.current.commitTimer);
+			cloudPage.current.commitTimer = 0;
+		}
 	}, []);
-	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
 	const starredOverrideRef = useRef({});
 	const starSync = useRef(0);
@@ -1007,6 +1051,21 @@ export function Library() {
 		}
 		const page = cloudPage.current;
 		if (!page || page.done || page.busy || page.hold || !page.token || page.id !== requestId.current) return;
+		const flushAllBatch = (target) => {
+			if (target.commitTimer) {
+				window.clearTimeout(target.commitTimer);
+				target.commitTimer = 0;
+			}
+			if (cloudPage.current !== target || target.id !== requestId.current || target.done) return;
+			if (!target.fresh?.length || target.fresh.length <= (target.committedLen || 0)) return;
+			const snap = target.fresh.slice();
+			target.committedLen = snap.length;
+			target.lastCommitAt = performance.now();
+			publishList(listCache.current, target.navKey, snap, false);
+			startTransition(() => {
+				setFiles(snap);
+			});
+		};
 		page.busy = true;
 		let chained = false;
 		try {
@@ -1026,6 +1085,11 @@ export function Library() {
 			if (cloudPage.current !== page || page.id !== requestId.current) return;
 			noteAuth(result);
 			if (!result.ok) {
+				if (page.scope === "all" && !page.hadCache) flushAllBatch(page);
+				else if (page.commitTimer) {
+					window.clearTimeout(page.commitTimer);
+					page.commitTimer = 0;
+				}
 				setCloudOpen(false);
 				return;
 			}
@@ -1060,7 +1124,11 @@ export function Library() {
 			page.token = token;
 			page.done = !page.token;
 			if (page.done) {
-				const finalFiles = page.fresh.length ? page.fresh : filesRef.current;
+				if (page.commitTimer) {
+					window.clearTimeout(page.commitTimer);
+					page.commitTimer = 0;
+				}
+				const finalFiles = page.fresh.length ? page.fresh.slice() : filesRef.current;
 				listCache.current.set(page.navKey, { files: finalFiles, done: true });
 				startTransition(() => {
 					setFiles(finalFiles);
@@ -1075,27 +1143,35 @@ export function Library() {
 					}, 500);
 				}
 			} else {
-				const hasNewOnScreen = !page.hadCache || found.some((file) => file?.id && !page.shownIds?.has(file.id));
-				if (hasNewOnScreen) {
-					if (page.shownIds) {
-						for (const file of found) if (file?.id) page.shownIds.add(file.id);
+				if (page.scope === "all") {
+					// 有快取時於背景靜默累積，撈完才一次合併；首次無快取時每 500ms 批次增量提交。
+					if (!page.hadCache && page.fresh.length > (page.committedLen || 0)) {
+						const elapsed = performance.now() - (page.lastCommitAt || 0);
+						if (elapsed >= ALL_COMMIT_INTERVAL_MS) {
+							flushAllBatch(page);
+						} else if (!page.commitTimer) {
+							page.commitTimer = window.setTimeout(() => {
+								page.commitTimer = 0;
+								flushAllBatch(page);
+							}, Math.max(16, Math.round(ALL_COMMIT_INTERVAL_MS - elapsed)));
+						}
 					}
-					startTransition(() => {
-						setFiles((current) => {
-							const next = mergeFiles(current, found);
-							publishList(listCache.current, page.navKey, next, false);
-							return next;
+				} else {
+					const hasNewOnScreen = !page.hadCache || found.some((file) => file?.id && !page.shownIds?.has(file.id));
+					if (hasNewOnScreen) {
+						if (page.shownIds) {
+							for (const file of found) if (file?.id) page.shownIds.add(file.id);
+						}
+						startTransition(() => {
+							setFiles((current) => {
+								const next = mergeFiles(current, found);
+								publishList(listCache.current, page.navKey, next, false);
+								return next;
+							});
 						});
-					});
+					}
 				}
 				page.walks = (page.walks || 0) + 1;
-				if (desktopBridge() && !page.hadCache && page.walks % 5 === 0) {
-					const navToSave = page.navKey;
-					onIdle(() => {
-						const shown = listCache.current.get(navToSave);
-						if (shown?.files?.length) void writeCachedList(navToSave, shown);
-					}, 800);
-				}
 				if (!page.hold && token && page.walks < 8000) {
 					chained = true;
 					page.busy = false;
@@ -1104,6 +1180,7 @@ export function Library() {
 					}, page.scope === "all" ? 30 : 70);
 					return;
 				}
+				if (page.scope === "all" && !page.hadCache) flushAllBatch(page);
 			}
 		} catch (error) {
 			if (listAbort.current?.signal.aborted || error?.name === "AbortError") return;
@@ -1207,7 +1284,13 @@ export function Library() {
 		const replace = replaceList.current;
 		replaceList.current = false;
 		if (view !== "local") localPage.current = null;
-		cloudPage.current = null;
+		const prevCloud = cloudPage.current;
+		if (prevCloud && prevCloud.scope === "all" && !prevCloud.hadCache && !prevCloud.done && prevCloud.fresh?.length && desktopBridge()) {
+			const partial = { files: prevCloud.fresh.slice(), done: false };
+			listCache.current.set(prevCloud.navKey, partial);
+			void writeCachedList(prevCloud.navKey, partial);
+		}
+		clearCloudPage();
 		if (view === "init") {
 			++requestId.current;
 			setError("");
@@ -1429,7 +1512,13 @@ export function Library() {
 		let current = creds;
 		let token = "";
 		const remember = (done, freshList = [], shownList = [], hadCache = false) => {
-			cloudPage.current = done ? null : {
+			if (done) {
+				clearCloudPage();
+				setCloudOpen(false);
+				return;
+			}
+			clearCloudPage();
+			cloudPage.current = {
 				id,
 				token,
 				creds: current,
@@ -1443,9 +1532,12 @@ export function Library() {
 				fresh: freshList.slice(),
 				freshIds: new Set(freshList.map((file) => file?.id).filter(Boolean)),
 				shownIds: new Set(shownList.map((file) => file?.id).filter(Boolean)),
-				hadCache
+				hadCache,
+				committedLen: freshList.length,
+				lastCommitAt: performance.now(),
+				commitTimer: 0
 			};
-			setCloudOpen(!done);
+			setCloudOpen(true);
 		};
 		try {
 			const result = await pikpakList({
@@ -1529,6 +1621,7 @@ export function Library() {
 			setCloudOpen(false);
 		}
 	}, [
+		clearCloudPage,
 		inPinsFolder,
 		moreCloud,
 		moreLocal,
@@ -1850,7 +1943,7 @@ export function Library() {
 	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
 	const presentedFiles = useMemo(() => hideFolders ? listing.filter((file) => file.kind !== "drive#folder") : listing, [hideFolders, listing]);
 	const scopeKey = view === "home" ? `home:${contentLane}` : navKey;
-	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : deferredQuery, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0, scopeKey);
+	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : deferredQuery, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" || scoreFilter != null ? rateRev : 0, scopeKey);
 	const shownGrid = useRef(visible);
 	const recFiles = useMemo(() => recSnapshot.filter((file) => file.kind !== "drive#folder"), [recSnapshot]);
 	const gridSource = showingRec ? recFiles : visible;
@@ -1883,10 +1976,7 @@ export function Library() {
 		const pool = [...byId.values()];
 		if (!pool.length) return { files: [], mode: "keep" };
 		const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
-		const presented = presentFiles(picked.files, tagBook, "home", [], "", "keep");
-		const order = new Map(picked.files.map((file, index) => [file.id, index]));
-		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
-		return { files: presented, mode: picked.mode };
+		return { files: picked.files, mode: picked.mode };
 	}, [view, homeLane, files, homeLocal, fileKind, tagBook, starBook, starFiles, rateRev]);
 	useEffect(() => {
 		if (view !== "home" || !settled || !recModel) return;
@@ -1952,7 +2042,7 @@ export function Library() {
 				if (prev && /^https?:\/\//i.test(prev.link) && !/^https?:\/\//i.test(link)) return;
 				byName.set(name, { id, link });
 			};
-			for (const file of savedFiles.current) addCloud(file);
+			for (const file of collectSavedFiles()) addCloud(file);
 			for (const entry of listCache.current.values()) {
 				for (const file of entry?.files || []) addCloud(file);
 			}
@@ -2017,7 +2107,7 @@ export function Library() {
 			cancel = true;
 			window.clearTimeout(timer);
 		};
-	}, [view, tagShelf, tagBook]);
+	}, [view, tagShelf, tagBook, collectSavedFiles]);
 	useEffect(() => {
 		if (!photo) return;
 		const list = gridFiles.filter((file) => isImage(file));
@@ -2025,14 +2115,14 @@ export function Library() {
 		if (index < 0) return;
 		for (let step = 1; step <= 3; step += 1) {
 			for (const file of [list[index + step], list[index - step]]) {
-				const remote = cardThumb(file);
+				const remote = cardThumb(file, localThumbMapRef.current);
 				if (!file || (remote && peekThumb(file.id, remote))) continue;
 				if (remote) void loadThumb(file.id, remote);
 			}
 		}
 	}, [photo, gridFiles]);
 	useEffect(() => {
-		if (!prefsReady || view === "local" || view === "tags" || view === "trash") return;
+		if (!prefsReady || hideFolders || view === "home" || view === "init" || view === "local" || view === "tags" || view === "trash") return;
 		const ctrl = new AbortController();
 		let cancel = false;
 		const stop = onIdle(() => {
@@ -2129,6 +2219,7 @@ export function Library() {
 	}, [
 		covers,
 		files,
+		hideFolders,
 		noteAuth,
 		prefsReady,
 		sort,
@@ -2969,7 +3060,7 @@ export function Library() {
 		const book = readTagBook();
 		const seen = new Set();
 		const jobs = [];
-		for (const file of savedFiles.current) {
+		for (const file of collectSavedFiles()) {
 			if (!file || file.kind === "drive#folder") continue;
 			const code = codeInName(file.name);
 			const key = filmKey(file);
@@ -3800,22 +3891,8 @@ export function Library() {
 	const rateShown = rateMarks.length && rateMarks.every((score) => score === rateMarks[0]) ? rateMarks[0] : 0;
 	const canType = Boolean(fileMenu) && view !== "trash" && typePool.some((file) => file.kind === "drive#folder" || isVideo(file));
 	const detailFile = workFile ? files.find((file) => file.id === workFile.id) || homeLocal.find((file) => file.id === workFile.id) || workFile : null;
-	useEffect(() => {
-		if (view === "tags") return;
-		const pool = [];
-		const seen = new Set();
-		for (const file of files) {
-			if (!file || file.kind === "drive#folder" || seen.has(file.id)) continue;
-			seen.add(file.id);
-			pool.push(file);
-		}
-		for (const file of homeLocal) {
-			if (!file || file.kind === "drive#folder" || seen.has(file.id)) continue;
-			seen.add(file.id);
-			pool.push(file);
-		}
-		if (pool.length) savedFiles.current = pool;
-	}, [view, files, homeLocal]);
+	if (view !== "tags") lastLibraryFilesRef.current = files;
+	homeLocalRef.current = homeLocal;
 	layerRef.current = {
 		file: Boolean(fileMenu),
 		ask: deleteAsk,
@@ -4006,7 +4083,7 @@ export function Library() {
 			const key = file?.localPath;
 			if (!key || localThumbFlight.current.has(key)) return;
 			if (!isImage(file) && !isVideo(file)) return;
-			if (file.thumbnailLink) return;
+			if (file.thumbnailLink || localThumbMapRef.current[normPath(key)]) return;
 			const keepFrames = (items) => {
 				for (const item of items || []) {
 					const path = String(item?.path || "");
@@ -4624,6 +4701,8 @@ export function Library() {
 						cardSize,
 						picked,
 						covers,
+						tagBook,
+						localThumbMap,
 						naming,
 						draft: naming ? draft : "",
 						view,
@@ -4984,7 +5063,7 @@ export function Library() {
 				children: /* @__PURE__ */ jsx(WorkLookupSheet, {
 					query: workQuery,
 					file: detailFile.place || detailFile.local ? detailFile : { ...detailFile, place: cloudPlace(view, inPinsFolder ? pinCrumbs : crumbs) },
-					poster: cardThumb(detailFile),
+					poster: cardThumb(detailFile, localThumbMap),
 					onThumb: () => cardBridge.current?.onLocalThumb?.(detailFile),
 					owned: true,
 					status: "已入庫",
@@ -5016,7 +5095,7 @@ export function Library() {
 					"aria-label": "關閉",
 					onClick: () => setPhoto(null),
 					children: /* @__PURE__ */ jsx(X, {})
-				}), /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(PhotoFrame, { file: photo }) })]
+				}), /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(PhotoFrame, { file: photo.local && photo.localPath && !photo.thumbnailLink && localThumbMap[normPath(photo.localPath)] ? { ...photo, thumbnailLink: localThumbMap[normPath(photo.localPath)] } : photo }) })]
 			}) : null,
 			tagDetail ? /* @__PURE__ */ jsx(TagDetailDialog, {
 				detail: tagDetail,

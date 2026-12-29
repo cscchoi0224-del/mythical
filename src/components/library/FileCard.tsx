@@ -41,7 +41,9 @@ export type FileCardProps = {
   file: LibraryFile;
   selected: boolean;
   thumb: string;
+  rawThumb?: string;
   cover: string;
+  tagLabel?: string;
   naming: boolean;
   draft: string;
   view: string;
@@ -61,7 +63,9 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
     prev.file === next.file &&
     prev.selected === next.selected &&
     prev.thumb === next.thumb &&
+    (prev.rawThumb || "") === (next.rawThumb || "") &&
     prev.cover === next.cover &&
+    (prev.tagLabel || "") === (next.tagLabel || "") &&
     prev.naming === next.naming &&
     prev.view === next.view &&
     prev.pinAt === next.pinAt &&
@@ -101,7 +105,9 @@ export const FileCard = memo(function FileCard({
   file,
   selected,
   thumb,
+  rawThumb,
   cover,
+  tagLabel,
   naming,
   draft,
   view,
@@ -113,6 +119,7 @@ export const FileCard = memo(function FileCard({
   bridge,
 }: FileCardProps) {
   const duration = formatDuration(file.duration);
+  const shownTag = tagLabel ?? file.tagLabel ?? "";
   return (
     <article
       className={`group relative ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot" : ""}`}
@@ -145,7 +152,7 @@ export const FileCard = memo(function FileCard({
               cacheId={tagCacheId(file) || (view === "tags" && file.localPath ? file.localPath : "") || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
               name={file.online ? "" : file.name}
               remote={thumb}
-              raw={file.thumbnailLink || ""}
+              raw={rawThumb ?? file.thumbnailLink ?? ""}
               alt={file.thumbAlt || ""}
               cloud={view === "tags" ? Boolean(tagCacheId(file)) : view !== "tags" && !file.online && !file.local}
               fade={fade}
@@ -194,7 +201,7 @@ export const FileCard = memo(function FileCard({
             <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{file.online ? (file.source === "jable" ? "Jable" : "MissAV") : formatBytes(file.size)}</span>
           </div>
         )}
-        {file.tagLabel ? <p className="truncate text-xs text-brass select-text">{file.tagLabel}</p> : null}
+        {shownTag ? <p className="truncate text-xs text-brass select-text">{shownTag}</p> : null}
       </div>
       {file.kind === "drive#file" && !file.local && !file.online ? (
         <button

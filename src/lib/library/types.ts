@@ -55,6 +55,8 @@ export type ListedFile = {
   duration?: number;
   width?: number;
   height?: number;
+  starred?: boolean;
+  tagLabel?: string;
   key?: string;
   /** 標籤頁用檔名對到的雲端 id。只在卡片進畫面時才拿這張 blob。 */
   thumbId?: string;

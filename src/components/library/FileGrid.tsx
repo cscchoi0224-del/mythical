@@ -5,6 +5,7 @@ import type { LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
+import { labelFor, type TagBook } from "@/lib/tags";
 import { loadThumb, peekThumb, storedThumb } from "@/lib/thumb-cache";
 import { useSmoothScroll } from "@/lib/use-smooth-scroll";
 
@@ -13,6 +14,8 @@ type FileGridProps = {
   cardSize: string;
   picked: ReadonlySet<string>;
   covers: Record<string, string>;
+  tagBook?: TagBook;
+  localThumbMap?: Record<string, string>;
   naming: string | null;
   draft: string;
   view: string;
@@ -58,8 +61,12 @@ function windowOf(scrollTop: number, height: number, stride: number, rows: numbe
   return { start: Math.min(start, Math.max(0, rows - 1)), end: Math.max(start, end) };
 }
 
-function gridThumb(file: LibraryFile) {
-  const raw = file.thumbnailLink || file.thumbAlt || "";
+function normLocalPath(value: string) {
+  return value.replace(/[\\/]+/g, "/").toLowerCase();
+}
+
+function gridThumb(file: LibraryFile, localThumb = "") {
+  const raw = localThumb || file.thumbnailLink || file.thumbAlt || "";
   const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") || raw.startsWith("http://127.0.0.1:") ? raw : nativeThumb(raw);
   if (!link) return "";
   if (link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || link.startsWith("http://127.0.0.1:")) return link;
@@ -87,6 +94,8 @@ export const FileGrid = memo(function FileGrid({
   cardSize,
   picked,
   covers,
+  tagBook,
+  localThumbMap,
   naming,
   draft,
   view,
@@ -343,14 +352,23 @@ export const FileGrid = memo(function FileGrid({
               {files.slice(index * cols, index * cols + cols).map((file) => {
                 const saved = covers[file.id];
                 const cover = saved && saved !== file.thumbnailLink ? saved : "";
-                const thumb = gridThumb(file);
+                const localThumb = file.local && file.localPath && localThumbMap
+                  ? (localThumbMap[normLocalPath(file.localPath)] || "")
+                  : "";
+                const rawThumb = localThumb || file.thumbnailLink || "";
+                const thumb = gridThumb(file, localThumb);
+                const tagLabel = file.kind === "drive#folder"
+                  ? ""
+                  : (tagBook ? labelFor(tagBook, file) : (file.tagLabel || ""));
                 return (
                   <FileCard
                     key={file.id}
                     file={file}
                     selected={picked.has(file.id)}
                     thumb={thumb}
+                    rawThumb={rawThumb}
                     cover={cover}
+                    tagLabel={tagLabel}
                     naming={naming === file.id}
                     draft={draft}
                     view={view}

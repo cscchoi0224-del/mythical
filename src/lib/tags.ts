@@ -172,8 +172,11 @@ function snapshot(file: NamedFile, tagIds: string[]): TaggedFilm {
   };
 }
 
+const EMPTY_TAG_IDS: readonly string[] = [];
+
 const bookIndex = new WeakMap<TagBook, {
   films: Map<string, TaggedFilm>;
+  filmsById: Map<string, TaggedFilm>;
   tags: Map<string, FilmTag>;
   types: Map<string, TagType>;
   labels: Map<string, string>;
@@ -183,8 +186,15 @@ const bookIndex = new WeakMap<TagBook, {
 function indexBook(book: TagBook) {
   const hit = bookIndex.get(book);
   if (hit) return hit;
+  const films = new Map<string, TaggedFilm>();
+  const filmsById = new Map<string, TaggedFilm>();
+  for (const film of book.films) {
+    if (film.key) films.set(film.key, film);
+    if (film.id) filmsById.set(film.id, film);
+  }
   const next = {
-    films: new Map(book.films.map((film) => [film.key, film])),
+    films,
+    filmsById,
     tags: new Map(book.tags.map((tag) => [tag.id, tag])),
     types: new Map(book.types.map((type) => [type.id, type])),
     labels: new Map<string, string>(),
@@ -202,6 +212,21 @@ function namesFrom(book: TagBook, tagIds: string[]) {
     const type = index.types.get(tag.typeId);
     return type ? `${type.name} ${tag.name}` : tag.name;
   }).filter(Boolean).join(" ");
+}
+
+export function hasTagId(book: TagBook, tagId: string) {
+  return indexBook(book).tags.has(tagId);
+}
+
+export function tagIdsFor(book: TagBook, file: NamedFile): readonly string[] {
+  const index = indexBook(book);
+  return index.films.get(filmKey(file))?.tagIds || EMPTY_TAG_IDS;
+}
+
+export function filmByKeyOrId(book: TagBook, file: NamedFile): TaggedFilm | undefined {
+  const index = indexBook(book);
+  const key = filmKey(file);
+  return (key ? index.films.get(key) : undefined) || (file.id ? index.filmsById.get(String(file.id)) : undefined);
 }
 
 export function labelFor(book: TagBook, file: NamedFile) {
@@ -229,14 +254,21 @@ export function namesFor(book: TagBook, file: NamedFile) {
 }
 
 export function filmsAsFiles(book: TagBook, shelf = "") {
+  const index = indexBook(book);
   const rows = shelf ? book.films.filter((film) => film.shelf === shelf) : book.films;
-  return rows.map((film) => ({
-    ...film,
-    starred: false,
-    tagIds: film.tagIds,
-    tagLabel: namesFrom(book, film.tagIds) ? film.tagIds.map((id) => indexBook(book).tags.get(id)?.name || "").filter(Boolean).join(" · ") : "",
-    tagNames: namesFrom(book, film.tagIds),
-  }));
+  return rows.map((film) => {
+    const tagNames = namesFrom(book, film.tagIds);
+    const tagLabel = tagNames
+      ? film.tagIds.map((id) => index.tags.get(id)?.name || "").filter(Boolean).join(" · ")
+      : "";
+    return {
+      ...film,
+      starred: false,
+      tagIds: film.tagIds,
+      tagLabel,
+      tagNames,
+    };
+  });
 }
 
 export function createType(book: TagBook, value: string) {
