@@ -264,4 +264,80 @@ test("mpv sendCmds serializes concurrent command batches without clobbering cmd/
   }
 });
 
+test("mpv SVP + NVIDIA HDR emits target-colorspace-hint=yes, decouples SR from HDR, and respects pictureEnabled and shader controls", async () => {
+  const { picturePayloadFrom } = await import("../shelf.ts");
+  const baseState = {
+    pictureEnabled: true,
+    nvidiaSr: true,
+    nvidiaHdr: true,
+    openHdr: false,
+    dlss5: false,
+    dlaa: true,
+    dlssNeural: true,
+    dlssScale: "100" as const,
+    dlssPasses: "1" as const,
+    dlssStrength: "mid" as const,
+    dlssNetwork: "a" as const,
+    dlssMask: false,
+    fullscreen: true,
+    sharpen: "off" as const,
+    sharpenLevel: "mid" as const,
+    denoise: "off" as const,
+    denoiseLevel: "mid" as const,
+    deband: "mid" as const,
+    closeOnEnd: false,
+    autoplay: true,
+    interpolate: true,
+    renderer: "gpu-next" as const,
+    gpuApi: "d3d11" as const,
+    scale: "sharp" as const,
+    shader: "off" as const,
+  };
+
+  // Both NVIDIA SR + NVIDIA HDR enabled with SVP
+  const hdrPayload = picturePayloadFrom(baseState);
+  assert.equal(hdrPayload.superResolution, true);
+  assert.equal(hdrPayload.hdr, true);
+  assert.equal(mpv.nvidiaChain(hdrPayload), "d3d11vpp=scaling-mode=nvidia:nvidia-true-hdr=yes");
+  const svpHdrArgs: string[] = mpv.svpPlayArgs(hdrPayload, "/tmp/test.m3u");
+  const svpHdrIdleArgs: string[] = mpv.svpIdleArgs(hdrPayload);
+  for (const args of [svpHdrArgs, svpHdrIdleArgs]) {
+    assert.ok(args.includes("--target-colorspace-hint=yes"), "SVP + NVIDIA HDR must enable target-colorspace-hint=yes");
+    assert.ok(args.some((arg) => arg.startsWith("--script-opts=") && arg.includes("phoenix-sr-on=yes") && arg.includes("phoenix-sr-hdr=yes") && arg.includes("phoenix-sr-hold=yes")));
+    assert.ok(args.some((arg) => arg.includes("hdeband.glsl")), "deband=mid should include hdeband.glsl in SVP mode");
+  }
+  const svpHdrRuntime: string[][] = mpv.runtimeList(hdrPayload, true);
+  assert.ok(svpHdrRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "target-colorspace-hint" && cmd[2] === "yes"));
+  assert.ok(svpHdrRuntime.some((cmd) => cmd[0] === "script-message" && cmd[1] === "phoenix-sr" && cmd[2] === "yes" && cmd[3] === "yes" && cmd[4] === "yes"));
+
+  // HDR-only (NVIDIA SR disabled) must NOT force phoenix-sr-on=yes or scaling-mode=nvidia
+  const hdrOnly = picturePayloadFrom({ ...baseState, nvidiaSr: false, nvidiaHdr: true });
+  assert.equal(mpv.wantNvidiaSr(hdrOnly), false);
+  assert.equal(mpv.wantNvidiaHdr(hdrOnly), true);
+  assert.equal(mpv.nvidiaChain(hdrOnly), "d3d11vpp=nvidia-true-hdr=yes");
+  const svpHdrOnlyArgs: string[] = mpv.svpPlayArgs(hdrOnly, "/tmp/test.m3u");
+  assert.ok(svpHdrOnlyArgs.some((arg) => arg.startsWith("--script-opts=") && !arg.includes("phoenix-sr-on=yes") && arg.includes("phoenix-sr-hdr=yes")));
+  const svpHdrOnlyRuntime: string[][] = mpv.runtimeList(hdrOnly, true);
+  assert.ok(svpHdrOnlyRuntime.some((cmd) => cmd[0] === "script-message" && cmd[1] === "phoenix-sr" && cmd[2] === "no" && cmd[3] === "yes" && cmd[4] === "yes"));
+
+  // Master switch OFF disables SR, HDR, deband, sharpen, denoise, and shaders while keeping SVP independent
+  const rawPayload = picturePayloadFrom({ ...baseState, pictureEnabled: false, shader: "artcnn", sharpen: "adaptive-sharpen" });
+  assert.equal(rawPayload.pictureEnabled, false);
+  assert.equal(rawPayload.superResolution, false);
+  assert.equal(rawPayload.hdr, false);
+  assert.equal(rawPayload.interpolate, true);
+  assert.equal(mpv.nvidiaChain(rawPayload), "");
+  assert.deepEqual(mpv.svpShaderFiles(rawPayload), []);
+  const svpRawArgs: string[] = mpv.svpPlayArgs(rawPayload, "/tmp/test.m3u");
+  assert.ok(svpRawArgs.includes("--target-colorspace-hint=no"));
+  assert.ok(!svpRawArgs.some((arg) => arg.startsWith("--glsl-shader=")));
+
+  // Custom SVP shaders: deband=off + shader=artcnn + sharpen=adaptive-sharpen
+  const artShaders: string[] = mpv.svpShaderFiles({ ...baseState, deband: "off", shader: "artcnn", sharpen: "adaptive-sharpen" });
+  assert.ok(!artShaders.some((file) => file.endsWith("hdeband.glsl")));
+  assert.ok(artShaders.some((file) => file.endsWith("ArtCNN_C4F16.glsl")));
+  assert.ok(artShaders.some((file) => file.includes("adaptive")));
+});
+
+
 

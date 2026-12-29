@@ -44,11 +44,27 @@ function wantSvp(body) {
   return true;
 }
 
-function wantNvidia(body) {
-  if (!body) return false;
-  if (body.superResolution === true || body.hdr === true) return true;
+function wantPicture(body) {
+  return body?.pictureEnabled !== false;
+}
+
+function wantNvidiaSr(body) {
+  if (!body || !wantPicture(body)) return false;
+  if (body.superResolution === true) return true;
+  if (body.superResolution === false) return false;
+  if (body.nvidiaSr === true) return true;
+  if (body.nvidiaSr === false) return false;
   if (Number(body.pictureRev) >= 2) return false;
   return true;
+}
+
+function wantNvidiaHdr(body) {
+  if (!body || !wantPicture(body)) return false;
+  return body.hdr !== undefined ? Boolean(body.hdr) : Boolean(body.nvidiaHdr);
+}
+
+function wantNvidia(body) {
+  return wantNvidiaSr(body) || wantNvidiaHdr(body);
 }
 
 function findMpv(body) {
@@ -119,6 +135,7 @@ function adaptiveFile(level) {
 }
 
 function shaderFiles(body) {
+  if (!wantPicture(body)) return [];
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
@@ -236,14 +253,16 @@ function headerCmds(body) {
 
 function buildArgs(body, playlistPath, safe) {
   if (!safe && wantSvp(body)) return svpPlayArgs(body, playlistPath);
-  const hdr = !safe && Boolean(body.hdr);
+  const picOn = !safe && wantPicture(body);
+  const srOn = !safe && wantNvidiaSr(body);
+  const hdr = !safe && wantNvidiaHdr(body);
   const gpuApi = gpuApiOf(body);
   const hwdec = hwdecOf();
   const args = [
     "--hwdec=" + hwdec,
     "--hwdec-codecs=all",
     `--vd-lavc-dr=${wantSvp(body) ? "no" : "yes"}`,
-    `--gpu-api=${!safe && (body.hdr || body.superResolution || body.dlss5) ? "d3d11" : gpuApi}`,
+    `--gpu-api=${!safe && (hdr || srOn || (picOn && body.dlss5)) ? "d3d11" : gpuApi}`,
     `--vo=${wantSvp(body) ? "gpu" : (hdr || body.renderer !== "gpu" ? "gpu-next" : "gpu")}`,
     "--gpu-shader-cache=yes",
     "--priority=high",
@@ -268,14 +287,14 @@ function buildArgs(body, playlistPath, safe) {
     body.autoplay === false ? "--pause=yes" : "--pause=no",
     `--volume=${volumeOf(body)}`,
   ];
-  const scale = scaleOf(body.scale);
+  const scale = picOn ? scaleOf(body.scale) : "";
   if (scale) args.push(`--scale=${scale}`);
-  if (!safe && body.deband && body.deband !== "off") args.push("--deband=yes", `--deband-iterations=${debandIterations(body.deband)}`, `--deband-threshold=${debandThreshold(body.deband)}`);
-  const sharp = safe || wantSvp(body) ? "" : sharpenFilter(body.sharpen, body.sharpenLevel);
-  const noise = safe || wantSvp(body) ? "" : denoiseFilter(body.denoise, body.denoiseLevel);
+  if (picOn && body.deband && body.deband !== "off") args.push("--deband=yes", `--deband-iterations=${debandIterations(body.deband)}`, `--deband-threshold=${debandThreshold(body.deband)}`);
+  const sharp = !picOn || wantSvp(body) ? "" : sharpenFilter(body.sharpen, body.sharpenLevel);
+  const noise = !picOn || wantSvp(body) ? "" : denoiseFilter(body.denoise, body.denoiseLevel);
   const vfs = [];
   const sr = path.join(__dirname, "phoenix-sr.lua").replace(/\\/g, "/");
-  const useNvidia = !safe && fs.existsSync(sr) && (body.superResolution || body.hdr || wantSvp(body));
+  const useNvidia = !safe && fs.existsSync(sr) && (srOn || hdr || wantSvp(body));
   const nvidia = !safe ? nvidiaChain(body) : "";
   if (nvidia) vfs.push(`@phoenix-nv:${nvidia}`);
   if (noise) vfs.push(`@phoenix-denoise:${noise}`);
@@ -283,10 +302,10 @@ function buildArgs(body, playlistPath, safe) {
   if (vfs.length && !wantSvp(body)) args.push(`--vf=${vfs.join(",")}`);
   if (!wantSvp(body)) args.push("--no-config", "--load-scripts=no");
   args.push(hdr ? "--target-colorspace-hint=yes" : "--target-colorspace-hint=no");
-  if (!safe && (wantSvp(body) || body.hdr || body.superResolution || body.dlss5)) args.push("--gpu-context=d3d11");
-  const amount = safe ? "" : shaderAmount(body.shader);
+  if (!safe && (wantSvp(body) || hdr || srOn || (picOn && body.dlss5))) args.push("--gpu-context=d3d11");
+  const amount = !picOn ? "" : shaderAmount(body.shader);
   if (amount) args.push(`--sharpen=${amount}`);
-  if (!safe) {
+  if (picOn) {
     for (const file of shaderFiles(body)) args.push(`--glsl-shader=${file}`);
   }
   const skin = path.join(__dirname, "phoenix-osc.lua").replace(/\\/g, "/");
@@ -294,7 +313,7 @@ function buildArgs(body, playlistPath, safe) {
   if (!safe && fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
   if (useNvidia) {
     args.push(`--script=${sr}`);
-    if (body.superResolution) opts.push("phoenix-sr-on=yes");
+    if (srOn) opts.push("phoenix-sr-on=yes");
     if (hdr) opts.push("phoenix-sr-hdr=yes");
     if (hdr || body.openHdr) opts.push("phoenix-sr-hold=yes");
     if (wantSvp(body)) opts.push("phoenix-sr-svp=yes");
@@ -443,37 +462,39 @@ function residentMpv(body) {
 }
 
 function processKey(body) {
-  const hdr = body?.hdr ? "hdr" : "";
-  const sr = body?.superResolution ? "sr" : "";
-  const dlss = body?.dlss5
+  const hdr = wantNvidiaHdr(body) ? "hdr" : "";
+  const sr = wantNvidiaSr(body) ? "sr" : "";
+  const dlss = wantPicture(body) && body?.dlss5
     ? ["dlss", body.dlaa === false ? "0" : "1", body.dlssNeural === false ? "0" : "1", body.dlssScale || "100", body.dlssPasses || "1", body.dlssStrength || "mid", body.dlssNetwork || "a", body.dlssMask ? "1" : "0"].join(":")
     : "";
   if (wantSvp(body)) return `${svpMpv()}|svp|${hdr}|${sr}|${dlss}`;
   const gpuApi = gpuApiOf(body || {});
-  const vo = body?.hdr || body?.renderer !== "gpu" ? "gpu-next" : "gpu";
+  const vo = hdr || body?.renderer !== "gpu" ? "gpu-next" : "gpu";
   return `${residentMpv(body)}|${gpuApi}|${vo}|${sr}|${hdr}|${dlss}`;
 }
 
 function runtimeSignature(body) {
   const b = body || {};
   const svp = wantSvp(b);
+  const picOn = wantPicture(b);
   return JSON.stringify([
     svp ? 1 : 0,
-    scaleOf(b.scale),
-    b.deband || "off",
-    b.sharpen || "off",
+    picOn ? 1 : 0,
+    picOn ? scaleOf(b.scale) : "",
+    picOn ? (b.deband || "off") : "off",
+    picOn ? (b.sharpen || "off") : "off",
     b.sharpenLevel || "mid",
-    b.denoise || "off",
+    picOn ? (b.denoise || "off") : "off",
     b.denoiseLevel || "mid",
-    b.superResolution ? 1 : 0,
-    b.hdr ? 1 : 0,
+    wantNvidiaSr(b) ? 1 : 0,
+    wantNvidiaHdr(b) ? 1 : 0,
     b.openHdr ? 1 : 0,
-    b.shader || "off",
+    picOn ? (b.shader || "off") : "off",
     b.fullscreen === false ? 0 : 1,
     b.closeOnEnd ? 1 : 0,
     b.autoplay === false ? 0 : 1,
     b.theme === "light" ? "light" : "dark",
-    svp ? svpShaderFiles() : shaderFiles(b),
+    svp ? svpShaderFiles(b) : shaderFiles(b),
   ]);
 }
 
@@ -491,16 +512,51 @@ function cmdPaths() {
   };
 }
 
-function svpShaderFiles() {
+function svpShaderFiles(body) {
+  if (!wantPicture(body)) return [];
   const dir = path.join(__dirname, "shaders");
-  return ["hdeband.glsl", "adaptive-sharpen.glsl"]
-    .map((name) => path.join(dir, name).replace(/\\/g, "/"))
-    .filter((file) => fs.existsSync(file));
+  const files = [];
+  const pushFile = (entry) => {
+    if (!entry) return;
+    const resolved = entry.includes("/") || entry.includes("\\") ? entry : path.join(dir, entry).replace(/\\/g, "/");
+    if (fs.existsSync(resolved) && !files.includes(resolved)) files.push(resolved);
+  };
+  const deband = body?.deband;
+  if (deband === undefined ? true : deband !== "off") {
+    pushFile("hdeband.glsl");
+  }
+  const groups = {
+    artcnn: ["ArtCNN_C4F16.glsl"],
+    anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
+  };
+  for (const name of groups[body?.shader] || []) pushFile(name);
+  if (body?.sharpen === "adaptive-sharpen" || body?.sharpen === "adaptive" || body?.sharpen === "unsharp") {
+    pushFile(adaptiveFile(body.sharpenLevel) || "adaptive-sharpen.glsl");
+  }
+  return files;
 }
 
-function svpRenderArgs() {
-  const args = ["--vo=gpu-next", "--gpu-api=d3d11", "--gpu-context=d3d11", "--gpu-shader-cache=yes", "--deband=no"];
-  for (const file of svpShaderFiles()) args.push(`--glsl-shader=${file}`);
+function svpRenderArgs(body) {
+  const hdr = wantNvidiaHdr(body);
+  const picOn = wantPicture(body);
+  const args = [
+    "--vo=gpu-next",
+    "--gpu-api=d3d11",
+    "--gpu-context=d3d11",
+    "--gpu-shader-cache=yes",
+    "--deband=no",
+    `--target-colorspace-hint=${hdr ? "yes" : "no"}`,
+    "--target-prim=auto",
+    "--target-trc=auto",
+    "--d3d11-output-format=auto",
+  ];
+  if (picOn) {
+    const scale = scaleOf(body?.scale);
+    if (scale) args.push(`--scale=${scale}`);
+    const amount = shaderAmount(body?.shader);
+    if (amount) args.push(`--sharpen=${amount}`);
+  }
+  for (const file of svpShaderFiles(body)) args.push(`--glsl-shader=${file}`);
   return args;
 }
 
@@ -511,9 +567,9 @@ function svpPictureScript(body) {
   if (!fs.existsSync(sr)) return { args, opts };
   args.push(`--script=${sr}`);
   opts.push("phoenix-sr-svp=yes");
-  if (wantNvidia(body)) opts.push("phoenix-sr-on=yes");
-  if (body?.hdr) opts.push("phoenix-sr-hdr=yes");
-  if (body?.hdr || body?.openHdr) opts.push("phoenix-sr-hold=yes");
+  if (wantNvidiaSr(body)) opts.push("phoenix-sr-on=yes");
+  if (wantNvidiaHdr(body)) opts.push("phoenix-sr-hdr=yes");
+  if (wantNvidiaHdr(body) || body?.openHdr) opts.push("phoenix-sr-hold=yes");
   return { args, opts };
 }
 
@@ -550,7 +606,7 @@ function svpPlayArgs(body, playlistPath) {
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
     body.autoplay === false ? "--pause=yes" : "--pause=no",
-    ...svpRenderArgs(),
+    ...svpRenderArgs(body),
   ];
   if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
   args.push(...picture.args);
@@ -587,7 +643,7 @@ function svpIdleArgs(body) {
     "--no-terminal",
     "--input-doubleclick-time=0",
     "--term-osd=no",
-    ...svpRenderArgs(),
+    ...svpRenderArgs(body),
   ];
   const opts = ["phoenix-osc-svp=yes"];
   if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
@@ -604,7 +660,9 @@ function svpIdleArgs(body) {
 
 function idleArgs(body, pipeName) {
   if (wantSvp(body)) return svpIdleArgs(body);
-  const hdr = Boolean(body && body.hdr);
+  const picOn = wantPicture(body);
+  const srOn = wantNvidiaSr(body);
+  const hdr = wantNvidiaHdr(body);
   const svp = wantSvp(body);
   const pipe = pipeName || (svp ? "mpvpipe" : "phoenix-mpv");
   const gpuApi = svp ? "d3d11" : gpuApiOf(body || {});
@@ -620,8 +678,8 @@ function idleArgs(body, pipeName) {
     `--hwdec=${hwdecOf(svp)}`,
     "--hwdec-codecs=all",
     `--vd-lavc-dr=${svp ? "no" : "yes"}`,
-    `--gpu-api=${hdr || body?.superResolution || body?.dlss5 ? "d3d11" : gpuApi}`,
-    ...(svp || hdr || body?.superResolution || body?.dlss5 ? ["--gpu-context=d3d11"] : []),
+    `--gpu-api=${hdr || srOn || (picOn && body?.dlss5) ? "d3d11" : gpuApi}`,
+    ...(svp || hdr || srOn || (picOn && body?.dlss5) ? ["--gpu-context=d3d11"] : []),
     `--vo=${vo}`,
     "--gpu-shader-cache=yes",
     "--priority=high",
@@ -654,7 +712,7 @@ function idleArgs(body, pipeName) {
   if (fs.existsSync(skin)) args.push(`--script=${skin}`);
   if (fs.existsSync(sr)) {
     args.push(`--script=${sr}`);
-    if (body && body.superResolution) opts.push("phoenix-sr-on=yes");
+    if (srOn) opts.push("phoenix-sr-on=yes");
     if (hdr) opts.push("phoenix-sr-hdr=yes");
     if (hdr || (body && body.openHdr)) opts.push("phoenix-sr-hold=yes");
     if (svp) opts.push("phoenix-sr-svp=yes");
@@ -681,41 +739,52 @@ async function waitFile(file, proc, timeoutMs = 4000, requireFile = false) {
 
 function runtimeList(body, svp = wantSvp(body)) {
   const lead = bufferCmds(svp).concat(headerCmds(body));
+  const picOn = wantPicture(body);
+  const srOn = wantNvidiaSr(body);
+  const hdrOn = wantNvidiaHdr(body);
+  const holdOn = hdrOn || Boolean(body?.openHdr);
   if (svp) {
+    const scale = picOn ? scaleOf(body?.scale) : "bilinear";
     const list = lead.concat([
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
       ["set", "pause", body.autoplay === false ? "yes" : "no"],
       ["set", "ontop", "yes"],
       ["set", "deband", "no"],
+      ["set", "sharpen", picOn ? (shaderAmount(body?.shader) || "0") : "0"],
+      ["set", "target-colorspace-hint", hdrOn ? "yes" : "no"],
+      ["set", "target-prim", "auto"],
+      ["set", "target-trc", "auto"],
+      ["set", "d3d11-output-format", "auto"],
       ["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"],
     ]);
-    list.push(["script-message", "phoenix-sr", wantNvidia(body) ? "yes" : "no", body.hdr ? "yes" : "no"]);
+    if (scale) list.push(["set", "scale", scale]);
+    list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
     list.push(["script-message", "phoenix-picture", JSON.stringify({
-      shaders: [],
+      shaders: svpShaderFiles(body),
       sharp: "",
-      noise: denoiseFilter(body.denoise, body.denoiseLevel),
-      nvidia: wantNvidia(body) ? nvidiaChain({ ...body, superResolution: true }) : "",
+      noise: picOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "",
+      nvidia: nvidiaChain(body),
     })]);
     return list;
   }
   const list = lead.slice();
-  const scale = scaleOf(body.scale);
+  const scale = picOn ? scaleOf(body.scale) : "bilinear";
   if (scale) list.push(["set", "scale", scale]);
-  if (body.deband && body.deband !== "off") {
+  if (picOn && body.deband && body.deband !== "off") {
     list.push(["set", "deband", "yes"]);
     list.push(["set", "deband-iterations", debandIterations(body.deband)]);
     list.push(["set", "deband-threshold", debandThreshold(body.deband)]);
   } else list.push(["set", "deband", "no"]);
   const vfs = [];
-  const sharp = sharpenFilter(body.sharpen, body.sharpenLevel);
-  const noise = denoiseFilter(body.denoise, body.denoiseLevel);
+  const sharp = picOn ? sharpenFilter(body.sharpen, body.sharpenLevel) : "";
+  const noise = picOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "";
   const nvidia = nvidiaChain(body);
   if (nvidia) vfs.push(`@phoenix-nv:${nvidia}`);
   if (noise) vfs.push(`@phoenix-denoise:${noise}`);
   if (sharp) vfs.push(`@phoenix-sharp:${sharp}`);
   if (!wantSvp(body)) list.push(["set", "vf", vfs.join(",")]);
-  list.push(["set", "sharpen", shaderAmount(body.shader) || "0"]);
+  list.push(["set", "sharpen", picOn ? (shaderAmount(body.shader) || "0") : "0"]);
   list.push(["change-list", "glsl-shaders", "clr", ""]);
   for (const file of shaderFiles(body)) list.push(["change-list", "glsl-shaders", "append", file]);
   list.push(["set", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
@@ -723,28 +792,30 @@ function runtimeList(body, svp = wantSvp(body)) {
   list.push(["set", "pause", body.autoplay === false ? "yes" : "no"]);
   list.push(["set", "framedrop", "no"]);
   list.push(["set", "video-sync", "audio"]);
-  list.push(["set", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
+  list.push(["set", "target-colorspace-hint", hdrOn ? "yes" : "no"]);
   list.push(["set", "target-prim", "auto"]);
   list.push(["set", "target-trc", "auto"]);
   list.push(["set", "d3d11-output-format", "auto"]);
   list.push(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
-  list.push(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
+  list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
   if (wantSvp(body)) {
     list.push(["script-message", "phoenix-picture", JSON.stringify({
       shaders: shaderFiles(body),
       sharp,
       noise,
-      nvidia: nvidiaChain(body),
+      nvidia,
     })]);
   }
   return list;
 }
 
 function nvidiaChain(body) {
-  if (!body?.superResolution && !body?.hdr) return "";
+  const sr = wantNvidiaSr(body);
+  const hdr = wantNvidiaHdr(body);
+  if (!sr && !hdr) return "";
   const parts = [];
-  if (body.superResolution) parts.push("scaling-mode=nvidia");
-  if (body.hdr) parts.push("nvidia-true-hdr=yes");
+  if (sr) parts.push("scaling-mode=nvidia");
+  if (hdr) parts.push("nvidia-true-hdr=yes");
   return `d3d11vpp=${parts.join(":")}`;
 }
 
@@ -917,9 +988,13 @@ async function svpFilters() {
 function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
   const cmds = [];
   const push = (command) => cmds.push({ command, optional: true });
-  const scale = scaleOf(body.scale);
+  const picOn = wantPicture(body);
+  const srOn = wantNvidiaSr(body);
+  const hdrOn = wantNvidiaHdr(body);
+  const holdOn = hdrOn || Boolean(body?.openHdr);
+  const scale = picOn ? scaleOf(body.scale) : "bilinear";
   if (scale) push(["set_property", "scale", scale]);
-  if (body.deband && body.deband !== "off") {
+  if (picOn && body.deband && body.deband !== "off") {
     push(["set_property", "deband", "yes"]);
     push(["set_property", "deband-iterations", Number(debandIterations(body.deband))]);
     push(["set_property", "deband-threshold", Number(debandThreshold(body.deband))]);
@@ -927,14 +1002,14 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
     push(["set_property", "deband", "no"]);
   }
   const vfs = [];
-  const sharp = sharpenFilter(body.sharpen, body.sharpenLevel);
-  const noise = denoiseFilter(body.denoise, body.denoiseLevel);
+  const sharp = picOn ? sharpenFilter(body.sharpen, body.sharpenLevel) : "";
+  const noise = picOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "";
   const nvChain = nvidiaChain(body);
   if (nvChain) vfs.push(`@phoenix-nv:${nvChain}`);
   if (noise) vfs.push(`@phoenix-denoise:${noise}`);
   if (sharp) vfs.push(`@phoenix-sharp:${sharp}`);
   push(["set_property", "vf", [...keptSvpFilters, ...vfs].filter(Boolean).join(",")]);
-  push(["set_property", "sharpen", shaderAmount(body.shader) || "0"]);
+  push(["set_property", "sharpen", picOn ? (shaderAmount(body.shader) || "0") : "0"]);
   push(["change-list", "glsl-shaders", "clr", ""]);
   for (const file of shaderFiles(body)) push(["change-list", "glsl-shaders", "append", file]);
   push(["set_property", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
@@ -953,12 +1028,12 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
   if (includeHeaders) {
     for (const cmd of headerCmds(body)) push(["set_property", cmd[1], cmd[2]]);
   }
-  push(["set_property", "target-colorspace-hint", body.hdr ? "yes" : "no"]);
+  push(["set_property", "target-colorspace-hint", hdrOn ? "yes" : "no"]);
   push(["set_property", "target-prim", "auto"]);
   push(["set_property", "target-trc", "auto"]);
   push(["set_property", "d3d11-output-format", "auto"]);
   push(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
-  push(["script-message", "phoenix-sr", body.superResolution ? "yes" : "no", body.hdr ? "yes" : "no"]);
+  push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
   return cmds;
 }
 
@@ -979,18 +1054,20 @@ function blackFrame() {
 
 function warmCache(body) {
   const target = body && Object.keys(body).length ? body : DEFAULT_WARM_BODY;
-  const shaders = wantSvp(target) ? svpShaderFiles() : shaderFiles(target);
+  const shaders = wantSvp(target) ? svpShaderFiles(target) : shaderFiles(target);
   const key = shaders.map((file) => path.basename(file)).join("+") || "base";
   const stamp = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", `shader-warmed-${key.replace(/[^a-z0-9._+-]/gi, "_").slice(0, 80)}`);
   try { if (fs.existsSync(stamp)) return; } catch { return; }
   const mpv = findMpv(target);
+  const hdrOn = wantNvidiaHdr(target);
+  const srOn = wantNvidiaSr(target);
   const args = [
     "--force-window=no",
     "--no-audio",
     "--really-quiet",
     "--frames=1",
-    `--vo=${target.hdr || target.renderer !== "gpu" ? "gpu-next" : "gpu"}`,
-    `--gpu-api=${target.hdr || target.superResolution || target.dlss5 || wantSvp(target) ? "d3d11" : gpuApiOf(target)}`,
+    `--vo=${hdrOn || target.renderer !== "gpu" ? "gpu-next" : "gpu"}`,
+    `--gpu-api=${hdrOn || srOn || (wantPicture(target) && target.dlss5) || wantSvp(target) ? "d3d11" : gpuApiOf(target)}`,
     "--hwdec=d3d11va",
     "--gpu-shader-cache=yes",
     ...shaders.map((file) => `--glsl-shader=${file}`),
@@ -1012,6 +1089,7 @@ function warmCache(body) {
 
 const DEFAULT_WARM_BODY = {
   pictureRev: 2,
+  pictureEnabled: true,
   nvidiaSr: true,
   superResolution: true,
   nvidiaHdr: false,
@@ -1156,13 +1234,19 @@ function windowsHdr(mode) {
 let hdrNote = "";
 
 async function armDisplayHdr(body) {
-  if (!body?.openHdr && !body?.hdr) {
+  const wantNvHdr = wantNvidiaHdr(body);
+  const wantWinHdr = Boolean(body?.openHdr);
+  if (!wantWinHdr && !wantNvHdr) {
     hdrNote = "";
     return "";
   }
   const state = await Promise.race([windowsHdr("on"), new Promise((resolve) => setTimeout(() => resolve(""), 2500))]);
   const on = /enabled=True/i.test(state);
-  hdrNote = body.openHdr && !body.hdr ? (on ? "播放時已打開 Windows HDR。" : "這台螢幕沒有打開 HDR。") : "";
+  if (wantNvHdr) {
+    hdrNote = on ? "已一併開啟 Windows HDR 與 NVIDIA HDR。" : "已啟用 NVIDIA HDR（這台螢幕未開啟 Windows HDR）。";
+  } else {
+    hdrNote = on ? "播放時已打開 Windows HDR。" : "這台螢幕沒有打開 HDR。";
+  }
   return state;
 }
 
@@ -1731,4 +1815,4 @@ function play(body) {
   })());
 }
 
-module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList, ipcBatch, sendCmds, processKey, runtimeSignature, headerSignature };
+module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, svpShaderFiles, nvidiaChain, wantNvidiaSr, wantNvidiaHdr, runtimeList, ipcBatch, sendCmds, processKey, runtimeSignature, headerSignature };

@@ -385,6 +385,7 @@ function writeWarmPrefs(body) {
   if (!body || typeof body !== "object") return;
   const clean = {
     pictureRev: body.pictureRev ?? 2,
+    pictureEnabled: body.pictureEnabled,
     nvidiaSr: body.nvidiaSr,
     superResolution: body.superResolution,
     nvidiaHdr: body.nvidiaHdr,

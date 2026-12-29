@@ -10,9 +10,11 @@ local SCRUB_GRACE_SEC = 1.0
 local RAPID_TAP_SEC = 1.1
 
 local shaders = {}
+local shaders_set = false
 local sharp = ""
 local noise = ""
 local nvidia = ""
+local hdr_unsupported = false
 
 local applying = false
 local apply_guard_timer = nil
@@ -37,6 +39,8 @@ local vf_str = ""
 local vf_str_seen = false
 local vf_list = {}
 local vf_list_seen = false
+local glsl_list = {}
+local glsl_seen = false
 local osd_w = 0
 local vid_w = 0
 local out_w = 0
@@ -140,33 +144,70 @@ local function svp_ready()
   return current_vf_str():lower():find("vapour", 1, true) ~= nil
 end
 
-local function same_shaders(current, list)
-  if current == "" and #list == 0 then return true end
-  local target = table.concat(list, ";")
-  if current == target then return true end
-  local norm_cur = current:gsub("\\", "/"):lower()
-  local norm_tgt = target:gsub("\\", "/"):lower()
-  return norm_cur == norm_tgt
+local function norm_path(value)
+  return tostring(value or ""):gsub("\\", "/"):lower()
 end
 
-local function apply_shaders()
-  local current = mp.get_property("glsl-shaders") or ""
-  if #shaders == 0 then
-    if current ~= "" then later({ "change-list", "glsl-shaders", "clr", "" }) end
+local function current_shaders()
+  if glsl_seen then return glsl_list end
+  local raw = mp.get_property_native("glsl-shaders")
+  if type(raw) == "table" then return raw end
+  local str = tostring(mp.get_property("glsl-shaders") or "")
+  if str == "" then return {} end
+  local out = {}
+  for item in str:gmatch("[^;]+") do
+    local trimmed = item:match("^%s*(.-)%s*$")
+    if trimmed ~= "" then out[#out + 1] = trimmed end
+  end
+  return out
+end
+
+local function same_shaders(current, list)
+  if #current ~= #list then return false end
+  for i = 1, #list do
+    if norm_path(current[i]) ~= norm_path(list[i]) then return false end
+  end
+  return true
+end
+
+local function apply_shaders(done)
+  if not shaders_set then
+    if done then done() end
     return
   end
-  if same_shaders(current, shaders) then return end
-  if current ~= "" then return end
+  local current = current_shaders()
+  if same_shaders(current, shaders) then
+    if done then done() end
+    return
+  end
   local cmds = { { "change-list", "glsl-shaders", "clr", "" } }
   for _, file in ipairs(shaders) do
     cmds[#cmds + 1] = { "change-list", "glsl-shaders", "append", file }
   end
-  run_vf_seq(cmds)
+  run_vf_seq(cmds, function()
+    if done then done() end
+  end)
 end
 
 local function set_if_diff(prop, value)
   if mp.get_property(prop) == value then return end
   later({ "set", prop, tostring(value) })
+end
+
+local function effective_hdr()
+  return o.hdr == "yes" and not hdr_unsupported
+end
+
+local function sync_colorspace()
+  if effective_hdr() then
+    set_if_diff("target-colorspace-hint", "yes")
+    o.hold = "yes"
+  else
+    set_if_diff("target-colorspace-hint", "no")
+  end
+  set_if_diff("target-prim", "auto")
+  set_if_diff("target-trc", "auto")
+  set_if_diff("d3d11-output-format", "auto")
 end
 
 local function incoming_width()
@@ -179,8 +220,9 @@ local function incoming_width()
   return w
 end
 
-local function nvidia_filter()
-  if o.on ~= "yes" and o.hdr ~= "yes" then return "" end
+local function nvidia_filter(allow_hdr)
+  local want_hdr = allow_hdr ~= false and effective_hdr()
+  if o.on ~= "yes" and not want_hdr then return "" end
   local bits = {}
   if o.on == "yes" then
     local vw = incoming_width()
@@ -191,7 +233,7 @@ local function nvidia_filter()
     end
     bits[#bits + 1] = "scaling-mode=nvidia"
   end
-  if o.hdr == "yes" then bits[#bits + 1] = "nvidia-true-hdr=yes" end
+  if want_hdr then bits[#bits + 1] = "nvidia-true-hdr=yes" end
   return "d3d11vpp=" .. table.concat(bits, ":")
 end
 
@@ -222,7 +264,10 @@ local function tail_ok(body, want_noise)
   local want_scale = body:find("scale=2", 1, true) ~= nil
   local has_scale = raw:find("scale=2", 1, true) ~= nil
   if want_scale ~= has_scale then return false end
-  local want_hdr = o.hdr == "yes"
+  local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
+  local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
+  if want_sr ~= has_sr then return false end
+  local want_hdr = body:find("nvidia-true-hdr=yes", 1, true) ~= nil
   local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
   if want_hdr ~= has_hdr then return false end
   return true
@@ -233,7 +278,8 @@ local function append_nvidia_after_svp()
   if not svp_ready() then return false end
   local vw = vid_w >= 64 and vid_w or (mp.get_property_number("width") or 0)
   if vw < 64 then return false end
-  local body = (o.on == "yes" or o.hdr == "yes") and nvidia_filter() or ""
+  local want_hdr = effective_hdr()
+  local body = (o.on == "yes" or want_hdr) and nvidia_filter(true) or ""
   local want_noise = noise ~= "" and body == ""
   if body == "" and not want_noise then
     local cmds = {}
@@ -248,7 +294,17 @@ local function append_nvidia_after_svp()
   if has_label("@phoenix-denoise") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-denoise" } end
   if body ~= "" then cmds[#cmds + 1] = { "vf", "add", "@phoenix-nv:" .. body } end
   if want_noise then cmds[#cmds + 1] = { "vf", "add", "@phoenix-denoise:" .. noise } end
-  run_vf_seq(cmds)
+  run_vf_seq(cmds, function(ok)
+    if not ok and want_hdr and not closing and not switching then
+      hdr_unsupported = true
+      set_if_diff("target-colorspace-hint", "no")
+      mp.osd_message("NVIDIA HDR 不支援目前 MPV／顯卡，已退回標準模式", 3)
+      local fallback_body = nvidia_filter(false)
+      if fallback_body ~= "" then
+        run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. fallback_body } })
+      end
+    end
+  end)
   return true
 end
 
@@ -258,7 +314,8 @@ local function refresh_nvidia()
     return
   end
   if applying or closing or minimized or scrubbing then return end
-  local body = nvidia_filter()
+  local want_hdr = effective_hdr()
+  local body = nvidia_filter(true)
   local raw = current_vf_str()
   local has = has_label("@phoenix-nv")
   if body == "" then
@@ -267,14 +324,25 @@ local function refresh_nvidia()
   end
   local want_scale = body:find("scale=2", 1, true) ~= nil
   local has_scale = raw:find("scale=2", 1, true) ~= nil
-  local want_hdr = o.hdr == "yes"
+  local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
+  local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
-  if has and want_scale == has_scale and want_hdr == has_hdr then return end
+  if has and want_scale == has_scale and want_sr == has_sr and want_hdr == has_hdr then return end
   local cmds = {}
   if has then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
   cmds[#cmds + 1] = { "vf", "pre", "@phoenix-nv:" .. body }
   run_vf_seq(cmds, function(ok)
     if not ok and not has_label("@phoenix-nv") then
+      if want_hdr and not closing and not switching then
+        hdr_unsupported = true
+        set_if_diff("target-colorspace-hint", "no")
+        mp.osd_message("NVIDIA HDR 不支援目前 MPV／顯卡，已退回標準模式", 3)
+        local fallback_body = nvidia_filter(false)
+        if fallback_body ~= "" then
+          run_vf_seq({ { "vf", "pre", "@phoenix-nv:" .. fallback_body } })
+        end
+        return
+      end
       run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. body } })
     end
   end)
@@ -282,21 +350,15 @@ end
 
 local function apply()
   if applying or closing or minimized or scrubbing or switching then return end
-  if o.svp == "yes" then
-    append_nvidia_after_svp()
-    return
-  end
-  if o.hdr == "yes" then
-    set_if_diff("target-colorspace-hint", "yes")
-    o.hold = "yes"
-  else
-    set_if_diff("target-colorspace-hint", "no")
-  end
-  set_if_diff("target-prim", "auto")
-  set_if_diff("target-trc", "auto")
-  set_if_diff("d3d11-output-format", "auto")
-  apply_shaders()
-  refresh_nvidia()
+  sync_colorspace()
+  apply_shaders(function()
+    if closing or minimized or scrubbing or switching then return end
+    if o.svp == "yes" then
+      append_nvidia_after_svp()
+    else
+      refresh_nvidia()
+    end
+  end)
 end
 
 local function schedule_apply(delay)
@@ -549,32 +611,39 @@ mp.register_script_message("phoenix-prepare-switch", function()
   mark_switching()
 end)
 
-mp.register_script_message("phoenix-sr", function(on, hdr)
+mp.register_script_message("phoenix-sr", function(on, hdr, hold)
   closing = false
+  hdr_unsupported = false
   o.on = on == "yes" and "yes" or "no"
   o.hdr = hdr == "yes" and "yes" or "no"
-  if o.hdr == "yes" then o.hold = "yes" end
-  if o.on ~= "yes" and o.hdr ~= "yes" then nvidia = "" end
-  if o.on == "yes" and not nvidia:find("scaling%-mode=nvidia", 1, false) then
-    local parts = { "d3d11vpp=scaling-mode=nvidia" }
-    if o.hdr == "yes" then parts[1] = parts[1] .. ":nvidia-true-hdr=yes" end
-    nvidia = parts[1]
-  elseif o.hdr == "yes" and nvidia == "" then
-    nvidia = "d3d11vpp=nvidia-true-hdr=yes"
+  if hold ~= nil then
+    o.hold = (hold == "yes" or o.hdr == "yes") and "yes" or "no"
+  elseif o.hdr == "yes" then
+    o.hold = "yes"
   end
-  schedule_apply(0.25)
+  local parts = {}
+  if o.on == "yes" then parts[#parts + 1] = "scaling-mode=nvidia" end
+  if o.hdr == "yes" then parts[#parts + 1] = "nvidia-true-hdr=yes" end
+  nvidia = #parts > 0 and ("d3d11vpp=" .. table.concat(parts, ":")) or ""
+  schedule_apply(0.20)
 end)
 
 mp.register_script_message("phoenix-picture", function(raw)
   closing = false
   local data = utils.parse_json(raw or "") or {}
-  shaders = type(data.shaders) == "table" and data.shaders or {}
+  if type(data.shaders) == "table" then
+    shaders = data.shaders
+    shaders_set = true
+  end
   sharp = type(data.sharp) == "string" and data.sharp or ""
   noise = type(data.noise) == "string" and data.noise or ""
   nvidia = type(data.nvidia) == "string" and data.nvidia or ""
-  if nvidia:find("nvidia%-true%-hdr", 1, false) then o.hdr = "yes" end
-  if nvidia:find("scaling%-mode=nvidia", 1, false) then o.on = "yes" end
-  schedule_apply(0.25)
+  schedule_apply(0.20)
+end)
+
+mp.observe_property("glsl-shaders", "native", function(_, value)
+  glsl_seen = true
+  glsl_list = type(value) == "table" and value or {}
 end)
 
 mp.observe_property("window-minimized", "bool", function(_, value)

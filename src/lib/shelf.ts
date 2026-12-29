@@ -35,6 +35,7 @@ export function clearLogin() {
 export type PictureProfile = {
   id: string;
   name: string;
+  pictureEnabled: boolean;
   nvidiaSr: boolean;
   nvidiaHdr: boolean;
   openHdr: boolean;
@@ -71,6 +72,7 @@ type Shelf = {
   defaultSort: SortKey;
   cardSize: CardSize;
   fileKind: FileKind;
+  pictureEnabled: boolean;
   nvidiaSr: boolean;
   nvidiaHdr: boolean;
   openHdr: boolean;
@@ -107,6 +109,7 @@ type Shelf = {
   setDefaultSort: (defaultSort: SortKey) => void;
   setCardSize: (cardSize: CardSize) => void;
   setFileKind: (fileKind: FileKind) => void;
+  setPictureEnabled: (pictureEnabled: boolean) => void;
   setNvidiaSr: (nvidiaSr: boolean) => void;
   setNvidiaHdr: (nvidiaHdr: boolean) => void;
   setOpenHdr: (openHdr: boolean) => void;
@@ -153,6 +156,7 @@ export const useShelf = create<Shelf>()(
       defaultSort: "new",
       cardSize: "lg",
       fileKind: "all",
+      pictureEnabled: true,
       nvidiaSr: true,
       nvidiaHdr: false,
       openHdr: false,
@@ -189,6 +193,7 @@ export const useShelf = create<Shelf>()(
       setDefaultSort: (defaultSort) => set({ defaultSort }),
       setCardSize: (cardSize) => set({ cardSize }),
       setFileKind: (fileKind) => set({ fileKind }),
+      setPictureEnabled: (pictureEnabled) => set({ pictureEnabled }),
       setNvidiaSr: (nvidiaSr) => set({ nvidiaSr }),
       setNvidiaHdr: (nvidiaHdr) => set({ nvidiaHdr }),
       setOpenHdr: (openHdr) => set({ openHdr }),
@@ -262,12 +267,15 @@ export const useShelf = create<Shelf>()(
     }),
     {
       name: "pianxia",
-      version: 2,
-      migrate: (persisted) => ({
-        ...(persisted && typeof persisted === "object" ? persisted : {}),
-        nvidiaSr: true,
-        interpolate: true,
-      }),
+      version: 3,
+      migrate: (persisted, fromVersion) => {
+        const base = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
+        return {
+          ...base,
+          ...(fromVersion < 2 ? { nvidiaSr: true, interpolate: true } : {}),
+          pictureEnabled: typeof base.pictureEnabled === "boolean" ? base.pictureEnabled : true,
+        };
+      },
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
       partialize: (state) => ({
@@ -280,6 +288,7 @@ export const useShelf = create<Shelf>()(
         defaultSort: state.defaultSort,
         cardSize: state.cardSize,
         fileKind: state.fileKind,
+        pictureEnabled: state.pictureEnabled,
         nvidiaSr: state.nvidiaSr,
         nvidiaHdr: state.nvidiaHdr,
         openHdr: state.openHdr,
@@ -318,6 +327,7 @@ export function preferredFolder(fallback = "") {
 }
 
 export function pictureSnapshot(state: {
+  pictureEnabled?: boolean;
   nvidiaSr: boolean;
   nvidiaHdr: boolean;
   openHdr: boolean;
@@ -344,6 +354,7 @@ export function pictureSnapshot(state: {
   shader: PictureProfile["shader"];
 }) {
   return {
+    pictureEnabled: state.pictureEnabled !== false,
     nvidiaSr: state.nvidiaSr,
     nvidiaHdr: state.nvidiaHdr,
     openHdr: state.openHdr,
@@ -372,11 +383,32 @@ export function pictureSnapshot(state: {
   };
 }
 
-export function picturePayload() {
-  const shot = pictureSnapshot(useShelf.getState());
+export function picturePayloadFrom(state: Parameters<typeof pictureSnapshot>[0]) {
+  const shot = pictureSnapshot(state);
+  const enabled = shot.pictureEnabled !== false;
+  if (!enabled) {
+    return {
+      ...shot,
+      pictureEnabled: false,
+      nvidiaSr: false,
+      nvidiaHdr: false,
+      superResolution: false,
+      hdr: false,
+      dlss5: false,
+      sharpen: "off" as const,
+      denoise: "off" as const,
+      deband: "off" as const,
+      scale: "plain" as const,
+      shader: "off" as const,
+    };
+  }
   return {
     ...shot,
     superResolution: shot.nvidiaSr,
     hdr: shot.nvidiaHdr,
   };
+}
+
+export function picturePayload() {
+  return picturePayloadFrom(useShelf.getState());
 }

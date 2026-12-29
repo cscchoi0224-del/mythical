@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.40.zip"
-BASE_ASSET = "Mythical-Windows-8.39.zip"
-TAG = "v8.40"
-BASE_TAG = "v8.39"
+ASSET = "Mythical-Windows-8.41.zip"
+BASE_ASSET = "Mythical-Windows-8.40.zip"
+TAG = "v8.41"
+BASE_TAG = "v8.40"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.40\n大幅提速 SVP 4 模式下的影片切換與時間線跳轉：\n1. 影片切換單次初始化：換片前先非同步清除殘留的 @phoenix-nv 與舊版 vapoursynth，搭配 --prefetch-playlist=yes 預讀下一部與 180ms 連切合併防抖，避免重複觸發 VapourSynth 重建。\n2. 消除 phoenix-sr.lua 重複重組與 HDR 冷啟動卡頓：NVIDIA 超分／HDR 掛載改為全非同步單一防抖（250ms）、修正 720p↔4K scale=2 比對，並移除 end-file 每次換片冷啟動 powershell.exe 編譯 enable-hdr.ps1 的開銷。\n3. 強化常駐 MPV 命令通道：phoenix-cmd.lua 讀到指令立即回覆 ack 並改採非同步順序派發，Node 端 sendCmds 加入串行佇列鎖並修正 volume set 語法，徹底消除逾時誤殺 MPV 進程重開。\n4. 時間線跳轉智慧暫離 SVP（連跳／拖曳才暫離）：單點進度條／單按方向鍵／單格滾輪保留 SVP 不中斷補幀；拖曳進度條、短時間連點、連按或長按方向鍵、連滾滾輪與 Shift 精準微調時自動非同步暫卸 VapourSynth 秒出畫面，停手 1.0 秒後無縫掛回快取腳本。\n5. 補齊時間線快取與背壓：加入 --demuxer-seekable-cache=yes、--demuxer-max-back-bytes=256MiB 與 --hr-seek=no，OSC seek 背壓對齊 playback-restart 事件，AI 字幕 seek 重啟加上 400ms 防抖。\n",
+                "8.41\n新增設定頁「畫質」專區並完整支援 SVP + NVIDIA HDR 一同啟動：\n1. 設定頁新增「畫質」摺疊區塊：提供「啟用畫質設定」總開關、一鍵快速預設（超分 + HDR／標準超分／純淨原畫）、NVIDIA 超分（RTX VSR）、NVIDIA HDR（RTX Video HDR）、去色帶、銳化與強度、降噪與強度、GLSL 畫質著色器（ArtCNN／Anime4K）與縮放演算法。\n2. 修復 SVP 模式下的 NVIDIA HDR 輸出：補齊 --target-colorspace-hint=yes 與自動色彩空間同步，開啟 NVIDIA HDR 時播放自動連動開啟 Windows HDR，並可與 NVIDIA 超分及 SVP 4 補幀同時啟動。\n3. 解耦 NVIDIA 超分與 HDR 旗標並加入容錯退回：超分與 HDR 可獨立開關；若本機 SVP MPV 版本或顯卡不支援 nvidia-true-hdr=yes，phoenix-sr.lua 會自動恢復標準色彩空間、提示 OSD 並保留 NVIDIA 超分。\n4. SVP 模式動態著色器控制：不再寫死載入著色器，改為依畫質設定動態套用且在影片切換時自動略過無變動的著色器重編譯。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.40", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.41", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

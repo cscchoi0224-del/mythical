@@ -8,6 +8,7 @@ import { pikpakList } from "@/lib/pikpak/fns";
 import { useShelf } from "@/lib/shelf";
 import { GrokLink } from "@/components/library/grok-link";
 import { AiSubtitleSetting } from "@/components/library/AiSubtitleSheet";
+import { PictureSettings } from "@/components/library/PictureSettings";
 
 function Fold({ title, open, onToggle, children }) {
 	return /* @__PURE__ */ jsxs("section", {
@@ -135,6 +136,8 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 	const defaultSort = useShelf((s) => s.defaultSort);
 	const setDefaultSort = useShelf((s) => s.setDefaultSort);
 	const openHdr = useShelf((s) => s.openHdr);
+	const pictureEnabled = useShelf((s) => s.pictureEnabled !== false);
+	const nvidiaHdr = useShelf((s) => s.nvidiaHdr);
 	const fullscreen = useShelf((s) => s.fullscreen);
 	const closeOnEnd = useShelf((s) => s.closeOnEnd);
 	const autoplay = useShelf((s) => s.autoplay);
@@ -144,7 +147,7 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 	const set = useShelf;
 	const [downloadDir, setDownloadDir] = useState("");
 	const logout = useShelf((s) => s.logout);
-	const [openGroups, setOpenGroups] = useState(() => startOpen ? new Set(["shelf", "play"]) : new Set());
+	const [openGroups, setOpenGroups] = useState(() => startOpen ? new Set(["shelf", "picture", "play"]) : new Set());
 	function toggleGroup(id) {
 		setOpenGroups((current) => {
 			const next = new Set(current);
@@ -257,14 +260,29 @@ export function Settings({ quota, startOpen = false, onLogout }) {
 				]
 			}),
 			/* @__PURE__ */ jsx(Fold, {
+				title: "畫質",
+				open: openGroups.has("picture"),
+				onToggle: () => toggleGroup("picture"),
+				children: /* @__PURE__ */ jsx(PictureSettings, {})
+			}),
+			/* @__PURE__ */ jsx(Fold, {
 				title: "播放",
 				open: openGroups.has("play"),
 				onToggle: () => toggleGroup("play"),
 				children: [
-					/* @__PURE__ */ jsx(Toggle, {
-						label: "播放時開啟 HDR",
-						on: openHdr,
-						set: (value) => set.getState().setOpenHdr(value)
+					/* @__PURE__ */ jsxs("div", {
+						className: "space-y-1",
+						children: [
+							/* @__PURE__ */ jsx(Toggle, {
+								label: "播放時開啟 Windows HDR",
+								on: openHdr,
+								set: (value) => set.getState().setOpenHdr(value)
+							}),
+							pictureEnabled && nvidiaHdr ? /* @__PURE__ */ jsx("p", {
+								className: "text-xs text-brass",
+								children: "NVIDIA HDR 已開啟，播放時會自動連動開啟 Windows HDR。"
+							}) : null
+						]
 					}),
 					/* @__PURE__ */ jsx(Toggle, {
 						label: "預設全螢幕",

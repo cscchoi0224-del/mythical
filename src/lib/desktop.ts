@@ -2,9 +2,14 @@ export type DesktopPlayBody = {
   urls: string[];
   titles: string[];
   theme?: string;
+  pictureRev?: number;
+  pictureEnabled?: boolean;
+  nvidiaSr?: boolean;
+  nvidiaHdr?: boolean;
   superResolution?: boolean;
   hdr?: boolean;
   openHdr?: boolean;
+  interpolate?: boolean;
   fullscreen?: boolean;
   sharpen?: string;
   sharpenLevel?: string;
@@ -125,8 +130,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.40";
-export const APP_BUILD = "280";
+export const APP_VERSION = "8.41";
+export const APP_BUILD = "281";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;
