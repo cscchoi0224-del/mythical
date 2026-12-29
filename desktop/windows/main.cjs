@@ -16,7 +16,7 @@ const { previewFrames } = require("./preview.cjs");
 const { installBrowser } = require("./browser.cjs");
 const { classifyHome, isLoopback, readStatus, writeStatus, readVersions } = require("./link.cjs");
 const { startLocalService, stopLocalService } = require("./local-server.cjs");
-const { startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl } = require("./media-proxy.cjs");
+const { startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl, registerThumbDir, thumbFileUrl } = require("./media-proxy.cjs");
 const { readOnline, readMore, resolveOne } = require("./online.cjs");
 const { readDiscoverPage, readLtx } = require("./discover.cjs");
 const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
@@ -605,6 +605,9 @@ const directJobs = new Map();
 
 ipcMain.handle("pianxia:thumbs", async (event, body) => {
   const cache = path.join(app.getPath("userData"), "thumbs");
+  registerThumbDir("thumbs", cache);
+  await startMediaProxy().catch(() => undefined);
+  const urlFor = (name) => thumbFileUrl("thumbs", name);
   const native = rustBridge.call("thumbs", {
     directory: body?.directory,
     files: body?.files,
@@ -622,7 +625,7 @@ ipcMain.handle("pianxia:thumbs", async (event, body) => {
   const items = await thumbs(cache, body?.directory, body?.files, (item) => {
     if (event.sender.isDestroyed()) return;
     event.sender.send("pianxia:thumb", item);
-  }, () => event.sender.isDestroyed());
+  }, () => event.sender.isDestroyed(), urlFor);
   return { ok: !event.sender.isDestroyed(), items: event.sender.isDestroyed() ? [] : items };
 });
 
@@ -644,7 +647,11 @@ ipcMain.handle("pianxia:frame", async (_event, body) => {
   const id = String(body?.id || "");
   const url = String(body?.url || "");
   if (!id || !/^https:\/\//.test(url)) return { ok: false };
-  const native = rustBridge.call("frame", { id, url, cache: path.join(app.getPath("userData"), "thumbs") });
+  const cache = path.join(app.getPath("userData"), "thumbs");
+  registerThumbDir("thumbs", cache);
+  await startMediaProxy().catch(() => undefined);
+  const urlFor = (name) => thumbFileUrl("thumbs", name);
+  const native = rustBridge.call("frame", { id, url, cache });
   if (native) {
     try {
       const result = await native;
@@ -653,8 +660,7 @@ ipcMain.handle("pianxia:frame", async (_event, body) => {
   }
   await takeFrame();
   try {
-    const cache = path.join(app.getPath("userData"), "thumbs");
-    const thumbnail = await frameOf(cache, id, url);
+    const thumbnail = await frameOf(cache, id, url, urlFor);
     return { ok: Boolean(thumbnail), thumbnail };
   } finally {
     releaseFrame();
@@ -663,7 +669,10 @@ ipcMain.handle("pianxia:frame", async (_event, body) => {
 
 ipcMain.handle("pianxia:preview", async (_event, body) => {
   const cache = path.join(app.getPath("userData"), "previews");
-  const frames = await previewFrames(cache, { path: body?.path, size: body?.size, modifiedTime: body?.modifiedTime });
+  registerThumbDir("previews", cache);
+  await startMediaProxy().catch(() => undefined);
+  const urlFor = (name) => thumbFileUrl("previews", name);
+  const frames = await previewFrames(cache, { path: body?.path, size: body?.size, modifiedTime: body?.modifiedTime }, urlFor);
   return { ok: frames.length > 0, frames };
 });
 

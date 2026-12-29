@@ -124,18 +124,57 @@ function imageHeaders(hostname: string): Record<string, string> {
 }
 
 const THUMB_DEDUPE_MS = 10 * 60 * 1000;
+const THUMB_STATIC_MS = 60 * 60 * 1000;
+const THUMB_BOX_MAX = 400;
 const THUMB_TRIES = 2;
+const UPSTREAM_THUMB_CAP = 12;
 
-type ThumbBody = { ok: boolean; status: number; type: string; body: Uint8Array };
-type ThumbBox = { at: number; pending: boolean; promise: Promise<ThumbBody> };
+let upstreamActive = 0;
+const upstreamWait: Array<() => void> = [];
+
+function takeUpstreamSlot() {
+  if (upstreamActive < UPSTREAM_THUMB_CAP) {
+    upstreamActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => upstreamWait.push(resolve));
+}
+
+function releaseUpstreamSlot() {
+  const next = upstreamWait.shift();
+  if (next) next();
+  else upstreamActive = Math.max(0, upstreamActive - 1);
+}
+
+function isStaticCoverHost(hostname: string) {
+  const host = hostname.toLowerCase();
+  return host.endsWith(".dmm.co.jp")
+    || host === "fourhoi.com" || host.endsWith(".fourhoi.com")
+    || host === "jable.tv" || host.endsWith(".jable.tv")
+    || host.endsWith(".javdatabase.com")
+    || host.endsWith(".fc2.com")
+    || host.endsWith(".jdbstatic.com")
+    || host.endsWith(".javarchive.com");
+}
+
+function thumbCacheKey(parsed: URL) {
+  const drop = /^(sign|signature|expire|expires|token|auth_key|timestamp|ts)$/i;
+  const keep = [...parsed.searchParams.entries()].filter(([key]) => !drop.test(key) && !/^x-(amz|oss)-/i.test(key));
+  keep.sort((a, b) => a[0].localeCompare(b[0]));
+  return `${parsed.origin}${parsed.pathname}?${keep.map(([key, item]) => `${key}=${item}`).join("&")}`;
+}
+
+type ThumbBody = { ok: boolean; status: number; type: string; body: Uint8Array; maxAge: number };
+type ThumbBox = { at: number; ttl: number; pending: boolean; promise: Promise<ThumbBody> };
 
 const thumbBox = new Map<string, ThumbBox>();
+let lastThumbSweep = 0;
 
 function thumbResponse(done: ThumbBody) {
   if (!done.ok) return new Response("not an image", { status: done.status || 404 });
   const headers = new Headers();
   headers.set("Content-Type", done.type);
-  headers.set("Cache-Control", "private, max-age=600");
+  headers.set("Cache-Control", `private, max-age=${done.maxAge}`);
   headers.set("Content-Length", String(done.body.byteLength));
   return new Response(done.body.slice(), { status: 200, headers });
 }
@@ -144,30 +183,36 @@ function retryThumb(status: number) {
   return status === 408 || status === 429 || status >= 500;
 }
 
-async function loadThumbUpstream(target: string, hostname: string): Promise<ThumbBody> {
-  let last: ThumbBody = { ok: false, status: 502, type: "", body: new Uint8Array() };
-  for (let attempt = 0; attempt < THUMB_TRIES; attempt += 1) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** (attempt - 1)));
-    try {
-      const upstream = await follow(target, {
-        headers: imageHeaders(hostname),
-        signal: AbortSignal.timeout(15000),
-      });
-      const type = upstream.headers.get("content-type") ?? "";
-      const image = type.startsWith("image/") || type.includes("octet-stream") || type === "" || type.startsWith("binary/");
-      if (upstream.ok && image) {
-        return {
-          ok: true,
-          status: 200,
-          type: type.startsWith("image/") ? type : "image/jpeg",
-          body: new Uint8Array(await upstream.arrayBuffer()),
-        };
+async function loadThumbUpstream(target: string, hostname: string, maxAge: number): Promise<ThumbBody> {
+  let last: ThumbBody = { ok: false, status: 502, type: "", body: new Uint8Array(), maxAge };
+  await takeUpstreamSlot();
+  try {
+    for (let attempt = 0; attempt < THUMB_TRIES; attempt += 1) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** (attempt - 1)));
+      try {
+        const upstream = await follow(target, {
+          headers: imageHeaders(hostname),
+          signal: AbortSignal.timeout(15000),
+        });
+        const type = upstream.headers.get("content-type") ?? "";
+        const image = type.startsWith("image/") || type.includes("octet-stream") || type === "" || type.startsWith("binary/");
+        if (upstream.ok && image) {
+          return {
+            ok: true,
+            status: 200,
+            type: type.startsWith("image/") ? type : "image/jpeg",
+            body: new Uint8Array(await upstream.arrayBuffer()),
+            maxAge,
+          };
+        }
+        last = { ok: false, status: upstream.status || 404, type: "", body: new Uint8Array(), maxAge };
+        if (!retryThumb(last.status)) break;
+      } catch {
+        last = { ok: false, status: 502, type: "", body: new Uint8Array(), maxAge };
       }
-      last = { ok: false, status: upstream.status || 404, type: "", body: new Uint8Array() };
-      if (!retryThumb(last.status)) break;
-    } catch {
-      last = { ok: false, status: 502, type: "", body: new Uint8Array() };
     }
+  } finally {
+    releaseUpstreamSlot();
   }
   return last;
 }
@@ -176,25 +221,38 @@ export async function proxyThumb(target: string) {
   const parsed = parseHttps(target);
   if (!parsed) return new Response("bad url", { status: 400 });
   const now = Date.now();
-  for (const [key, entry] of thumbBox) {
-    if (!entry.pending && now - entry.at > THUMB_DEDUPE_MS) thumbBox.delete(key);
+  if (now - lastThumbSweep > 60_000) {
+    lastThumbSweep = now;
+    for (const [key, entry] of thumbBox) {
+      if (!entry.pending && now - entry.at > entry.ttl) thumbBox.delete(key);
+    }
   }
-  const live = thumbBox.get(target);
-  if (live && (live.pending || now - live.at < THUMB_DEDUPE_MS)) return thumbResponse(await live.promise);
-  const box: ThumbBox = { at: 0, pending: true, promise: loadThumbUpstream(target, parsed.hostname) };
-  thumbBox.set(target, box);
-  if (thumbBox.size > 240) {
+  const cacheKey = thumbCacheKey(parsed);
+  const live = thumbBox.get(cacheKey);
+  if (live && (live.pending || now - live.at < live.ttl)) {
+    // 命中刷新 LRU 順序
+    thumbBox.delete(cacheKey);
+    thumbBox.set(cacheKey, live);
+    return thumbResponse(await live.promise);
+  }
+  const staticHost = isStaticCoverHost(parsed.hostname);
+  const ttl = staticHost ? THUMB_STATIC_MS : THUMB_DEDUPE_MS;
+  const maxAge = staticHost ? 86400 : 1800;
+  const box: ThumbBox = { at: 0, ttl, pending: true, promise: loadThumbUpstream(target, parsed.hostname, maxAge) };
+  thumbBox.set(cacheKey, box);
+  while (thumbBox.size > THUMB_BOX_MAX) {
     const oldest = thumbBox.keys().next().value;
-    if (oldest && oldest !== target) thumbBox.delete(oldest);
+    if (!oldest || oldest === cacheKey) break;
+    thumbBox.delete(oldest);
   }
   try {
     const done = await box.promise;
     box.at = Date.now();
     box.pending = false;
-    if (!done.ok) thumbBox.delete(target);
+    if (!done.ok) thumbBox.delete(cacheKey);
     return thumbResponse(done);
   } catch (error) {
-    thumbBox.delete(target);
+    thumbBox.delete(cacheKey);
     throw error;
   }
 }

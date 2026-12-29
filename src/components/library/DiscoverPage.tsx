@@ -116,8 +116,8 @@ const DiscoverCard = memo(function DiscoverCard({
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
       onClick={() => onPick(item)}
     >
-      <span className="relative block overflow-hidden rounded-xl border border-line bg-ink">
-        {item.cover ? <img src={thumb(item.cover)} alt="" loading="lazy" decoding="async" fetchPriority="low" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
+      <span className="relative block overflow-hidden rounded-xl border border-line bg-ink" style={{ aspectRatio: "16 / 9", contain: "layout paint" }}>
+        {item.cover ? <img src={thumb(item.cover)} alt="" width={480} height={270} loading="lazy" decoding="async" fetchPriority="low" draggable={false} referrerPolicy="no-referrer" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
         {mark ? <span className="absolute left-1.5 top-1.5 rounded-full border border-line bg-ink/80 px-2 py-0.5 text-[10px] text-ivory">{mark}</span> : null}
       </span>
       <span className="mt-1 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>
@@ -269,7 +269,7 @@ const DiscoverFilterModal = memo(function DiscoverFilterModal({
                 return (
                   <button key={item.id} type="button" className="flex w-16 shrink-0 flex-col items-center gap-1" aria-pressed={on} onClick={() => onPickActress(item)}>
                     <span className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full border bg-ink text-sm text-ivory ${on ? "border-brass" : "border-line"}`}>
-                      {item.image ? <img src={thumb(item.image)} alt="" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
+                      {item.image ? <img src={thumb(item.image)} alt="" width={48} height={48} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
                     </span>
                     <span className={`w-full truncate text-center text-[11px] ${on ? "text-brass" : "text-mist"}`}>{item.name}</span>
                   </button>
@@ -283,7 +283,7 @@ const DiscoverFilterModal = memo(function DiscoverFilterModal({
                 const on = maker?.id === item.id;
                 return (
                   <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => onPickMaker(item)}>
-                    {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
+                    {item.image ? <img src={thumb(item.image)} alt="" width={20} height={20} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
                     <span className="max-w-40 truncate">{item.name}</span>
                   </button>
                 );

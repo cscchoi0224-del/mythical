@@ -6,7 +6,7 @@ import { pikpakThumb } from "@/lib/pikpak/fns";
 import { withAppPrefix } from "@/lib/prefix";
 import { desktopBridge } from "@/lib/desktop";
 import { useShelf } from "@/lib/shelf";
-import { loadThumb, peekThumb, dropThumb, holdThumb, releaseThumb, recallLinkedThumb, recallThumb, storedThumb } from "@/lib/thumb-cache";
+import { loadThumb, peekThumb, dropThumb, holdThumb, releaseThumb, recallThumb, storedThumb, thumbIdentity } from "@/lib/thumb-cache";
 import { onIdle } from "@/lib/library/idle";
 
 const tagRefreshWait = [];
@@ -119,12 +119,20 @@ function httpsUrl(value) {
   const url = String(value || "").trim();
   return /^https?:\/\//i.test(url) ? url : "";
 }
+function isLocalThumbUrl(url) {
+  return /^http:\/\/127\.0\.0\.1:\d+\/thumb\?/i.test(String(url || ""));
+}
+function isDirectDisplay(url) {
+  const text = String(url || "");
+  return text.startsWith("data:") || text.startsWith("blob:") || isLocalThumbUrl(text);
+}
 function isNetwork(url) {
-  return /^https?:\/\//i.test(String(url || ""));
+  const text = String(url || "");
+  return /^https?:\/\//i.test(text) && !isLocalThumbUrl(text);
 }
 function proxyOf(source) {
   const url = httpsUrl(source);
-  if (!url) return "";
+  if (!url || isLocalThumbUrl(url)) return "";
   return withAppPrefix(`/api/thumb?u=${encodeURIComponent(url)}`);
 }
 export function LocalPlaceholder({ onAsk, defer = false }) {
@@ -148,26 +156,12 @@ function isProxy(url) {
 }
 function stageOf(url) {
   if (!url) return "proxy";
-  if (url.startsWith("blob:") || url.startsWith("data:") || url.includes("/api/thumb?")) return "proxy";
+  if (isDirectDisplay(url) || url.includes("/api/thumb?")) return "proxy";
   return "direct";
 }
 /** 直連簽名網址超過這段就改走代理，避免空白等太久。 */
 const DIRECT_WAIT = 450;
-let decodeActive = 0;
-const decodeWait = [];
 
-function takeDecode() {
-  if (decodeActive < 8) {
-    decodeActive += 1;
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => decodeWait.push(resolve));
-}
-function releaseDecode() {
-  const next = decodeWait.shift();
-  if (next) next();
-  else decodeActive -= 1;
-}
 function cachedThumb(id, remote, raw) {
   const known = peekThumb(id);
   if (known) return known;
@@ -182,15 +176,16 @@ function cachedThumb(id, remote, raw) {
 function thumbReady(id, remote, raw) {
   const known = cachedThumb(id, remote, raw);
   if (known) return known;
-  if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) return remote;
+  if (remote && isDirectDisplay(remote)) return remote;
   return "";
 }
 export function FilmThumb(props) {
   const { id, cacheId, name, remote, raw, alt, cloud, fade, defer = false, eager = null, blobFirst = false, paced = false, onMiss = null } = props;
   const lookup = cacheId || id;
   const ready = blobFirst ? "" : thumbReady(lookup, remote, raw);
-  const heldBack = defer && isNetwork(ready);
-  const [src, setSrc] = useState(heldBack ? "" : ready);
+  const initial = defer && isNetwork(ready) ? "" : ready;
+  const [loaded, setLoaded] = useState(() => ({ id, url: initial }));
+  const src = loaded.id === id ? loaded.url : initial;
   const box = useRef(null);
   const held = useRef("");
   const tried = useRef(false);
@@ -198,8 +193,8 @@ export function FilmThumb(props) {
   const played = useRef(false);
   const blobRetried = useRef(false);
   const blocked = useRef(false);
-  const stage = useRef(stageOf(ready));
-  const showing = useRef(ready);
+  const stage = useRef(stageOf(src));
+  const showing = useRef(src);
   const seenId = useRef(id);
   if (seenId.current !== id) {
     seenId.current = id;
@@ -208,11 +203,10 @@ export function FilmThumb(props) {
     usedAlt.current = false;
     blobRetried.current = false;
     blocked.current = false;
-    const next = defer && isNetwork(ready) ? "" : ready;
-    stage.current = stageOf(next);
-    showing.current = next;
-    if (src !== next) setSrc(next);
+    stage.current = stageOf(initial);
+    showing.current = initial;
   }
+  const setSrc = (url) => setLoaded({ id, url });
   function show(url, nextStage) {
     showing.current = url;
     stage.current = nextStage;
@@ -238,16 +232,11 @@ export function FilmThumb(props) {
     }
     stage.current = "proxy";
     void (async () => {
-      await takeDecode();
-      try {
-        const url = await loadThumb(lookup, via);
-        if (stopped?.()) return;
-        if (url) show(url, "proxy");
-        else if (cloud) void fallback(stopped);
-        else setSrc("");
-      } finally {
-        releaseDecode();
-      }
+      const url = await loadThumb(lookup, via, undefined, Boolean(eager), true);
+      if (stopped?.()) return;
+      if (url) show(url, "proxy");
+      else if (cloud) void fallback(stopped);
+      else setSrc("");
     })();
     return true;
   }
@@ -279,16 +268,11 @@ export function FilmThumb(props) {
         got = true;
         return;
       }
-      await takeDecode();
-      try {
-        const url = via ? await loadThumb(lookup, via) : "";
-        if (stopped?.()) return;
-        if (url) {
-          show(url, "proxy");
-          got = true;
-        }
-      } finally {
-        releaseDecode();
+      const url = via ? await loadThumb(lookup, via, undefined, Boolean(eager), true) : "";
+      if (stopped?.()) return;
+      if (url) {
+        show(url, "proxy");
+        got = true;
       }
     } catch {
       if (!useAlt()) setSrc("");
@@ -330,13 +314,13 @@ export function FilmThumb(props) {
     tried.current = false;
     usedAlt.current = false;
     blobRetried.current = false;
-    if (remote && (remote.startsWith("data:") || remote.startsWith("blob:"))) {
+    if (remote && isDirectDisplay(remote)) {
       show(remote, "proxy");
       return () => {
         stop = true;
       };
     }
-    const direct = httpsUrl(raw) || (httpsUrl(remote) && !isProxy(remote) ? remote : "");
+    const direct = httpsUrl(raw) || (httpsUrl(remote) && !isProxy(remote) && !isLocalThumbUrl(remote) ? remote : "");
     const miss = () => {
       if (!stop && !showing.current && onMiss) onMiss();
     };
@@ -345,7 +329,7 @@ export function FilmThumb(props) {
       let owner = known ? lookup : "";
       if (!known) {
         try {
-          const stored = await storedThumb([lookup, cacheId, id], name);
+          const stored = await storedThumb([lookup, cacheId, id], name, raw);
           known = stored.url;
           owner = stored.id;
         } catch {
@@ -358,18 +342,6 @@ export function FilmThumb(props) {
         show(known, "proxy");
         return;
       }
-      if (raw) {
-        try {
-          known = await recallLinkedThumb(raw);
-        } catch {
-          known = "";
-        }
-        if (stop) return;
-        if (known) {
-          show(known, "proxy");
-          return;
-        }
-      }
       if (!isProxy(remote) && direct) {
         show(direct, "direct");
         return;
@@ -379,14 +351,11 @@ export function FilmThumb(props) {
         miss();
         return;
       }
-      await takeDecode();
       let url = "";
       try {
-        url = await loadThumb(lookup, remote, ctrl.signal, eager);
+        url = await loadThumb(lookup, remote, ctrl.signal, Boolean(eager), true);
       } catch {
         url = "";
-      } finally {
-        releaseDecode();
       }
       if (stop) return;
       if (url) {
@@ -448,7 +417,7 @@ export function FilmThumb(props) {
             blobRetried.current = true;
             const via = proxyOf(raw || alt) || (isNetwork(remote) ? remote : "");
             if (via) {
-              void loadThumb(lookup, via).then((url) => {
+              void loadThumb(lookup, via, undefined, Boolean(eager), true).then((url) => {
                 if (url) show(url, "proxy");
                 else if (cloud) void fallback();
                 else setSrc("");
@@ -475,48 +444,57 @@ export function FilmThumb(props) {
   });
 }
 export function FolderCover({ name, thumb, onFail, defer = false }) {
-  const direct = httpsUrl(thumb);
-  const remote = thumb ? proxyOf(thumb) || withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`) : "";
+  const remote = thumb ? (isDirectDisplay(thumb) ? thumb : proxyOf(thumb) || withAppPrefix(`/api/thumb?u=${encodeURIComponent(thumb)}`)) : "";
   const id = thumb ? coverId(thumb) : "";
   const box = useRef(null);
-  const [src, setSrc] = useState("");
+  const ready = id ? peekThumb(id, remote) : (isDirectDisplay(remote) ? remote : "");
+  const [loaded, setLoaded] = useState(() => ({ id, owner: id, url: ready }));
+  const src = loaded.id === id ? loaded.url : ready;
+  const owner = loaded.id === id ? loaded.owner : id;
   const failed = useRef(false);
-  const proxied = useRef(false);
   useEffect(() => {
     if (defer) return;
     const node = box.current;
     failed.current = false;
-    proxied.current = false;
     if (!thumb || !node) {
-      setSrc("");
+      setLoaded({ id, owner: id, url: "" });
+      return;
+    }
+    if (src) return;
+    if (isDirectDisplay(remote)) {
+      setLoaded({ id, owner: id, url: remote });
       return;
     }
     let stop = false;
     const ctrl = new AbortController();
     const cancel = whenShown(node, () => {
-      if (direct) {
-        if (!stop) setSrc(direct);
-        return;
-      }
-      const known = id ? peekThumb(id, remote) : "";
-      if (known) {
-        proxied.current = true;
-        setSrc(known);
-        return;
-      }
-      void loadThumb(id, remote, ctrl.signal).then((url) => {
-        if (!stop && url) {
-          proxied.current = true;
-          setSrc(url);
+      void (async () => {
+        const stored = await storedThumb([id], "", thumb);
+        if (stop) return;
+        if (stored.url) {
+          setLoaded({ id, owner: stored.id || id, url: stored.url });
+          return;
         }
-      });
+        const url = await loadThumb(id, remote, ctrl.signal, false, true);
+        if (stop) return;
+        if (url) setLoaded({ id, owner: id, url });
+        else if (!failed.current) {
+          failed.current = true;
+          onFail?.();
+        }
+      })();
     });
     return () => {
       stop = true;
       ctrl.abort();
       cancel();
     };
-  }, [id, remote, direct, defer]);
+  }, [id, remote, thumb, defer, src]);
+  useEffect(() => {
+    if (!owner || !src || !String(src).startsWith("blob:")) return;
+    holdThumb(owner);
+    return () => releaseThumb(owner);
+  }, [owner, src]);
   return jsx("div", {
     ref: box,
     className: "relative grid h-full place-items-center bg-panel-2",
@@ -531,20 +509,8 @@ export function FolderCover({ name, thumb, onFail, defer = false }) {
       fetchPriority: "low",
       className: "cover-in absolute inset-0 h-full w-full object-cover",
       onError: () => {
-        if (!proxied.current && remote) {
-          proxied.current = true;
-          void loadThumb(id, remote).then((url) => {
-            if (url) setSrc(url);
-            else {
-              setSrc("");
-              if (failed.current) return;
-              failed.current = true;
-              onFail?.();
-            }
-          });
-          return;
-        }
-        setSrc("");
+        if (String(src).startsWith("blob:") && owner) dropThumb(owner);
+        setLoaded({ id, owner: id, url: "" });
         if (failed.current) return;
         failed.current = true;
         onFail?.();
@@ -553,6 +519,8 @@ export function FolderCover({ name, thumb, onFail, defer = false }) {
   });
 }
 function coverId(url) {
+  const ident = thumbIdentity(url);
+  if (ident) return `cover:${ident}`;
   try {
     return `cover:${new URL(url).pathname}`;
   } catch {

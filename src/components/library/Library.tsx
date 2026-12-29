@@ -158,7 +158,7 @@ const TagFilterSheet = lazy(() => loadTagFilter().then((mod) => ({ default: mod.
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
-import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
+import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbNames, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate } from "@/lib/desktop";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
@@ -196,14 +196,25 @@ function asLocalPage(listed) {
 	return { items, total: Number.isFinite(total) ? total : items.length, done: Boolean(listed?.done) };
 }
 
+function normPath(value) {
+	return String(value || "").replace(/[\\/]+/g, "/").toLowerCase();
+}
+
 function mergeThumbs(current, items) {
 	if (!items?.length) return current;
+	const byPath = new Map();
+	for (const item of items) {
+		const key = normPath(item?.path);
+		if (key && item?.thumbnail) byPath.set(key, item.thumbnail);
+	}
+	if (!byPath.size) return current;
 	let changed = false;
 	const next = current.map((file) => {
-		const hit = items.find((item) => samePath(file.localPath, item.path));
-		if (!hit?.thumbnail || hit.thumbnail === file.thumbnailLink) return file;
+		if (!file?.localPath) return file;
+		const hit = byPath.get(normPath(file.localPath));
+		if (!hit || hit === file.thumbnailLink) return file;
 		changed = true;
-		return { ...file, thumbnailLink: hit.thumbnail };
+		return { ...file, thumbnailLink: hit };
 	});
 	return changed ? next : current;
 }
@@ -618,6 +629,35 @@ export function Library() {
 	const localThumbQueue = useRef([]);
 	const localThumbActive = useRef(0);
 	const localThumbFlight = useRef(new Set());
+	const localThumbBatchTimer = useRef(0);
+	const localThumbFlushTimer = useRef(0);
+	const localThumbPending = useRef(new Map());
+	const queueLocalThumbMerge = useCallback((items) => {
+		if (!items?.length) return;
+		let added = false;
+		for (const item of items) {
+			const path = String(item?.path || "");
+			const thumbnail = String(item?.thumbnail || "");
+			if (!path || !thumbnail) continue;
+			const key = normPath(path);
+			if (localThumbPending.current.get(key)?.thumbnail === thumbnail) continue;
+			localThumbPending.current.set(key, { path, thumbnail });
+			added = true;
+		}
+		if (!added || localThumbFlushTimer.current) return;
+		localThumbFlushTimer.current = window.setTimeout(() => {
+			localThumbFlushTimer.current = 0;
+			const batch = [...localThumbPending.current.values()];
+			localThumbPending.current.clear();
+			if (!batch.length) return;
+			setFiles((current) => mergeThumbs(current, batch));
+			setHomeLocal((current) => mergeThumbs(current, batch));
+		}, 60);
+	}, []);
+	useEffect(() => () => {
+		if (localThumbBatchTimer.current) window.clearTimeout(localThumbBatchTimer.current);
+		if (localThumbFlushTimer.current) window.clearTimeout(localThumbFlushTimer.current);
+	}, []);
 	const cloudPage = useRef(null);
 	const replaceList = useRef(false);
 	const starredOverrideRef = useRef({});
@@ -991,7 +1031,7 @@ export function Library() {
 			}
 			if (result.creds) page.creds = result.creds;
 			const found = result.files ?? [];
-			for (const file of found) rememberThumbName(file?.id, file?.name);
+			rememberThumbNames(found);
 			if (!page.fresh) page.fresh = [];
 			if (!page.freshIds) page.freshIds = new Set(page.fresh.map((file) => file.id));
 			const newlyCrawled = [];
@@ -1189,6 +1229,15 @@ export function Library() {
 			const id = ++requestId.current;
 			localThumbQueue.current = [];
 			localThumbFlight.current = new Set();
+			localThumbPending.current.clear();
+			if (localThumbBatchTimer.current) {
+				window.clearTimeout(localThumbBatchTimer.current);
+				localThumbBatchTimer.current = 0;
+			}
+			if (localThumbFlushTimer.current) {
+				window.clearTimeout(localThumbFlushTimer.current);
+				localThumbFlushTimer.current = 0;
+			}
 			setError("");
 			const downloads = await loadDownloads();
 			const saved = downloads.readDownloadPath();
@@ -1251,14 +1300,12 @@ export function Library() {
 						for (const file of mapped.slice(0, 48)) {
 							if (isImage(file) || isVideo(file)) cardBridge.current?.onLocalThumb?.(file);
 						}
-					}, 80);
+					}, 60);
 					thumbStop.current?.();
 					if (desktopBridge()?.thumbs) {
 						thumbStop.current = desktopBridge()?.onThumb?.((payload) => {
 							if (id !== requestId.current || !payload?.thumbnail) return;
-							const items = [{ path: payload.path, thumbnail: payload.thumbnail }];
-							setFiles((current) => mergeThumbs(current, items));
-							setHomeLocal((current) => mergeThumbs(current, items));
+							queueLocalThumbMerge([{ path: payload.path, thumbnail: payload.thumbnail }]);
 						}) ?? null;
 					}
 				} catch {
@@ -1433,7 +1480,7 @@ export function Library() {
 			}
 			if (result.creds) current = result.creds;
 			const incoming = result.files ?? [];
-			for (const file of incoming) rememberThumbName(file?.id, file?.name);
+			rememberThumbNames(incoming);
 			token = result.nextPageToken ?? "";
 			if (baseline) {
 				const prevIds = new Set(baseline.map((file) => file?.id).filter(Boolean));
@@ -3971,58 +4018,76 @@ export function Library() {
 			localThumbQueue.current.push(file);
 			const pump = () => {
 				while (localThumbActive.current < 2 && localThumbQueue.current.length) {
-					const next = localThumbQueue.current.shift();
+					const first = localThumbQueue.current.shift();
+					if (!first?.localPath) continue;
+					const directory = parentDir(first.localPath) || localPage.current?.directory || localRootPath.current;
+					const batch = [first];
+					if (directory) {
+						let i = 0;
+						while (i < localThumbQueue.current.length && batch.length < 24) {
+							const cand = localThumbQueue.current[i];
+							const candDir = parentDir(cand?.localPath) || localPage.current?.directory || localRootPath.current;
+							if (candDir === directory) {
+								batch.push(cand);
+								localThumbQueue.current.splice(i, 1);
+							} else {
+								i += 1;
+							}
+						}
+					}
 					localThumbActive.current += 1;
 					void (async () => {
-						let ok = false;
+						const gotPaths = new Set();
 						try {
 							const bridge = desktopBridge();
-							const directory = parentDir(next.localPath) || localPage.current?.directory || localRootPath.current;
-							if (!bridge || !next?.localPath) return;
-							if (isImage(next)) {
-								const ext = fileExt(next);
-								if (!BROWSER_IMAGE.has(ext) && directory && bridge.thumbs) {
-									const done = await bridge.thumbs({
-										directory,
-										files: [{ path: next.localPath, size: next.size, modifiedTime: next.modifiedTime }]
-									});
-									if (done?.items?.length) {
-										ok = true;
-										keepFrames(done.items);
-										setFiles((current) => mergeThumbs(current, done.items));
-										setHomeLocal((current) => mergeThumbs(current, done.items));
-										return;
+							if (bridge?.thumbs && directory) {
+								const done = await bridge.thumbs({
+									directory,
+									files: batch.map((item) => ({ path: item.localPath, size: item.size, modifiedTime: item.modifiedTime }))
+								});
+								if (done?.items?.length) {
+									for (const item of done.items) {
+										if (item?.path && item?.thumbnail) gotPaths.add(normPath(item.path));
 									}
+									keepFrames(done.items);
+									queueLocalThumbMerge(done.items);
 								}
-								if (!BROWSER_IMAGE.has(ext)) return;
-								ok = true;
-								const items = [{ path: next.localPath, thumbnail: localImageUrl(next) }];
-								setFiles((current) => mergeThumbs(current, items));
-								setHomeLocal((current) => mergeThumbs(current, items));
-								return;
 							}
-							if (!directory) return;
-							const done = await bridge.thumbs?.({
-								directory,
-								files: [{ path: next.localPath, size: next.size, modifiedTime: next.modifiedTime }]
-							});
-							if (done?.items?.length) {
-								ok = true;
-								keepFrames(done.items);
-								setFiles((current) => mergeThumbs(current, done.items));
-								setHomeLocal((current) => mergeThumbs(current, done.items));
+							const fallbackImages = [];
+							for (const item of batch) {
+								const norm = normPath(item.localPath);
+								if (gotPaths.has(norm)) continue;
+								if (isImage(item) && BROWSER_IMAGE.has(fileExt(item))) {
+									gotPaths.add(norm);
+									fallbackImages.push({ path: item.localPath, thumbnail: localImageUrl(item) });
+								}
 							}
+							if (fallbackImages.length) queueLocalThumbMerge(fallbackImages);
 						} catch {
-							ok = false;
+							const fallbackImages = [];
+							for (const item of batch) {
+								if (isImage(item) && BROWSER_IMAGE.has(fileExt(item))) {
+									gotPaths.add(normPath(item.localPath));
+									fallbackImages.push({ path: item.localPath, thumbnail: localImageUrl(item) });
+								}
+							}
+							if (fallbackImages.length) queueLocalThumbMerge(fallbackImages);
 						} finally {
 							localThumbActive.current -= 1;
-							if (!ok) localThumbFlight.current.delete(next.localPath);
+							for (const item of batch) {
+								if (!gotPaths.has(normPath(item.localPath))) localThumbFlight.current.delete(item.localPath);
+							}
 							pump();
 						}
 					})();
 				}
 			};
-			pump();
+			if (!localThumbBatchTimer.current) {
+				localThumbBatchTimer.current = window.setTimeout(() => {
+					localThumbBatchTimer.current = 0;
+					pump();
+				}, 30);
+			}
 		},
 		onCoverFail: (file) => {
 			const pool = (coverPool.current.get(file.id) ?? []).filter((url) => url && url !== covers[file.id]);

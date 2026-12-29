@@ -111,15 +111,51 @@ export function SlideShow({ items, index, auto, onAuto, pace, onPace, onClose, o
 	});
 }
 
+const BROWSER_IMAGE = new Set(["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "avif"]);
+
+function localFullImageUrl(file) {
+	if (!file?.local || !file?.localPath) return "";
+	const ext = String(file.name || file.localPath).toLowerCase().match(/\.([a-z0-9]{2,8})$/)?.[1] || "";
+	if (!BROWSER_IMAGE.has(ext)) return "";
+	const version = `${file.size || 0}-${file.modifiedTime || ""}`;
+	return withAppPrefix(`/api/local-image?p=${encodeURIComponent(file.localPath)}&v=${encodeURIComponent(version)}`);
+}
+
 function photoRemote(file) {
+	if (file?.local) {
+		return localFullImageUrl(file) || file.thumbnailLink || "";
+	}
 	if (!file?.thumbnailLink) return "";
-	if (file.local) return file.thumbnailLink;
 	return withAppPrefix(`/api/thumb?u=${encodeURIComponent(file.thumbnailLink)}`);
 }
 export function PhotoFrame({ file }) {
 	const remote = photoRemote(file);
-	const [src, setSrc] = useState(() => peekThumb(file.id, remote) || remote);
+	const initial = file?.local
+		? (file.thumbnailLink || remote)
+		: (peekThumb(file.id, remote) || remote);
+	const [src, setSrc] = useState(initial);
 	useEffect(() => {
+		if (file?.local) {
+			if (!remote) {
+				setSrc("");
+				return;
+			}
+			if (!file.thumbnailLink || file.thumbnailLink === remote) {
+				setSrc(remote);
+				return;
+			}
+			setSrc(file.thumbnailLink);
+			let stop = false;
+			const full = new Image();
+			full.decoding = "async";
+			full.onload = () => {
+				if (!stop) setSrc(remote);
+			};
+			full.src = remote;
+			return () => {
+				stop = true;
+			};
+		}
 		const known = peekThumb(file.id, remote);
 		if (known) {
 			setSrc(known);
@@ -134,7 +170,7 @@ export function PhotoFrame({ file }) {
 		return () => {
 			stop = true;
 		};
-	}, [file.id, remote]);
+	}, [file.id, file.local, file.thumbnailLink, remote]);
 	return /* @__PURE__ */ jsx("img", {
 		alt: file.name,
 		src,

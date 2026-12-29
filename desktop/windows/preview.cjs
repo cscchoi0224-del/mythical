@@ -6,9 +6,10 @@ const path = require("node:path");
 const VIDEO = new Set(["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "ts", "m2ts", "rmvb", "rm", "mpg", "mpeg", "3gp", "ogv", "m2v", "vob"]);
 const waiters = [];
 let running = 0;
+const PREVIEW_SLOTS = 3;
 
 function takeSlot() {
-  if (running < 2) {
+  if (running < PREVIEW_SLOTS) {
     running += 1;
     return Promise.resolve();
   }
@@ -18,10 +19,12 @@ function takeSlot() {
 function freeSlot() {
   const next = waiters.shift();
   if (next) next();
-  else running -= 1;
+  else running = Math.max(0, running - 1);
 }
 
+let cachedFfmpeg;
 function findBin(name) {
+  if (name === "ffmpeg" && cachedFfmpeg !== undefined) return cachedFfmpeg;
   const file = process.platform === "win32" ? `${name}.exe` : name;
   const roots = process.platform === "win32"
     ? [
@@ -30,7 +33,9 @@ function findBin(name) {
         path.join(process.env["ProgramFiles(x86)"] || "", "ffmpeg", "bin", file),
       ]
     : [`/opt/homebrew/bin/${file}`, `/usr/local/bin/${file}`, `/usr/bin/${file}`];
-  return roots.find((item) => item && fs.existsSync(item)) || file;
+  const found = roots.find((item) => item && fs.existsSync(item)) || file;
+  if (name === "ffmpeg") cachedFfmpeg = found;
+  return found;
 }
 
 function runCapture(command, args, timeout) {
@@ -84,6 +89,15 @@ function hwArgs() {
   return [];
 }
 
+async function fileReady(dest) {
+  try {
+    const stat = await fs.promises.stat(dest);
+    return stat.isFile() && stat.size > 32;
+  } catch {
+    return false;
+  }
+}
+
 async function oneFrame(ffmpeg, video, at, dest, hardware) {
   await fs.promises.rm(dest, { force: true }).catch(() => undefined);
   const accel = hardware ? hwArgs() : [];
@@ -100,24 +114,40 @@ async function oneFrame(ffmpeg, video, at, dest, hardware) {
     "-frames:v",
     "1",
     "-vf",
-    "scale=240:-2",
+    "scale=320:-2",
     "-q:v",
-    "8",
+    "6",
     dest,
   ], 20000);
-  try {
-    return result.ok && fs.existsSync(dest) && fs.statSync(dest).size > 32;
-  } catch {
-    return false;
-  }
+  return result.ok && (await fileReady(dest));
 }
 
-async function previewFrames(cacheDir, file) {
+async function encodeFrame(dest, urlForFile) {
+  if (!(await fileReady(dest))) return "";
+  if (typeof urlForFile === "function") {
+    const url = urlForFile(path.basename(dest));
+    if (url) return url;
+  }
+  const data = await fs.promises.readFile(dest);
+  if (data.length > 32 && data.length < 400000) return `data:image/jpeg;base64,${data.toString("base64")}`;
+  return "";
+}
+
+async function previewFrames(cacheDir, file, urlForFile) {
   const video = String(file?.path || "");
   const ext = path.extname(video).slice(1).toLowerCase();
   if (!VIDEO.has(ext) || !fs.existsSync(video)) return [];
   await fs.promises.mkdir(cacheDir, { recursive: true });
-  const key = crypto.createHash("sha1").update(`${video}|${file.size || 0}|${file.modifiedTime || ""}|preview`).digest("hex");
+  const key = crypto.createHash("sha1").update(`${video}|${file.size || 0}|${file.modifiedTime || ""}|preview-v2`).digest("hex");
+  const manifest = path.join(cacheDir, `${key}.json`);
+  try {
+    const saved = JSON.parse(await fs.promises.readFile(manifest, "utf8"));
+    if (Array.isArray(saved?.files) && saved.files.length) {
+      const hits = await Promise.all(saved.files.map((name) => encodeFrame(path.join(cacheDir, path.basename(String(name))), urlForFile)));
+      if (hits.every(Boolean)) return hits;
+    }
+  } catch { /* cache miss, extract below */ }
+
   const ffmpeg = findBin("ffmpeg");
   const probed = await runCapture(ffmpeg, ["-hide_banner", "-i", video], 12000);
   const seconds = durationOf(probed.out) || 60;
@@ -126,27 +156,52 @@ async function previewFrames(cacheDir, file) {
     const ratio = (index + 1) / (count + 1);
     return Math.max(0.2, Math.min(seconds - 0.4, seconds * ratio));
   });
-  const frames = [];
-  for (let index = 0; index < stamps.length; index += 1) {
-    const dest = path.join(cacheDir, `${key}-${index}.jpg`);
-    let ready = false;
-    try {
-      ready = fs.existsSync(dest) && fs.statSync(dest).size > 32;
-    } catch { /* extract */ }
-    if (!ready) {
-      await takeSlot();
-      try {
-        ready = await oneFrame(ffmpeg, video, stamps[index], dest, true);
-        if (!ready) ready = await oneFrame(ffmpeg, video, stamps[index], dest, false);
-      } finally {
-        freeSlot();
+
+  const outNames = new Array(stamps.length).fill("");
+  const outUrls = new Array(stamps.length).fill("");
+  let hwOk = hwArgs().length > 0;
+
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < stamps.length) {
+      const index = cursor;
+      cursor += 1;
+      const name = `${key}-${index}.jpg`;
+      const dest = path.join(cacheDir, name);
+      let ready = await fileReady(dest);
+      if (!ready) {
+        await takeSlot();
+        try {
+          if (hwOk) {
+            ready = await oneFrame(ffmpeg, video, stamps[index], dest, true);
+            if (!ready) {
+              hwOk = false;
+              ready = await oneFrame(ffmpeg, video, stamps[index], dest, false);
+            }
+          } else {
+            ready = await oneFrame(ffmpeg, video, stamps[index], dest, false);
+          }
+        } finally {
+          freeSlot();
+        }
+      }
+      if (!ready) continue;
+      const url = await encodeFrame(dest, urlForFile);
+      if (url) {
+        outNames[index] = name;
+        outUrls[index] = url;
       }
     }
-    if (!ready) continue;
-    const data = await fs.promises.readFile(dest);
-    if (data.length > 32 && data.length < 400000) frames.push(`data:image/jpeg;base64,${data.toString("base64")}`);
+  };
+
+  const width = Math.min(PREVIEW_SLOTS, stamps.length);
+  await Promise.all(Array.from({ length: width }, () => worker()));
+
+  const readyNames = outNames.filter(Boolean);
+  if (readyNames.length) {
+    await fs.promises.writeFile(manifest, JSON.stringify({ files: readyNames }), "utf8").catch(() => undefined);
   }
-  return frames;
+  return outUrls.filter(Boolean);
 }
 
 module.exports = { previewFrames };

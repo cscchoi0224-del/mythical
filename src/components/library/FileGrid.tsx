@@ -60,9 +60,9 @@ function windowOf(scrollTop: number, height: number, stride: number, rows: numbe
 
 function gridThumb(file: LibraryFile) {
   const raw = file.thumbnailLink || file.thumbAlt || "";
-  const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") ? raw : nativeThumb(raw);
+  const link = raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/") || raw.startsWith("http://127.0.0.1:") ? raw : nativeThumb(raw);
   if (!link) return "";
-  if (link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/")) return link;
+  if (link.startsWith("data:") || link.startsWith("blob:") || link.startsWith("/") || link.startsWith("http://127.0.0.1:")) return link;
   return withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
 }
 
@@ -288,6 +288,7 @@ export const FileGrid = memo(function FileGrid({
     for (let row = end; row < to; row += 1) pending.push(row);
     if (!pending.length) return;
     let cancel = false;
+    const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
       if (cancel) return;
       for (const row of pending) {
@@ -295,16 +296,18 @@ export const FileGrid = memo(function FileGrid({
           const cacheId = thumbCacheId(file);
           if (peekThumb(file.thumbId || "") || peekThumb(cacheId) || peekThumb(file.id)) continue;
           const remote = gridThumb(file);
-          void storedThumb([file.thumbId || "", cacheId, file.id], file.online ? "" : file.name || "").then((hit) => {
+          void storedThumb([file.thumbId || "", cacheId, file.id], file.online ? "" : file.name || "", file.thumbnailLink || "").then((hit) => {
+            if (cancel || ctrl.signal.aborted) return;
             if (hit.url || !remote || !remote.includes("/api/thumb?")) return;
             if (peekThumb(cacheId, remote)) return;
-            void loadThumb(cacheId, remote, undefined, false);
+            void loadThumb(cacheId, remote, ctrl.signal, false, true);
           });
         }
       }
     }, 120);
     return () => {
       cancel = true;
+      ctrl.abort();
       window.clearTimeout(timer);
     };
   }, [cols, deferThumbs, end, files, rows, start, stride]);

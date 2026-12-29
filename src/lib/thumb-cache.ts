@@ -8,10 +8,19 @@ const IDENT = "identities";
 const META_BY_AT = "by_at";
 const IDENT_MIGRATED_KEY = "__migrated__";
 const DB_VERSION = 5;
-const MAX_MEMORY = 240;
+const MAX_MEMORY_WIDE = 640;
+const MAX_MEMORY_COMPACT = 280;
 const MAX_ROWS = 80000;
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
-const COVER_EDGE = 480;
+const COVER_EDGE = 640;
+
+let cachedMaxMemory = 0;
+function maxMemory() {
+  if (cachedMaxMemory > 0) return cachedMaxMemory;
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return MAX_MEMORY_WIDE;
+  cachedMaxMemory = window.matchMedia("(min-width: 1024px)").matches ? MAX_MEMORY_WIDE : MAX_MEMORY_COMPACT;
+  return cachedMaxMemory;
+}
 
 function scheduleIdle(run: () => void, timeout = 500): () => void {
   if (typeof window === "undefined") return () => {};
@@ -33,13 +42,11 @@ const pinned = new Set<string>();
 const pinCount = new Map<string, number>();
 
 function trimMemory() {
-  if (memory.size <= MAX_MEMORY) return;
-  const spare: string[] = [];
+  const limit = maxMemory();
+  if (memory.size <= limit) return;
   for (const id of memory.keys()) {
-    if (!pinned.has(id)) spare.push(id);
-  }
-  while (memory.size > MAX_MEMORY && spare.length) {
-    const id = spare.shift() || "";
+    if (memory.size <= limit) break;
+    if (pinned.has(id)) continue;
     const prev = memory.get(id) ?? "";
     memory.delete(id);
     memoryRemote.delete(id);
@@ -132,13 +139,12 @@ function pumpCloud() {
     if (!job) break;
     const { id, remote } = job;
     if (!cloudQueued.delete(id)) continue;
-    if (thumbWanted.has(id) || peekThumb(id)) continue;
+    if (thumbWanted.has(id) || memory.has(id)) continue;
     thumbWanted.add(id);
     cloudActive += 1;
-    void recallThumb(id, [remote])
-      .then((hit) => hit || loadThumb(id, remote, undefined, false))
-      .then((url) => {
-        if (!url) thumbWanted.delete(id);
+    void cacheThumbOnly(id, remote)
+      .then((ok) => {
+        if (!ok) thumbWanted.delete(id);
       })
       .catch(() => {
         thumbWanted.delete(id);
@@ -157,7 +163,7 @@ export function keepCloudThumbs(files: Array<{ id?: string; kind?: string; local
     const id = String(file?.id || "");
     if (!id || file.local || file.online || file.kind === "drive#folder") continue;
     thumbRevive.delete(id);
-    if (thumbWanted.has(id) || cloudQueued.has(id) || peekThumb(id)) continue;
+    if (thumbWanted.has(id) || cloudQueued.has(id) || memory.has(id)) continue;
     const link = String(file.thumbnailLink || "");
     if (!/^https?:\/\//i.test(link)) continue;
     const remote = withAppPrefix(`/api/thumb?u=${encodeURIComponent(link)}`);
@@ -365,7 +371,11 @@ export function shareThumb(fromId: string, toId: string) {
 }
 
 export function peekThumb(id: string, _remote = "") {
-  return memory.get(id) ?? "";
+  const hit = memory.get(id);
+  if (!hit) return "";
+  memory.delete(id);
+  memory.set(id, hit);
+  return hit;
 }
 
 const recalling = new Map<string, Promise<string>>();
@@ -394,9 +404,26 @@ async function readStored(id: string, remotes: string[]) {
   if (!(blob instanceof Blob)) return "";
   const again = peekThumb(id);
   if (again) return again;
-  const meta = (await readRecord(db, META, id)) as Meta | null;
-  const remote = meta?.remote || remotes.find(Boolean) || "";
+  const remote = remotes.find(Boolean) || "";
   return remember(id, URL.createObjectURL(blob), remote);
+}
+
+/** 輕量檢查某個 id 是否已有快取 blob（只查 key，不讀檔案本體，也不建 blob URL）。 */
+export async function hasThumb(id: string): Promise<boolean> {
+  const key = String(id || "");
+  if (!key) return false;
+  if (memory.has(key)) return true;
+  const db = await openDb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(STORE).objectStore(STORE).getKey(key);
+      req.onsuccess = () => resolve(req.result !== undefined);
+      req.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 const MAX_LOOKUP_CACHE = 4000;
@@ -432,12 +459,25 @@ export async function thumbIdForName(name: string) {
   if (thumbNames.has(key) && (!stem || stem === key || thumbNames.has(stem))) return "";
   const db = await openDb();
   if (!db || !db.objectStoreNames.contains(NAME)) return "";
-  const exactRec = (await readRecord(db, NAME, key)) as { id?: string } | null;
+  const [exactRec, stemRec] = await new Promise<[{ id?: string } | null, { id?: string } | null]>((resolve) => {
+    const tx = db.transaction(NAME);
+    const store = tx.objectStore(NAME);
+    let exact: { id?: string } | null = null;
+    let stemVal: { id?: string } | null = null;
+    const req1 = store.get(key);
+    req1.onsuccess = () => { exact = (req1.result as { id?: string } | null) ?? null; };
+    if (stem && stem !== key) {
+      const req2 = store.get(stem);
+      req2.onsuccess = () => { stemVal = (req2.result as { id?: string } | null) ?? null; };
+    }
+    tx.oncomplete = () => resolve([exact, stemVal]);
+    tx.onerror = () => resolve([exact, stemVal]);
+    tx.onabort = () => resolve([exact, stemVal]);
+  });
   const exactId = String(exactRec?.id || "");
   cacheName(key, exactId);
   if (exactId) return exactId;
   if (stem && stem !== key) {
-    const stemRec = (await readRecord(db, NAME, stem)) as { id?: string } | null;
     const stemId = String(stemRec?.id || "");
     cacheName(stem, stemId);
     if (stemId) return stemId;
@@ -467,19 +507,34 @@ export function thumbIdentity(value: string) {
   }
 }
 
-export function rememberThumbName(id: string, name: string) {
-  const key = thumbNameKey(name);
-  if (!id || !key) return;
-  const stem = key.replace(/\.[a-z0-9]{2,5}$/, "");
-  cacheName(key, id);
-  if (stem && stem !== key) cacheName(stem, id);
+/** 批次寫入檔名與檔案 id 對照，單一 IDB 交易完成並跳過已記錄的項目。 */
+export function rememberThumbNames(entries: Array<{ id?: string; name?: string }>) {
+  const writesBatch: Array<{ key: string; id: string }> = [];
+  for (const item of entries || []) {
+    const id = String(item?.id || "");
+    const key = thumbNameKey(item?.name || "");
+    if (!id || !key) continue;
+    const stem = key.replace(/\.[a-z0-9]{2,5}$/, "");
+    if (thumbNames.get(key) !== id) {
+      cacheName(key, id);
+      writesBatch.push({ key, id });
+    }
+    if (stem && stem !== key && thumbNames.get(stem) !== id) {
+      cacheName(stem, id);
+      writesBatch.push({ key: stem, id });
+    }
+  }
+  if (!writesBatch.length) return;
   void openDb().then((db) => {
     if (!db || !db.objectStoreNames.contains(NAME)) return;
     const tx = db.transaction(NAME, "readwrite");
     const store = tx.objectStore(NAME);
-    store.put({ id }, key);
-    if (stem && stem !== key) store.put({ id }, stem);
+    for (const item of writesBatch) store.put({ id: item.id }, item.key);
   });
+}
+
+export function rememberThumbName(id: string, name: string) {
+  rememberThumbNames([{ id, name }]);
 }
 
 let backfillStarted = false;
@@ -547,22 +602,117 @@ export async function recallNamedThumb(name: string) {
   return id ? recallThumb(id, []) : "";
 }
 
-/** 初始化存下來的 blob。先對檔案 id，再對檔名。有就直接給畫面，不要重抓。 */
-export async function storedThumb(ids: string[], name = ""): Promise<{ id: string; url: string }> {
+/** 單一唯讀交易同時查完候選 id、檔名與去簽名網址，避免 6～8 次串行 IDB 瀑布。 */
+export async function storedThumb(ids: string[], name = "", link = ""): Promise<{ id: string; url: string }> {
+  const uniqueIds: string[] = [];
   const seen = new Set<string>();
-  const take = async (id: string) => {
-    const key = String(id || "");
-    if (!key || seen.has(key)) return "";
+  const pushId = (raw: string) => {
+    const key = String(raw || "");
+    if (!key || seen.has(key)) return;
     seen.add(key);
-    return recallThumb(key, []);
+    uniqueIds.push(key);
   };
-  for (const id of ids) {
-    const url = await take(id);
-    if (url) return { id: String(id || ""), url };
+  for (const id of ids) pushId(id);
+
+  // 先從記憶體快取與已知對照秒回
+  for (const id of uniqueIds) {
+    const hit = peekThumb(id);
+    if (hit) return { id, url: hit };
   }
-  const named = await thumbIdForName(name);
-  const url = await take(named);
-  return url ? { id: named, url } : { id: "", url: "" };
+
+  const nameKey = thumbNameKey(name);
+  const stem = nameKey ? nameKey.replace(/\.[a-z0-9]{2,5}$/, "") : "";
+  const memNameId = (nameKey ? thumbNames.get(nameKey) : "") || (stem && stem !== nameKey ? thumbNames.get(stem) : "") || "";
+  if (memNameId) {
+    const hit = peekThumb(memNameId);
+    if (hit) return { id: memNameId, url: hit };
+    pushId(memNameId);
+  }
+  const needNameDb = Boolean(nameKey) && !memNameId && !(thumbNames.has(nameKey) && (!stem || stem === nameKey || thumbNames.has(stem)));
+
+  const identKey = link ? thumbIdentity(link) : "";
+  const memIdentId = identKey ? thumbIdentities.get(identKey) || "" : "";
+  if (memIdentId) {
+    const hit = peekThumb(memIdentId);
+    if (hit) return { id: memIdentId, url: hit };
+    pushId(memIdentId);
+  }
+  const needIdentDb = Boolean(identKey) && !memIdentId && !thumbIdentities.has(identKey);
+
+  if (!uniqueIds.length && !needNameDb && !needIdentDb) return { id: "", url: "" };
+
+  const db = await openDb();
+  if (!db) return { id: "", url: "" };
+
+  const hasNameStore = needNameDb && db.objectStoreNames.contains(NAME);
+  const hasIdentStore = needIdentDb && db.objectStoreNames.contains(IDENT);
+  const stores: string[] = [STORE];
+  if (hasNameStore) stores.push(NAME);
+  if (hasIdentStore) stores.push(IDENT);
+
+  const result = await new Promise<{
+    blobs: Map<string, Blob>;
+    exactNameId: string;
+    stemNameId: string;
+    identId: string;
+  }>((resolve) => {
+    const blobs = new Map<string, Blob>();
+    let exactNameId = "";
+    let stemNameId = "";
+    let identId = "";
+    try {
+      const tx = db.transaction(stores, "readonly");
+      const blobStore = tx.objectStore(STORE);
+      for (const id of uniqueIds) {
+        const req = blobStore.get(id);
+        req.onsuccess = () => {
+          if (req.result instanceof Blob) blobs.set(id, req.result);
+        };
+      }
+      if (hasNameStore) {
+        const nameStore = tx.objectStore(NAME);
+        const req1 = nameStore.get(nameKey);
+        req1.onsuccess = () => { exactNameId = String((req1.result as { id?: string } | null)?.id || ""); };
+        if (stem && stem !== nameKey) {
+          const req2 = nameStore.get(stem);
+          req2.onsuccess = () => { stemNameId = String((req2.result as { id?: string } | null)?.id || ""); };
+        }
+      }
+      if (hasIdentStore) {
+        const req = tx.objectStore(IDENT).get(identKey);
+        req.onsuccess = () => { identId = String((req.result as { id?: string } | null)?.id || ""); };
+      }
+      tx.oncomplete = () => resolve({ blobs, exactNameId, stemNameId, identId });
+      tx.onerror = () => resolve({ blobs, exactNameId, stemNameId, identId });
+      tx.onabort = () => resolve({ blobs, exactNameId, stemNameId, identId });
+    } catch {
+      resolve({ blobs, exactNameId, stemNameId, identId });
+    }
+  });
+
+  if (hasNameStore) {
+    cacheName(nameKey, result.exactNameId);
+    if (stem && stem !== nameKey) cacheName(stem, result.stemNameId);
+  }
+  if (hasIdentStore) {
+    if (result.identId) cacheIdentity(identKey, result.identId);
+    else scheduleIdentityBackfill(db);
+  }
+
+  for (const id of uniqueIds) {
+    const blob = result.blobs.get(id);
+    if (!blob) continue;
+    const again = peekThumb(id);
+    if (again) return { id, url: again };
+    return { id, url: remember(id, URL.createObjectURL(blob), link || "") };
+  }
+
+  const aliasIds = [result.exactNameId, result.stemNameId, result.identId].filter((id) => id && !seen.has(id));
+  for (const alias of aliasIds) {
+    const url = await recallThumb(alias, link ? [link] : []);
+    if (url) return { id: alias, url };
+  }
+  return { id: "", url: "" };
 }
 
 export async function recallLinkedThumb(link: string) {
@@ -586,30 +736,62 @@ export async function recallLinkedThumb(link: string) {
 const URGENT_CAP = 14;
 const LAZY_CAP = 6;
 let thumbActive = 0;
-const urgentWait: Array<() => void> = [];
-const lazyWait: Array<() => void> = [];
+type SlotWaiter = { wake: () => void; aborted: boolean };
+const urgentWait: SlotWaiter[] = [];
+const lazyWait: SlotWaiter[] = [];
+
+function popWaiter(queue: SlotWaiter[]) {
+  while (queue.length) {
+    const item = queue.shift();
+    if (item && !item.aborted) return item;
+  }
+  return null;
+}
 
 function pumpThumbs() {
-  while (urgentWait.length && thumbActive < URGENT_CAP) {
+  while (thumbActive < URGENT_CAP) {
+    const next = popWaiter(urgentWait);
+    if (!next) break;
     thumbActive += 1;
-    urgentWait.shift()?.();
+    next.wake();
   }
-  while (!urgentWait.length && lazyWait.length && thumbActive < LAZY_CAP) {
+  while (!urgentWait.length && thumbActive < LAZY_CAP) {
+    const next = popWaiter(lazyWait);
+    if (!next) break;
     thumbActive += 1;
-    lazyWait.shift()?.();
+    next.wake();
   }
   if (!urgentWait.length && cloudQueue.length && cloudActive < CLOUD_CAP) {
     scheduleCloudPump();
   }
 }
 
-function takeThumbSlot(urgent: boolean) {
+function takeThumbSlot(urgent: boolean, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
   const cap = urgent ? URGENT_CAP : LAZY_CAP;
   if (thumbActive < cap && (urgent || !urgentWait.length)) {
     thumbActive += 1;
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
-  return new Promise<void>((resolve) => (urgent ? urgentWait : lazyWait).push(resolve));
+  return new Promise<boolean>((resolve) => {
+    const queue = urgent ? urgentWait : lazyWait;
+    const entry: SlotWaiter = {
+      aborted: false,
+      wake: () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(true);
+      },
+    };
+    const onAbort = () => {
+      if (entry.aborted) return;
+      entry.aborted = true;
+      const idx = queue.indexOf(entry);
+      if (idx >= 0) queue.splice(idx, 1);
+      resolve(false);
+    };
+    queue.push(entry);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function releaseThumbSlot() {
@@ -645,14 +827,15 @@ self.onmessage = async (e) => {
   let fitted = null;
   try {
     bitmap = await createImageBitmap(blob);
-    if (bitmap.width <= edge && bitmap.height <= edge) {
+    const origMax = Math.max(bitmap.width, bitmap.height);
+    if (origMax <= edge) {
       self.postMessage({ seq, blob: null });
       return;
     }
-    const scale = edge / Math.max(bitmap.width, bitmap.height);
+    const scale = edge / origMax;
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
-    fitted = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "low" });
+    fitted = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "medium" });
     bitmap.close();
     bitmap = null;
     const canvas = new OffscreenCanvas(width, height);
@@ -662,8 +845,9 @@ self.onmessage = async (e) => {
       return;
     }
     ctx.drawImage(fitted, 0, 0);
-    const next = await canvas.convertToBlob({ type: "image/webp", quality: 0.72 });
-    self.postMessage({ seq, blob: next && next.size > 0 && next.size < blob.size ? next : null });
+    const next = await canvas.convertToBlob({ type: "image/webp", quality: 0.78 });
+    const keep = next && next.size > 0 && (next.size < blob.size || origMax > edge * 1.25);
+    self.postMessage({ seq, blob: keep ? next : null });
   } catch {
     self.postMessage({ seq, blob: null });
   } finally {
@@ -734,11 +918,12 @@ async function fitCoverMain(blob: Blob): Promise<Blob> {
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await createImageBitmap(blob);
-    if (bitmap.width <= COVER_EDGE && bitmap.height <= COVER_EDGE) return blob;
-    const scale = COVER_EDGE / Math.max(bitmap.width, bitmap.height);
+    const origMax = Math.max(bitmap.width, bitmap.height);
+    if (origMax <= COVER_EDGE) return blob;
+    const scale = COVER_EDGE / origMax;
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
-    const fitted = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "low" });
+    const fitted = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "medium" });
     bitmap.close();
     bitmap = fitted;
     const canvas = document.createElement("canvas");
@@ -747,8 +932,8 @@ async function fitCoverMain(blob: Blob): Promise<Blob> {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return blob;
     ctx.drawImage(fitted, 0, 0);
-    const next = await new Promise<Blob | null>((resolve) => canvas.toBlob((file) => resolve(file), "image/webp", 0.72));
-    return next && next.size > 0 && next.size < blob.size ? next : blob;
+    const next = await new Promise<Blob | null>((resolve) => canvas.toBlob((file) => resolve(file), "image/webp", 0.78));
+    return next && next.size > 0 && (next.size < blob.size || origMax > COVER_EDGE * 1.25) ? next : blob;
   } catch {
     return blob;
   } finally {
@@ -757,12 +942,12 @@ async function fitCoverMain(blob: Blob): Promise<Blob> {
 }
 
 async function fitCover(blob: Blob): Promise<Blob> {
-  if (blob.type === "image/gif" || blob.size < 180 * 1024) return blob;
+  if (blob.type === "image/gif" || blob.size < 45 * 1024) return blob;
   await takeFit();
   try {
     if (!fitWorkerBroken) {
       const next = await fitCoverWorker(blob);
-      if (next && next.size > 0 && next.size < blob.size) return next;
+      if (next && next.size > 0) return next;
       if (!fitWorkerBroken) return blob;
     }
     return await fitCoverMain(blob);
@@ -786,8 +971,49 @@ export async function storeThumbData(id: string, dataUrl: string) {
   }
 }
 
-export function loadThumb(id: string, remote: string, signal?: AbortSignal, urgent = false): Promise<string> {
-  const hit = memory.get(id);
+const bgInflight = new Map<string, Promise<boolean>>();
+
+/** 專供背景預存（初始化／雲端背景快取）：只寫入 IndexedDB，不佔用 UI RAM LRU、不建立 blob URL。 */
+export function cacheThumbOnly(id: string, remote: string, signal?: AbortSignal): Promise<boolean> {
+  const key = String(id || "");
+  if (!key || !remote || signal?.aborted) return Promise.resolve(false);
+  if (memory.has(key)) return Promise.resolve(true);
+  const existing = bgInflight.get(key);
+  if (existing) return existing;
+  const run = async () => {
+    try {
+      if (signal?.aborted) return false;
+      if (await hasThumb(key)) return true;
+      if (signal?.aborted) return false;
+      if (remote.startsWith("data:") || remote.startsWith("blob:")) return false;
+      const taken = await takeThumbSlot(false, signal);
+      if (!taken) return false;
+      let blob: Blob | null = null;
+      try {
+        if (signal?.aborted) return false;
+        const response = await fetch(remote, { signal });
+        if (!response.ok) return false;
+        blob = await response.blob();
+      } finally {
+        releaseThumbSlot();
+      }
+      if (signal?.aborted || !blob || !blob.type.startsWith("image/") || blob.size < 32) return false;
+      const fitted = await fitCover(blob);
+      await writeBlob(key, fitted, remote);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const task: Promise<boolean> = run().finally(() => {
+    if (bgInflight.get(key) === task) bgInflight.delete(key);
+  });
+  bgInflight.set(key, task);
+  return task;
+}
+
+export function loadThumb(id: string, remote: string, signal?: AbortSignal, urgent = false, skipIdb = false): Promise<string> {
+  const hit = peekThumb(id);
   if (hit) return Promise.resolve(hit);
   if (signal?.aborted) return Promise.resolve("");
   const key = `${id}\n${remote}`;
@@ -799,12 +1025,15 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal, urge
       const live = ac.signal;
       try {
         if (live.aborted) return "";
-        const cached = await readBlob(id, remote);
-        if (live.aborted) return "";
-        if (cached) return remember(id, URL.createObjectURL(cached), remote);
+        if (!skipIdb) {
+          const cached = await readBlob(id, remote);
+          if (live.aborted) return "";
+          if (cached) return remember(id, URL.createObjectURL(cached), remote);
+        }
         if (!remote) return "";
         if (remote.startsWith("data:") || remote.startsWith("blob:")) return remember(id, remote, remote);
-        await takeThumbSlot(urgent);
+        const taken = await takeThumbSlot(urgent, live);
+        if (!taken) return "";
         let blob: Blob | null = null;
         try {
           if (live.aborted) return "";

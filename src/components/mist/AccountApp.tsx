@@ -50,7 +50,11 @@ import {
   login,
   logout,
   markRead,
+  mediaCacheKey,
   mediaObjectUrl,
+  peekMediaUrl,
+  holdTgMedia,
+  releaseTgMedia,
   openForwardTarget,
   originalFile,
   pressButton,
@@ -2453,11 +2457,67 @@ function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; 
   );
 }
 
+const mediaScrollCache = new WeakMap<HTMLElement, boolean>();
+const mediaObservers = new WeakMap<Element, { obs: IntersectionObserver; handlers: Map<Element, () => void> }>();
+
+function findScrollRoot(node: HTMLElement): HTMLElement | null {
+  let el = node.parentElement;
+  while (el && el !== document.documentElement) {
+    let ok = mediaScrollCache.get(el);
+    if (ok === undefined) {
+      const overflow = getComputedStyle(el).overflowY;
+      ok = overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+      mediaScrollCache.set(el, ok);
+    }
+    if (ok) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+
+function observeMediaOnce(node: HTMLElement, onShow: () => void) {
+  if (typeof IntersectionObserver !== "function") {
+    onShow();
+    return () => {};
+  }
+  const root = findScrollRoot(node);
+  const key = root || document.documentElement;
+  let bucket = mediaObservers.get(key);
+  if (!bucket) {
+    const handlers = new Map<Element, () => void>();
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting && entry.intersectionRatio <= 0) continue;
+          const fn = handlers.get(entry.target);
+          if (fn) {
+            handlers.delete(entry.target);
+            obs.unobserve(entry.target);
+            fn();
+          }
+        }
+      },
+      { root, rootMargin: "280px" },
+    );
+    bucket = { obs, handlers };
+    mediaObservers.set(key, bucket);
+  }
+  bucket.handlers.set(node, onShow);
+  bucket.obs.observe(node);
+  return () => {
+    bucket.handlers.delete(node);
+    bucket.obs.unobserve(node);
+  };
+}
+
 const MediaFrame = memo(function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: (point: { x: number; y: number }, additive: boolean) => void }) {
-  const [visible, setVisible] = useState(false);
-  const [image, setImage] = useState("");
-  const [clip, setClip] = useState("");
-  const [poster, setPoster] = useState("");
+  const initialImage = msg.visual === "photo" ? (peekMediaUrl(chatKey, msg.id, "thumb") || peekMediaUrl(chatKey, msg.id, "image")) : "";
+  const initialPoster = msg.visual === "video" ? peekMediaUrl(chatKey, msg.id, "poster") : "";
+  const initialClip = msg.visual === "animation" ? peekMediaUrl(chatKey, msg.id, "video") : "";
+  const [visible, setVisible] = useState(Boolean(initialImage || initialPoster || initialClip));
+  const [image, setImage] = useState(initialImage);
+  const [clip, setClip] = useState(initialClip);
+  const [poster, setPoster] = useState(initialPoster);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ratio, setRatio] = useState(0);
@@ -2466,25 +2526,40 @@ const MediaFrame = memo(function MediaFrame({ chatKey, msg, album = false, picke
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const photoUrl = msg.visual === "photo" ? (peekMediaUrl(chatKey, msg.id, "thumb") || peekMediaUrl(chatKey, msg.id, "image")) : "";
+    const posterUrl = msg.visual === "video" ? peekMediaUrl(chatKey, msg.id, "poster") : "";
+    const clipUrl = msg.visual === "animation" ? peekMediaUrl(chatKey, msg.id, "video") : "";
+    setImage(photoUrl);
+    setPoster(posterUrl);
+    setClip(clipUrl);
+    setFailed(false);
+    if (photoUrl || posterUrl || clipUrl) setVisible(true);
+  }, [chatKey, msg.id, msg.visual]);
+
+  useEffect(() => {
+    if (visible) return;
     const el = box.current;
     if (!el) return;
-    const obs = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setVisible(true);
-      },
-      { rootMargin: "280px" },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
+    return observeMediaOnce(el, () => setVisible(true));
+  }, [visible]);
 
   useEffect(() => {
     if (!visible || msg.visual === "video") return;
+    const mode = msg.visual === "photo" ? "thumb" : "video";
+    const cached = msg.visual === "photo"
+      ? (peekMediaUrl(chatKey, msg.id, "thumb") || peekMediaUrl(chatKey, msg.id, "image"))
+      : peekMediaUrl(chatKey, msg.id, "video");
+    if (cached) {
+      if (msg.visual === "photo") setImage(cached);
+      else setClip(cached);
+      return;
+    }
     let dead = false;
+    const ctrl = new AbortController();
     setFailed(false);
-    void mediaObjectUrl(chatKey, msg.id, msg.visual === "photo" ? "image" : "video")
+    void mediaObjectUrl(chatKey, msg.id, mode, undefined, ctrl.signal)
       .then((url) => {
-        if (dead) return;
+        if (dead || ctrl.signal.aborted) return;
         if (!url) {
           setFailed(true);
           return;
@@ -2493,25 +2568,47 @@ const MediaFrame = memo(function MediaFrame({ chatKey, msg, album = false, picke
         else setClip(url);
       })
       .catch(() => {
-        if (!dead) setFailed(true);
+        if (!dead && !ctrl.signal.aborted) setFailed(true);
       });
     return () => {
       dead = true;
+      ctrl.abort();
     };
   }, [visible, attempt, chatKey, msg.id, msg.visual]);
 
   useEffect(() => {
     if (!visible || msg.visual !== "video") return;
+    const cached = peekMediaUrl(chatKey, msg.id, "poster");
+    if (cached) {
+      setPoster(cached);
+      return;
+    }
     let dead = false;
-    void mediaObjectUrl(chatKey, msg.id, "poster")
+    const ctrl = new AbortController();
+    void mediaObjectUrl(chatKey, msg.id, "poster", undefined, ctrl.signal)
       .then((url) => {
-        if (!dead && url) setPoster(url);
+        if (!dead && !ctrl.signal.aborted && url) setPoster(url);
       })
       .catch(() => undefined);
     return () => {
       dead = true;
+      ctrl.abort();
     };
   }, [visible, chatKey, msg.id, msg.visual]);
+
+  useEffect(() => {
+    const keys: string[] = [];
+    if (image) {
+      keys.push(mediaCacheKey(chatKey, msg.id, "thumb"));
+      keys.push(mediaCacheKey(chatKey, msg.id, "image"));
+    }
+    if (poster) keys.push(mediaCacheKey(chatKey, msg.id, "poster"));
+    if (clip) keys.push(mediaCacheKey(chatKey, msg.id, "video"));
+    for (const k of keys) holdTgMedia(k);
+    return () => {
+      for (const k of keys) releaseTgMedia(k);
+    };
+  }, [chatKey, msg.id, image, poster, clip]);
 
   const play = () => {
     if (clip) return;
@@ -2618,7 +2715,7 @@ const MediaFrame = memo(function MediaFrame({ chatKey, msg, album = false, picke
             onOpen?.();
           }}
         >
-          <img src={image} alt="相片" draggable={false} className={album ? "pointer-events-none aspect-square w-full object-cover" : "pointer-events-none max-h-80 w-full rounded-2xl object-contain"} />
+          <img src={image} alt="相片" decoding="async" draggable={false} className={album ? "pointer-events-none aspect-square w-full object-cover" : "pointer-events-none max-h-80 w-full rounded-2xl object-contain"} />
         </div>
       ) : null}
       {clip ? (
@@ -2647,7 +2744,7 @@ const MediaFrame = memo(function MediaFrame({ chatKey, msg, album = false, picke
             play();
           }}
         >
-          {poster ? <img src={poster} alt="" className={cn("pointer-events-none", album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain")} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
+          {poster ? <img src={poster} alt="" decoding="async" draggable={false} className={cn("pointer-events-none", album ? "aspect-square w-full object-cover" : "max-h-80 w-full rounded-2xl object-contain")} /> : <span className={cn("grid place-items-center bg-mist text-xs text-muted", album ? "aspect-square" : "h-36 rounded-2xl")}>{msg.media || "影片"}</span>}
           <span className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="grid size-12 place-items-center rounded-full bg-brass text-on-mint">
               {busy ? <X className="size-5" /> : <Play className="size-5 fill-current" />}
@@ -2691,17 +2788,31 @@ function PicturePage({
   useEffect(() => {
     setScale(1);
     setOffset({ x: 0, y: 0 });
-    setUrl("");
-  }, [msg?.id]);
+    if (!msg) {
+      setUrl("");
+      return;
+    }
+    const instant = msg.visual === "photo"
+      ? (peekMediaUrl(chatKey, msg.id, "image") || peekMediaUrl(chatKey, msg.id, "thumb"))
+      : peekMediaUrl(chatKey, msg.id, "poster");
+    setUrl(instant);
+  }, [chatKey, msg?.id, msg?.visual]);
 
   useEffect(() => {
     if (!msg) return;
+    const mode = msg.visual === "photo" ? "image" : "poster";
+    const keys = [mediaCacheKey(chatKey, msg.id, mode)];
+    if (msg.visual === "photo") keys.push(mediaCacheKey(chatKey, msg.id, "thumb"));
+    for (const k of keys) holdTgMedia(k);
     let dead = false;
-    void mediaObjectUrl(chatKey, msg.id, msg.visual === "photo" ? "image" : "poster").then((next) => {
-      if (!dead && next) setUrl(next);
-    });
+    const ctrl = new AbortController();
+    void mediaObjectUrl(chatKey, msg.id, mode, undefined, ctrl.signal).then((next) => {
+      if (!dead && !ctrl.signal.aborted && next) setUrl(next);
+    }).catch(() => undefined);
     return () => {
       dead = true;
+      ctrl.abort();
+      for (const k of keys) releaseTgMedia(k);
     };
   }, [chatKey, msg]);
 

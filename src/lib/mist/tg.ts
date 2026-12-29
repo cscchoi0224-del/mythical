@@ -58,15 +58,57 @@ let credSig = "";
 const dialogs = new Map<string, AnyDialog>();
 const rawMessages = new Map<string, AnyMsg>();
 const blobUrls = new Map<string, string>();
+const pinnedBlobs = new Set<string>();
+const blobPinCount = new Map<string, number>();
+type SharedFlight = {
+  promise: Promise<string | null>;
+  ac: AbortController;
+  users: number;
+};
 const inflightMedia = new Map<string, Promise<string | null>>();
+const sharedFlights = new Map<string, SharedFlight>();
 const videoDownloads = new Map<string, AbortController>();
 let selfId = "";
+
+const MAX_TG_BLOBS = 260;
+
+function trimTgBlobs() {
+  if (blobUrls.size <= MAX_TG_BLOBS) return;
+  for (const [key, url] of blobUrls) {
+    if (blobUrls.size <= MAX_TG_BLOBS) break;
+    if (pinnedBlobs.has(key)) continue;
+    blobUrls.delete(key);
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function holdTgMedia(cacheKey: string) {
+  if (!cacheKey) return;
+  blobPinCount.set(cacheKey, (blobPinCount.get(cacheKey) || 0) + 1);
+  pinnedBlobs.add(cacheKey);
+}
+
+export function releaseTgMedia(cacheKey: string) {
+  if (!cacheKey) return;
+  const next = (blobPinCount.get(cacheKey) || 0) - 1;
+  if (next > 0) {
+    blobPinCount.set(cacheKey, next);
+    return;
+  }
+  blobPinCount.delete(cacheKey);
+  pinnedBlobs.delete(cacheKey);
+  trimTgBlobs();
+}
 
 function clearMediaCache() {
   for (const controller of videoDownloads.values()) controller.abort();
   videoDownloads.clear();
+  for (const flight of sharedFlights.values()) flight.ac.abort();
+  sharedFlights.clear();
   rawMessages.clear();
   inflightMedia.clear();
+  pinnedBlobs.clear();
+  blobPinCount.clear();
   for (const url of blobUrls.values()) URL.revokeObjectURL(url);
   blobUrls.clear();
 }
@@ -93,7 +135,7 @@ type AnyDialog = {
 };
 
 type DocAttr = { className?: string; voice?: boolean; roundMessage?: boolean; duration?: number; fileName?: string };
-type Thumb = { className?: string; size?: number; w?: number; h?: number; bytes?: { length?: number } };
+type Thumb = { className?: string; type?: string; size?: number; sizes?: number[]; w?: number; h?: number; bytes?: { length?: number } };
 
 type AnyMsg = {
   id: number;
@@ -106,6 +148,7 @@ type AnyMsg = {
   sender?: { firstName?: string; lastName?: string; title?: string };
   media?: {
     className?: string;
+    photo?: { sizes?: Thumb[] };
     document?: { mimeType?: string; size?: { toString(): string } | number; attributes?: DocAttr[]; thumbs?: Thumb[] };
     webpage?: { className?: string; url?: string; displayUrl?: string; title?: string; description?: string; siteName?: string };
   };
@@ -994,7 +1037,7 @@ export function messageKey(m: AnyMsg) {
   return peerKey(m.peerId);
 }
 
-export type MediaMode = "image" | "poster" | "video";
+export type MediaMode = "image" | "thumb" | "poster" | "video";
 
 function fileBytes(m: AnyMsg) {
   const size = m.media?.document?.size;
@@ -1016,6 +1059,20 @@ function posterIndex(m: AnyMsg) {
   const stills = indexed.filter((item) => item.t.className !== "VideoSize");
   if (!stills.length) return undefined;
   return indexed.indexOf(stills[stills.length - 1]);
+}
+
+function photoThumbType(m: AnyMsg): string | undefined {
+  const sizes = m.media?.photo?.sizes ?? [];
+  if (!sizes.length) return undefined;
+  const available = new Set(
+    sizes
+      .filter((s) => s.className !== "PhotoPathSize" && s.className !== "PhotoSizeEmpty" && s.type)
+      .map((s) => String(s.type)),
+  );
+  for (const pref of ["x", "m", "y"]) {
+    if (available.has(pref)) return pref;
+  }
+  return undefined;
 }
 
 function mimeFor(m: AnyMsg, mode: MediaMode) {
@@ -1071,6 +1128,61 @@ function isAbort(err: unknown) {
   return name === "AbortError" || name === "MediaAbortError" || /abort/i.test(message);
 }
 
+const TG_MEDIA_CAP = 5;
+let tgMediaActive = 0;
+type MediaWaiter = { wake: () => void; aborted: boolean };
+const tgMediaWait: MediaWaiter[] = [];
+
+function takeTgMediaSlot(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  if (tgMediaActive < TG_MEDIA_CAP) {
+    tgMediaActive += 1;
+    return Promise.resolve(true);
+  }
+  return new Promise<boolean>((resolve) => {
+    const entry: MediaWaiter = {
+      aborted: false,
+      wake: () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(true);
+      },
+    };
+    const onAbort = () => {
+      if (entry.aborted) return;
+      entry.aborted = true;
+      const idx = tgMediaWait.indexOf(entry);
+      if (idx >= 0) tgMediaWait.splice(idx, 1);
+      resolve(false);
+    };
+    tgMediaWait.push(entry);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function releaseTgMediaSlot() {
+  while (tgMediaWait.length) {
+    const next = tgMediaWait.shift();
+    if (next && !next.aborted) {
+      next.wake();
+      return;
+    }
+  }
+  tgMediaActive = Math.max(0, tgMediaActive - 1);
+}
+
+export function mediaCacheKey(key: string, id: number, mode: MediaMode) {
+  return `${key}:${id}:${mode}`;
+}
+
+export function peekMediaUrl(key: string, id: number, mode: MediaMode) {
+  const cacheKey = mediaCacheKey(key, id, mode);
+  const hit = blobUrls.get(cacheKey);
+  if (!hit) return "";
+  blobUrls.delete(cacheKey);
+  blobUrls.set(cacheKey, hit);
+  return hit;
+}
+
 export function cancelVideoDownload(key: string, id: number) {
   videoDownloads.get(`${key}:${id}:video`)?.abort();
 }
@@ -1095,40 +1207,98 @@ export function beginVideoDownload(key: string, id: number) {
 }
 
 export function mediaObjectUrl(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void, signal?: AbortSignal) {
-  const cacheKey = `${key}:${id}:${mode}`;
-  const hit = blobUrls.get(cacheKey);
+  const cacheKey = mediaCacheKey(key, id, mode);
+  const hit = peekMediaUrl(key, id, mode);
   if (hit) return Promise.resolve(hit);
-  if (signal?.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
-  const pending = inflightMedia.get(cacheKey);
-  if (pending) return pending;
-  const job = fetchMedia(key, id, mode, onProgress, signal).then(
-    (url) => {
-      inflightMedia.delete(cacheKey);
-      if (url) blobUrls.set(cacheKey, url);
-      return url;
-    },
-    (err) => {
-      inflightMedia.delete(cacheKey);
-      if (isAbort(err) || signal?.aborted) return null;
-      throw err;
-    },
-  );
-  inflightMedia.set(cacheKey, job);
-  return job;
+  if (signal?.aborted) return Promise.resolve(null);
+  if (mode === "video") {
+    const pending = inflightMedia.get(cacheKey);
+    if (pending) return pending;
+    const job = fetchMedia(key, id, mode, onProgress, signal).then(
+      (url) => {
+        inflightMedia.delete(cacheKey);
+        if (url) {
+          blobUrls.delete(cacheKey);
+          blobUrls.set(cacheKey, url);
+          trimTgBlobs();
+        }
+        return url;
+      },
+      (err) => {
+        inflightMedia.delete(cacheKey);
+        if (isAbort(err) || signal?.aborted) return null;
+        throw err;
+      },
+    );
+    inflightMedia.set(cacheKey, job);
+    return job;
+  }
+  let flight = sharedFlights.get(cacheKey);
+  if (!flight || flight.ac.signal.aborted) {
+    const ac = new AbortController();
+    const box: { flight: SharedFlight | null } = { flight: null };
+    const promise = (async () => {
+      const taken = await takeTgMediaSlot(ac.signal);
+      if (!taken) return null;
+      try {
+        const url = await fetchMedia(key, id, mode, onProgress, ac.signal);
+        if (url && !ac.signal.aborted) {
+          blobUrls.delete(cacheKey);
+          blobUrls.set(cacheKey, url);
+          trimTgBlobs();
+          return url;
+        }
+        if (url) URL.revokeObjectURL(url);
+        return null;
+      } catch (err) {
+        if (isAbort(err) || ac.signal.aborted) return null;
+        throw err;
+      } finally {
+        releaseTgMediaSlot();
+        if (box.flight && sharedFlights.get(cacheKey) === box.flight) sharedFlights.delete(cacheKey);
+      }
+    })();
+    flight = { promise, ac, users: 0 };
+    box.flight = flight;
+    sharedFlights.set(cacheKey, flight);
+  }
+  const current = flight;
+  current.users += 1;
+  let dropped = false;
+  const drop = () => {
+    if (dropped) return;
+    dropped = true;
+    current.users -= 1;
+    if (current.users <= 0) current.ac.abort();
+  };
+  if (signal) {
+    if (signal.aborted) drop();
+    else signal.addEventListener("abort", drop, { once: true });
+  }
+  return current.promise;
 }
 
 async function fetchMedia(key: string, id: number, mode: MediaMode, onProgress?: (ratio: number) => void, signal?: AbortSignal) {
   const raw = rawMessages.get(`${key}:${id}`);
   if (!client || !raw?.media) return null;
-  let thumb: number | undefined;
+  let thumb: number | string | undefined;
   let asPoster = mode === "poster";
-  if (mode === "poster" || (mode === "image" && fileBytes(raw) > 12_000_000)) {
+  if (mode === "thumb") {
+    const photoType = photoThumbType(raw);
+    if (photoType) {
+      thumb = photoType;
+      asPoster = true;
+    } else if (fileBytes(raw) > 400_000) {
+      thumb = posterIndex(raw);
+      asPoster = thumb !== undefined;
+    }
+  } else if (mode === "poster" || (mode === "image" && fileBytes(raw) > 12_000_000)) {
     thumb = posterIndex(raw);
     if (mode === "poster" && thumb === undefined) return null;
     asPoster = thumb !== undefined;
   }
   const bytes = await client.downloadMedia(raw as never, {
-    ...(thumb !== undefined ? { thumb } : {}),
+    ...(thumb !== undefined ? { thumb: thumb as never } : {}),
     signal,
     progressCallback: onProgress
       ? (downloaded, total) => {

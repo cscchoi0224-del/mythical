@@ -135,6 +135,52 @@ function streamLocal(req, res, file) {
   fs.createReadStream(found.file, { start, end }).pipe(res);
 }
 
+const thumbDirs = new Map();
+const THUMB_TYPES = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".png": "image/png",
+};
+
+function registerThumbDir(kind, dirPath) {
+  const key = String(kind || "");
+  const dir = path.resolve(String(dirPath || ""));
+  if ((key === "thumbs" || key === "previews") && dir) thumbDirs.set(key, dir);
+}
+
+function streamThumb(res, kind, name) {
+  const dir = thumbDirs.get(String(kind || ""));
+  const file = String(name || "");
+  if (!dir || !/^[a-zA-Z0-9._-]+\.(jpg|jpeg|webp|png)$/.test(file) || file.includes("..")) {
+    res.writeHead(400);
+    res.end("bad thumb");
+    return;
+  }
+  const full = path.join(dir, file);
+  const type = THUMB_TYPES[path.extname(file).toLowerCase()] || "image/jpeg";
+  let stat;
+  try {
+    stat = fs.statSync(full);
+  } catch {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  if (!stat.isFile() || stat.size < 32) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, {
+    "Content-Type": type,
+    "Content-Length": String(stat.size),
+    "Cache-Control": "private, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+  });
+  fs.createReadStream(full).pipe(res);
+}
+
 function listen(port) {
   return new Promise((resolve, reject) => {
     const next = http.createServer((req, res) => {
@@ -144,6 +190,15 @@ function listen(port) {
         return;
       }
       const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (req.method === "GET" && url.pathname === "/thumb") {
+        if (!sameToken(url.searchParams.get("t"))) {
+          res.writeHead(403);
+          res.end("token");
+          return;
+        }
+        streamThumb(res, url.searchParams.get("d"), url.searchParams.get("f"));
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/local") {
         if (!sameToken(url.searchParams.get("t"))) {
           res.writeHead(403);
@@ -239,4 +294,11 @@ function localPlayUrl(filePath) {
   return { ok: true, url };
 }
 
-module.exports = { allowedHost, privateHost, safeTarget, startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl };
+function thumbFileUrl(kind, filename) {
+  const key = String(kind || "");
+  const name = path.basename(String(filename || ""));
+  if (!server || !token || !thumbDirs.has(key) || !name) return "";
+  return `http://${HOST}:${boundPort}/thumb?t=${token}&d=${encodeURIComponent(key)}&f=${encodeURIComponent(name)}`;
+}
+
+module.exports = { allowedHost, privateHost, safeTarget, startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl, registerThumbDir, thumbFileUrl };

@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.35.zip"
-BASE_ASSET = "Mythical-Windows-8.34.zip"
-TAG = "v8.35"
-BASE_TAG = "v8.34"
+ASSET = "Mythical-Windows-8.36.zip"
+BASE_ASSET = "Mythical-Windows-8.35.zip"
+TAG = "v8.36"
+BASE_TAG = "v8.35"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.35\n階段 3 AccountApp、DiscoverPage 與轉場預載重疊優化：奇美拉（AccountApp）拆出 memo 化 ListPane／DialogRow／Conversation／MessageRow／ChatComposer／MediaFrame，打字與選訊不再重繪整個對話列表，並將相簿分組由 O(N²) 改為單次 Map、回覆與對話查表改 O(1)、搜尋改用 useDeferredValue、分割線拖曳改直接更新 CSS 變數零重渲染；發現頁（DiscoverPage）拆出 memo 化 DiscoverCard 與獨立輸入／篩選彈窗，關閉篩選時不再做清單重組；視窗切頁（browser.cjs）將目標頁 PREHIDE 與來源頁淡出並行執行，Library 側欄與工具列改為 hover 預載並於淡出轉場重疊預載，亦支援系統減少動態偏好。\n",
+                "8.36\n全鏈路縮圖優化（階段 1～3）：\n1. 雲端片庫快取與排程：單一 IDB 交易查詢候選 id／檔名／正規化連結，批次寫入檔名索引，InitPage／keepCloudThumbs 改為純落盤寫入且不沖刷 UI 記憶體；移除雙層限流衝突並補齊 FileGrid 預載捲離中止；RAM LRU 升級（桌面 640 張、命中刷新順序），fitCover 升級 640px medium 品質 WebP。\n2. 本地片庫與多幀預覽：改用 Electron 原生 nativeImage 提取 480×270 Q80 縮圖（取代逐檔冷啟 PowerShell 重編譯 C#），並補 ffmpeg／mpv 3 併發備援與非同步快取清理；media-proxy 新增長效 /thumb 短網址免 base64 傳輸；本地圖片卡片統一縮圖化（PhotoViewer 維持檢視原圖）；Library 改為 24 筆批次請求與 60ms 合併更新；preview.cjs 支援快取清單秒回、3 併發抽幀與硬解失敗記憶。\n3. 代理、資料夾封面、發現頁與奇美拉：proxyThumb 改用去簽名正規化 key、true LRU、上游併發限流與靜態站點 24 小時快取；FolderCover 改走快取／代理並鎖定 blob 生命週期；奇美拉 MediaFrame 改共享 IntersectionObserver、聊天氣泡優先抓 Telegram 中等縮圖（點開燈箱漸進升原圖）、加入 5 併發與捲離中止及有界 LRU 回收。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.35", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.36", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
