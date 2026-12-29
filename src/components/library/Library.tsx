@@ -2,7 +2,6 @@
 import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
-import { InitDock, InitPage } from "@/components/library/InitPage";
 
 const noteListeners = new Set();
 let noteValue = "";
@@ -93,6 +92,12 @@ const FilmSheet = lazy(() => import("@/components/film-sheet").then((mod) => ({ 
 const WebPlayer = lazy(() => import("@/components/library/VideoPlayer").then((mod) => ({ default: mod.WebPlayer })));
 const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.SlideShow })));
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
+const InitPage = lazy(() => import("@/components/library/InitPage").then((mod) => ({ default: mod.InitPage })));
+const InitDock = lazy(() => import("@/components/library/InitPage").then((mod) => ({ default: mod.InitDock })));
+const DiscoverPage = lazy(() => import("@/components/library/DiscoverPage").then((mod) => ({ default: mod.DiscoverPage })));
+const WorkLookupSheet = lazy(() => import("@/components/library/DiscoverPage").then((mod) => ({ default: mod.WorkLookupSheet })));
+const TagFilter = lazy(() => import("@/components/library/TagFilter").then((mod) => ({ default: mod.TagFilter })));
+const TagFilterSheet = lazy(() => import("@/components/library/TagFilter").then((mod) => ({ default: mod.TagFilterSheet })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
@@ -101,7 +106,6 @@ import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalLi
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate } from "@/lib/desktop";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
-import { onlineCatalog } from "@/lib/online/fns";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
 import { RealmSwitch } from "@/components/realm-switch";
@@ -109,13 +113,9 @@ import { setMagnetFolder } from "@/lib/magnet-queue";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
 import { MoveList } from "@/components/library/MoveList";
-import { DiscoverPage, WorkLookupSheet } from "@/components/library/DiscoverPage";
 import { codeInName } from "@/lib/discover/kind";
-import { discoverLookup } from "@/lib/discover/fns";
-import { genreLabel, localizeTagBook } from "@/lib/discover/catalog";
 import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
-import { TagFilter, TagFilterSheet } from "@/components/library/TagFilter";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
@@ -341,6 +341,10 @@ export function Library() {
 	const [searchBusy, setSearchBusy] = useState(false);
 	const [searchHistory, setSearchHistory] = useState([]);
 	const [view, setView] = useState("home");
+	const [initVisited, setInitVisited] = useState(false);
+	useEffect(() => {
+		if (view === "init") setInitVisited(true);
+	}, [view]);
 	const [workQuery, setWorkQuery] = useState("");
 	const [workFile, setWorkFile] = useState(null);
 	const [settled, setSettled] = useState(false);
@@ -350,8 +354,9 @@ export function Library() {
 	const [webPlay, setWebPlay] = useState(null);
 	const [slides, setSlides] = useState(null);
 	const [slideAt, setSlideAt] = useState(0);
-	const [slideAuto, setSlideAuto] = useState(true);
-	const [slidePace, setSlidePace] = useState("fast");
+	const [initialSlide] = useState(() => readSlidePref());
+	const [slideAuto, setSlideAuto] = useState(initialSlide.auto);
+	const [slidePace, setSlidePace] = useState(initialSlide.pace);
 	const [photo, setPhoto] = useState(null);
 	const photoStage = useRef(null);
 	const photoWheel = useRef(0);
@@ -444,7 +449,7 @@ export function Library() {
 	}, [dockSrc]);
 	const [busy, setBusy] = useState(false);
 	const [starredOverride, setStarredOverride] = useState({});
-	const [starBook, setStarBook] = useState({});
+	const [starBook, setStarBook] = useState(() => readStars());
 	const [starFiles, setStarFiles] = useState([]);
 	const [starReady, setStarReady] = useState(false);
 	const { picked, setPicked, toggle } = useSelection();
@@ -452,7 +457,7 @@ export function Library() {
 	const [naming, setNaming] = useState(null);
 	const [draft, setDraft] = useState("");
 	const [folderDraft, setFolderDraft] = useState(null);
-	const [tagBook, setTagBook] = useState({ types: [], tags: [], films: [] });
+	const [tagBook, setTagBook] = useState(() => readTagBook());
 	const [pullingAv, setPullingAv] = useState(false);
 	const [tagTypeId, setTagTypeId] = useState("");
 	const [pickedTags, setPickedTags] = useState([]);
@@ -469,22 +474,19 @@ export function Library() {
 	const [renaming, setRenaming] = useState("");
 	const [deleteAsk, setDeleteAsk] = useState(false);
 	const [tagWipe, setTagWipe] = useState("");
-	const [navOpen, setNavOpen] = useState(true);
-	useEffect(() => {
-		if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
-	}, []);
+	const [navOpen, setNavOpen] = useState(() => (typeof window === "undefined" ? true : !window.matchMedia("(max-width: 1023px)").matches));
 	useEffect(() => {
 		document.documentElement.style.setProperty("--phoenix-rail", navOpen ? "15.5rem" : "4.75rem");
 		return () => document.documentElement.style.removeProperty("--phoenix-rail");
 	}, [navOpen]);
-	const [desktop, setDesktop] = useState(false);
+	const [desktop] = useState(() => Boolean(desktopBridge()));
 	const [shownView, setShownView] = useState("home");
 	const [shownPlace, setShownPlace] = useState("");
 	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
 	const setBand = setBandValue;
 	const [carry, setCarry] = useState(null);
-	const [handOrder, setHandOrder] = useState({});
+	const [handOrder, setHandOrder] = useState(() => readHand());
 	const [moveOpen, setMoveOpen] = useState(false);
 	const [moveCrumbs, setMoveCrumbs] = useState([{ id: "", name: "雲端" }]);
 	const [moveFolders, setMoveFolders] = useState([]);
@@ -602,8 +604,8 @@ export function Library() {
 	const [localPaging, setLocalPaging] = useState(false);
 	const cardBridge = useRef(null);
 	const [readyKey, setReadyKey] = useState("");
-	const [covers, setCovers] = useState({});
-	const [prefsReady, setPrefsReady] = useState(false);
+	const [covers, setCovers] = useState(() => readCovers());
+	const [prefsReady] = useState(true);
 	const [coverTick, setCoverTick] = useState(0);
 	const parentId = crumbs[crumbs.length - 1]?.id ?? "";
 	const pinAt = pinCrumbs[pinCrumbs.length - 1]?.id ?? "";
@@ -813,6 +815,7 @@ export function Library() {
 				cards = result?.files || [];
 			}
 			if (!cards.length) {
+				const { onlineCatalog } = await import("@/lib/online/fns");
 				const result = await onlineCatalog();
 				cards = result?.files || [];
 			}
@@ -1535,10 +1538,14 @@ export function Library() {
 			window.clearTimeout(timer);
 		};
 	}, [credsUser, noteAuth, prefsReady]);
+	const slidePrefMounted = useRef(false);
 	useEffect(() => {
-		if (!prefsReady) return;
+		if (!slidePrefMounted.current) {
+			slidePrefMounted.current = true;
+			return;
+		}
 		writeSlidePref(slideAuto, slidePace);
-	}, [prefsReady, slideAuto, slidePace]);
+	}, [slideAuto, slidePace]);
 	useEffect(() => {
 		if (!slides || slides.length < 2 || !slideAuto) return;
 		const total = slides.length;
@@ -1567,22 +1574,24 @@ export function Library() {
 		return () => window.removeEventListener("mythical-folder-refresh", refresh);
 	}, [load]);
 	useEffect(() => {
-		setDesktop(Boolean(desktopBridge()));
-	}, []);
-	useEffect(() => {
-		return onIdle(() => {
-			const slide = readSlidePref();
-			setSlideAuto(slide.auto);
-			setSlidePace(slide.pace);
-			setStarBook(readStars());
+		let alive = true;
+		const stop = onIdle(() => {
 			const raw = readTagBook();
-			const book = localizeTagBook(raw);
-			if (book !== raw) writeTagBook(book);
-			setTagBook(book);
-			setHandOrder(readHand());
-			setCovers(readCovers());
-			setPrefsReady(true);
-		}, 80);
+			if (!raw.tags.length) return;
+			void import("@/lib/discover/catalog").then(({ localizeTagBook }) => {
+				if (!alive) return;
+				const latest = readTagBook();
+				const book = localizeTagBook(latest);
+				if (book !== latest) {
+					writeTagBook(book);
+					setTagBook(book);
+				}
+			}).catch(() => undefined);
+		}, 1500);
+		return () => {
+			alive = false;
+			stop();
+		};
 	}, []);
 	useEffect(() => {
 		const bump = () => setRateRev((value) => value + 1);
@@ -2850,12 +2859,12 @@ export function Library() {
 		setTagBook(next);
 		if (view === "tags") setFiles((current) => reuseThumbs(filmsAsFiles(next, tagShelf), current));
 	}
-	function avTagNames(tags) {
+	function avTagNames(tags, labelOf) {
 		const seen = new Set();
 		const names = [];
 		for (const tag of tags || []) {
 			for (const part of String(tag).split(/[/、,，]/)) {
-				const name = genreLabel(part.trim());
+				const name = labelOf(part.trim());
 				if (!name || seen.has(name)) continue;
 				seen.add(name);
 				names.push(name);
@@ -2869,12 +2878,13 @@ export function Library() {
 		const next = setFilmShelf(book, file, shelf);
 		if (next !== book) saveTags(next);
 	}
-	function rememberAvWork(file, work) {
+	async function rememberAvWork(file, work, labelOf) {
 		if (!file || !work) return;
+		const resolveLabel = labelOf || (await import("@/lib/discover/catalog")).genreLabel;
 		const studio = String(work.studio || "").split(/[/、,，]/).map((part) => part.trim()).filter(Boolean);
 		const book = readTagBook();
 		const next = applyAvWork(book, file, {
-			tags: avTagNames(work.tags),
+			tags: avTagNames(work.tags, resolveLabel),
 			actresses: Array.isArray(work.actresses) ? work.actresses : [],
 			studio
 		});
@@ -2901,6 +2911,10 @@ export function Library() {
 		avPulling.current = true;
 		setPullingAv(true);
 		try {
+			const [{ discoverLookup }, { genreLabel }] = await Promise.all([
+				import("@/lib/discover/fns"),
+				import("@/lib/discover/catalog")
+			]);
 			for (let index = 0; index < jobs.length; index += 2) {
 				const slice = jobs.slice(index, index + 2);
 				const pending = slice.filter((job) => !avReady(readTagBook(), job.file));
@@ -2914,7 +2928,7 @@ export function Library() {
 				}));
 				for (const item of done) {
 					if (!item?.work?.verified) continue;
-					rememberAvWork(item.file, item.work);
+					await rememberAvWork(item.file, item.work, genreLabel);
 				}
 			}
 		} finally {
@@ -4035,15 +4049,18 @@ export function Library() {
 					children: "放開即可上傳到這個資料夾"
 				})
 			}) : null,
-			/* @__PURE__ */ jsx(InitDock, {
-				onAuth: noteAuth,
-				hidden: frameView === "init",
-				onOpen: () => {
-					showPanel("");
-					setView("init");
-					setQuery("");
-				}
-			}),
+			initVisited ? /* @__PURE__ */ jsx(Suspense, {
+				fallback: null,
+				children: /* @__PURE__ */ jsx(InitDock, {
+					onAuth: noteAuth,
+					hidden: frameView === "init",
+					onOpen: () => {
+						showPanel("");
+						setView("init");
+						setQuery("");
+					}
+				})
+			}) : null,
 			/* @__PURE__ */ jsx("button", {
 				type: "button",
 				className: "shelf-rail-veil",
@@ -4407,7 +4424,7 @@ export function Library() {
 					parentId: preferredFolder(here),
 					onAuthLost: expire,
 					onCaptcha: setCaptchaUrl
-				}) }) }) : frameView === "init" ? /* @__PURE__ */ jsx(InitPage, { onAuth: noteAuth }) : /* @__PURE__ */ jsxs("div", {
+				}) }) }) : frameView === "init" ? /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(InitPage, { onAuth: noteAuth }) }) : /* @__PURE__ */ jsxs("div", {
 					className: `shelf-pane relative flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-3 py-4 sm:px-4 ${pageLeaving ? "is-out" : "is-in"}${frameView === "home" && contentLane === "discover" ? " is-discover" : ""}${selected.length || clip ? " has-dock" : ""}`,
 					children: [frameView === "home" ? /* @__PURE__ */ jsx("div", {
 						className: "home-lanes",
@@ -4440,13 +4457,18 @@ export function Library() {
 					}) : null, frameView === "home" && contentLane === "rec" && recHint ? /* @__PURE__ */ jsx("p", {
 						className: "text-center text-xs text-mist",
 						children: recHint
-					}) : null, frameView === "home" && contentLane === "discover" ? /* @__PURE__ */ jsx(DiscoverPage, {
-						ownedNames,
-						onOpenLibrary: (code) => {
-							setQuery(code);
-							setHomeLane("all");
-						}
-					}) : null, frameView === "tags" ? /* @__PURE__ */ jsx(TagFilter, {
+					}) : null, frameView === "home" && contentLane === "discover" ? /* @__PURE__ */ jsx(Suspense, {
+						fallback: null,
+						children: /* @__PURE__ */ jsx(DiscoverPage, {
+							ownedNames,
+							onOpenLibrary: (code) => {
+								setQuery(code);
+								setHomeLane("all");
+							}
+						})
+					}) : null, frameView === "tags" ? /* @__PURE__ */ jsx(Suspense, {
+						fallback: null,
+						children: /* @__PURE__ */ jsx(TagFilter, {
 							tagBook,
 							typeName,
 							pickedTags,
@@ -4472,7 +4494,10 @@ export function Library() {
 							},
 							score: scoreFilter,
 							onScore: setScoreFilter
-						}) : null, /* @__PURE__ */ jsx(TagFilterSheet, {
+						})
+					}) : null, filterOpen ? /* @__PURE__ */ jsx(Suspense, {
+						fallback: null,
+						children: /* @__PURE__ */ jsx(TagFilterSheet, {
 							open: filterOpen,
 							onClose: () => setFilterOpen(false),
 							tagBook,
@@ -4485,7 +4510,8 @@ export function Library() {
 							onOpenTag: (tag) => openTagDetail("tag", tag),
 							score: scoreFilter,
 							onScore: setScoreFilter
-						}), !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length) || (frameView === "home" && contentLane === "rec" && !recReady && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
+						})
+					}) : null, !pageLeaving && !(frameView === "home" && contentLane === "discover") && ((cloudSearch && searchBusy && !gridFiles.length) || (!cloudSearch && !settled && !gridFiles.length) || (frameView === "home" && contentLane === "rec" && !recReady && !gridFiles.length)) ? /* @__PURE__ */ jsx("div", {
 						className: "shelf-grid",
 						"data-size": cardSize,
 						children: [0, 1, 2, 3, 4, 5, 6, 7].map((item) => /* @__PURE__ */ jsx("div", { className: "aspect-video animate-pulse rounded-card bg-panel" }, item))
@@ -4960,25 +4986,28 @@ export function Library() {
 				onAuthLost: expire,
 				onCaptcha: setCaptchaUrl
 			}) }) : null,
-			detailFile ? /* @__PURE__ */ jsx(WorkLookupSheet, {
-				query: workQuery,
-				file: detailFile.place || detailFile.local ? detailFile : { ...detailFile, place: cloudPlace(view, inPinsFolder ? pinCrumbs : crumbs) },
-				poster: cardThumb(detailFile),
-				onThumb: () => cardBridge.current?.onLocalThumb?.(detailFile),
-				owned: true,
-				status: "已入庫",
-				starred: isStarred(detailFile),
-				onStar: () => toggleStar(detailFile),
-				tags: tagsOn(detailFile),
-				onAddTag: () => setTagPanel([detailFile]),
-				onPickTag: (tag) => openTagFilter(tag),
-				onShelf: (name) => rememberShelf(detailFile, name),
-				shelf: filmShelf(tagBook, detailFile),
-				onAvTags: (work) => rememberAvWork(detailFile, work),
-				onClose: () => closeDetail(),
-				playerRef: dockTitle ? dockRef : null,
-				playerSrc: dockSrc,
-				playerAi: dockAi
+			detailFile ? /* @__PURE__ */ jsx(Suspense, {
+				fallback: null,
+				children: /* @__PURE__ */ jsx(WorkLookupSheet, {
+					query: workQuery,
+					file: detailFile.place || detailFile.local ? detailFile : { ...detailFile, place: cloudPlace(view, inPinsFolder ? pinCrumbs : crumbs) },
+					poster: cardThumb(detailFile),
+					onThumb: () => cardBridge.current?.onLocalThumb?.(detailFile),
+					owned: true,
+					status: "已入庫",
+					starred: isStarred(detailFile),
+					onStar: () => toggleStar(detailFile),
+					tags: tagsOn(detailFile),
+					onAddTag: () => setTagPanel([detailFile]),
+					onPickTag: (tag) => openTagFilter(tag),
+					onShelf: (name) => rememberShelf(detailFile, name),
+					shelf: filmShelf(tagBook, detailFile),
+					onAvTags: (work) => { void rememberAvWork(detailFile, work); },
+					onClose: () => closeDetail(),
+					playerRef: dockTitle ? dockRef : null,
+					playerSrc: dockSrc,
+					playerAi: dockAi
+				})
 			}) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,

@@ -1,15 +1,38 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { MagnetDock } from "@/components/magnet-dock";
-import { SettingsHub } from "@/components/settings-hub";
+import { useMagnetQueue } from "@/lib/magnet-queue";
 import { useMist } from "@/lib/mist/store";
 import { withAppPrefix } from "@/lib/prefix";
 import { useRealm } from "@/lib/realm";
 import { installSideRouter } from "@/lib/side-buttons";
 import { useShelf } from "@/lib/shelf";
 
-const ShelfApp = lazy(() => import("@/components/shelf-app").then((mod) => ({ default: mod.ShelfApp })));
-const MistRoot = lazy(() => import("@/components/mist/MistApp").then((mod) => ({ default: mod.MistRoot })));
+const loadShelfApp = () => import("@/components/shelf-app");
+const loadMistRoot = () => import("@/components/mist/MistApp");
+const loadSettingsHub = () => import("@/components/settings-hub");
+const loadMagnetDock = () => import("@/components/magnet-dock");
+
+const ShelfApp = lazy(() => loadShelfApp().then((mod) => ({ default: mod.ShelfApp })));
+const MistRoot = lazy(() => loadMistRoot().then((mod) => ({ default: mod.MistRoot })));
+const SettingsHub = lazy(() => loadSettingsHub().then((mod) => ({ default: mod.SettingsHub })));
+const MagnetDock = lazy(() => loadMagnetDock().then((mod) => ({ default: mod.MagnetDock })));
+
+if (typeof window !== "undefined") {
+  const params = new URLSearchParams(window.location.search);
+  const settings = params.get("settings");
+  if (settings === "browser" || settings === "app") {
+    void loadSettingsHub();
+  } else {
+    const requested = params.get("realm");
+    const target = requested === "chimera" || requested === "phoenix" ? requested : useRealm.getState().realm;
+    if (target === "chimera") {
+      void loadMistRoot();
+    } else {
+      void loadShelfApp();
+      if (!useShelf.persist.hasHydrated()) void useShelf.persist.rehydrate();
+    }
+  }
+}
 
 export const Route = createFileRoute("/")({ component: MythicalApp });
 
@@ -20,6 +43,106 @@ function settingsMode(href: string) {
   } catch {
     return null;
   }
+}
+
+function hasPendingCards(raw: unknown) {
+  if (!Array.isArray(raw)) return false;
+  return raw.some((item) => {
+    const card = item as { url?: string; leaving?: boolean; phase?: string } | null;
+    return Boolean(card?.url && !card.leaving && card.phase !== "PHASE_TYPE_COMPLETE");
+  });
+}
+
+function hasStoredMagnetCards() {
+  try {
+    const raw = localStorage.getItem("mythical-offline-cards");
+    if (!raw || raw === "[]") return false;
+    return hasPendingCards(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+function MagnetDockHost() {
+  const hasItem = useMagnetQueue((state) => Boolean(state.item));
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (hasItem) setLoaded(true);
+  }, [hasItem]);
+
+  useEffect(() => {
+    const page = window as Window & {
+      __mythicalAskMagnet?: (url: string) => void;
+      pianxia?: { loadQueue?: () => Promise<{ ok?: boolean; cards?: unknown[] }> };
+    };
+    const hostAsk = (url: string) => {
+      const clean = String(url || "").trim();
+      if (!/^magnet:\?/i.test(clean) && !/^ed2k:\/\//i.test(clean)) return;
+      useMagnetQueue.getState().pushAsk(clean);
+    };
+    if (!page.__mythicalAskMagnet) page.__mythicalAskMagnet = hostAsk;
+
+    let alive = true;
+    if (hasStoredMagnetCards()) {
+      setLoaded(true);
+    } else if (page.pianxia?.loadQueue) {
+      void page.pianxia.loadQueue().then((result) => {
+        if (alive && hasPendingCards(result?.cards)) setLoaded(true);
+      }).catch(() => undefined);
+    }
+    return () => {
+      alive = false;
+      if (page.__mythicalAskMagnet === hostAsk) delete page.__mythicalAskMagnet;
+    };
+  }, []);
+
+  if (!loaded) return null;
+  return (
+    <Suspense fallback={null}>
+      <MagnetDock />
+    </Suspense>
+  );
+}
+
+function SettingsHost({ shell, initial }: { shell: boolean; initial: "browser" | "app" | null }) {
+  const [loaded, setLoaded] = useState(shell);
+  const [req, setReq] = useState<{ open: boolean; tab: "browser" | "app" | null }>({ open: shell, tab: initial });
+
+  useEffect(() => {
+    if (shell) return;
+    const page = window as Window & {
+      __mythicalOpenSettings?: (next?: string) => void;
+      __mythicalCloseSettings?: () => void;
+    };
+    const hostOpen = (next?: string) => {
+      if (next === "phoenix" || next === "chimera") {
+        setReq((cur) => ({ ...cur, open: false }));
+        return;
+      }
+      const tab = next === "app" ? "app" : next === "browser" ? "browser" : null;
+      setReq((cur) => ({ open: true, tab: tab ?? cur.tab }));
+      setLoaded(true);
+    };
+    const hostClose = () => {
+      setReq((cur) => ({ ...cur, open: false }));
+    };
+    if (!page.__mythicalOpenSettings) page.__mythicalOpenSettings = hostOpen;
+    if (!page.__mythicalCloseSettings) page.__mythicalCloseSettings = hostClose;
+    const requested = new URLSearchParams(window.location.search).get("settings");
+    if (requested === "browser" || requested === "app") hostOpen(requested);
+    return () => {
+      if (page.__mythicalOpenSettings === hostOpen) delete page.__mythicalOpenSettings;
+      if (page.__mythicalCloseSettings === hostClose) delete page.__mythicalCloseSettings;
+    };
+  }, [shell]);
+
+  if (!loaded) return null;
+  return (
+    <Suspense fallback={null}>
+      <SettingsHub shell={shell} initial={req.tab ?? initial} defaultOpen={req.open} />
+    </Suspense>
+  );
 }
 
 function useRealmFade(realm: string) {
@@ -118,10 +241,10 @@ function MythicalApp() {
             </div>
             </div>
           </Suspense>
-          <MagnetDock />
+          <MagnetDockHost />
         </>
       )}
-      <SettingsHub shell={settingsShell} initial={mode} />
+      <SettingsHost shell={settingsShell} initial={mode} />
     </div>
   );
 }

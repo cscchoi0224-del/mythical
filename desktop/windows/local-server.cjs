@@ -49,14 +49,14 @@ function portFree(port) {
   });
 }
 
-function healthy(port) {
+function healthy(port, timeout = 2000) {
   return new Promise((resolve) => {
-    const req = http.get({ host: HOST, port, path: "/", timeout: 2000 }, (res) => {
+    const req = http.get({ host: HOST, port, path: "/", timeout }, (res) => {
       res.resume();
       resolve((res.statusCode || 500) < 500);
     });
     req.on("error", () => resolve(false));
-    req.setTimeout(2000, () => {
+    req.setTimeout(timeout, () => {
       req.destroy();
       resolve(false);
     });
@@ -99,7 +99,7 @@ function remember(userData, pid, port) {
 async function adopt(userData) {
   try {
     const saved = JSON.parse(fs.readFileSync(path.join(userData, "local-server.json"), "utf8"));
-    if (!alive(saved.pid) || !(await healthy(saved.port))) return null;
+    if (!alive(saved.pid) || !(await healthy(saved.port, 500))) return null;
     state = { ok: true, url: `http://${HOST}:${saved.port}/`, port: saved.port, error: "", log: logFile(userData) };
     adoptedPid = Number(saved.pid) || 0;
     note(userData, `reuse ${state.url}`);
@@ -153,15 +153,16 @@ function spawnServer(root, userData, port) {
 }
 
 async function waitReady(port) {
-  for (let i = 0; i < 40; i += 1) {
-    if (await healthy(port)) return true;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let i = 0; i < 200; i += 1) {
+    if (!child) return false;
+    if (await healthy(port, 500)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return false;
 }
 
 async function startLocalService({ root, userData, force = false }) {
-  if (!force && state.ok && state.port && (await healthy(state.port))) return state;
+  if (!force && state.ok && state.port && (await healthy(state.port, 500))) return state;
   if (!force) {
     const reused = await adopt(userData);
     if (reused) return reused;

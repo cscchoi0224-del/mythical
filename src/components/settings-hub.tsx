@@ -17,8 +17,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "app", label: "應用程式設定" },
 ];
 
-export function SettingsHub({ shell = false, initial = null }: { shell?: boolean; initial?: "browser" | "app" | null }) {
-  const [open, setOpen] = useState(shell);
+export function SettingsHub({ shell = false, initial = null, defaultOpen = shell }: { shell?: boolean; initial?: "browser" | "app" | null; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [on, setOn] = useState(shell);
   const [tab, setTab] = useState<Tab>(initial === "app" ? "app" : "browser");
   const [ready, setReady] = useState(() => Boolean(useShelf.persist?.hasHydrated() && useMist.persist?.hasHydrated()));
@@ -46,7 +46,7 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
       setOn(false);
       setOpen(false);
     };
-    page.__mythicalOpenSettings = (next?: string) => {
+    const openOverlay = (next?: string) => {
       if (next === "phoenix" || next === "chimera") {
         closeOverlay();
         return;
@@ -54,12 +54,13 @@ export function SettingsHub({ shell = false, initial = null }: { shell?: boolean
       if (next === "browser" || next === "app") setTab(next);
       setOpen(true);
     };
+    page.__mythicalOpenSettings = openOverlay;
     page.__mythicalCloseSettings = closeOverlay;
     const requested = new URLSearchParams(window.location.search).get("settings");
-    if (requested === "browser" || requested === "app") page.__mythicalOpenSettings(requested);
+    if (requested === "browser" || requested === "app") openOverlay(requested);
     return () => {
-      delete page.__mythicalOpenSettings;
-      delete page.__mythicalCloseSettings;
+      if (page.__mythicalOpenSettings === openOverlay) delete page.__mythicalOpenSettings;
+      if (page.__mythicalCloseSettings === closeOverlay) delete page.__mythicalCloseSettings;
     };
   }, []);
 

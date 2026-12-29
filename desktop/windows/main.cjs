@@ -9,7 +9,7 @@ const { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockSt
 const { downloadFile, listDirectory, makeDirectory } = require("./download.cjs");
 const rustBridge = require("./rust-bridge.cjs");
 const { gcidFile } = require("./gcid.cjs");
-const { startUpdate, pullLatest } = require("./update.cjs");
+const { startUpdate, pullLatest, checkLatest } = require("./update.cjs");
 const embedHost = require("./embed-host.cjs");
 const { thumbs, frameOf } = require("./thumb.cjs");
 const { previewFrames } = require("./preview.cjs");
@@ -284,17 +284,12 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     const userData = app.getPath("userData");
     const versions = readVersions(__dirname);
-    const pulled = await pullLatest({ appDir: __dirname, exe: app.getPath("exe"), local: versions });
-    if (pulled.ok) {
-      if (!pulled.defer) app.relaunch();
-      app.exit(0);
-      return;
-    }
-    if (pulled.message) versions.warning = [versions.warning, pulled.message].filter(Boolean).join(" ");
     const saved = readHome();
     const mode = readMode(saved);
-    const local = await startLocalService({ root: __dirname, userData });
-    const media = await startMediaProxy();
+    const [local, media] = await Promise.all([
+      startLocalService({ root: __dirname, userData }),
+      startMediaProxy(),
+    ]);
     let home = saved;
     if (local.ok && mode !== "remote") {
       home = local.url;
@@ -319,6 +314,52 @@ if (!gotLock) {
       media: Boolean(media.ok),
     });
     createWindow();
+    setTimeout(() => {
+      if (quitting) return;
+      void (async () => {
+        let stopped = false;
+        try {
+          const check = await checkLatest({ local: versions });
+          if (!check.hasUpdate || quitting) return;
+          const pulled = await pullLatest({
+            appDir: __dirname,
+            exe: app.getPath("exe"),
+            local: versions,
+            remote: check.remote,
+            beforeApply: async () => {
+              if (quitting) throw new Error("已取消更新。");
+              if (stopped) return;
+              stopped = true;
+              await stopLocalService();
+              stopMediaProxy();
+            },
+          });
+          if (pulled.ok) {
+            if (!pulled.defer) app.relaunch();
+            app.exit(0);
+            return;
+          }
+          if (pulled.message) {
+            versions.warning = [versions.warning, pulled.message].filter(Boolean).join(" ");
+            publishLink({ warning: versions.warning });
+          }
+          if (stopped && !quitting) {
+            const [reLocal, reMedia] = await Promise.all([
+              startLocalService({ root: __dirname, userData, force: true }),
+              startMediaProxy(),
+            ]);
+            publishLink({
+              ok: Boolean(reLocal.ok || usingRemote),
+              mode: usingRemote ? "remote" : reLocal.ok ? "local" : "off",
+              url: reLocal.url || "",
+              error: reLocal.ok || usingRemote ? "" : reLocal.error,
+              localError: reLocal.ok ? "" : reLocal.error,
+              media: Boolean(reMedia.ok),
+            });
+          }
+        } catch { /* background update check must never disrupt the active window */ }
+      })();
+    }, 2500);
     setTimeout(() => {
       if (!quitting) void warm();
     }, 3500);
@@ -395,25 +436,36 @@ ipcMain.handle("pianxia:queue-load", () => {
 
 ipcMain.handle("pianxia:update", async (event, body) => {
   const kind = body?.kind === "web" ? "web" : "shell";
-  await stopLocalService();
-  stopMediaProxy();
+  let stopped = false;
   const result = await startUpdate({
     url: body?.url,
     pageUrl: event.sender.getURL(),
     appDir: __dirname,
     exe: app.getPath("exe"),
     kind,
+    beforeApply: async () => {
+      if (stopped) return;
+      stopped = true;
+      await stopLocalService();
+      stopMediaProxy();
+    },
   });
   if (!result.ok) {
-    const userData = app.getPath("userData");
-    const local = await startLocalService({ root: __dirname, userData, force: true });
-    publishLink({
-      ok: Boolean(local.ok),
-      mode: local.ok ? "local" : "off",
-      url: local.url || "",
-      error: local.ok ? "" : local.error,
-      localError: local.ok ? "" : local.error,
-    });
+    if (stopped) {
+      const userData = app.getPath("userData");
+      const [local, media] = await Promise.all([
+        startLocalService({ root: __dirname, userData, force: true }),
+        startMediaProxy(),
+      ]);
+      publishLink({
+        ok: Boolean(local.ok),
+        mode: local.ok ? "local" : "off",
+        url: local.url || "",
+        error: local.ok ? "" : local.error,
+        localError: local.ok ? "" : local.error,
+        media: Boolean(media.ok),
+      });
+    }
     return result;
   }
   if (!result.defer) app.relaunch();

@@ -43,7 +43,7 @@ function allowed(url, pageUrl, kind) {
   return false;
 }
 
-function downloadText(url, left = 5) {
+function downloadText(url, left = 5, timeoutMs = 6000) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
     const req = lib.get(url, {
@@ -52,7 +52,7 @@ function downloadText(url, left = 5) {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location && left > 0) {
         res.resume();
-        resolve(downloadText(new URL(res.headers.location, url).href, left - 1));
+        resolve(downloadText(new URL(res.headers.location, url).href, left - 1, timeoutMs));
         return;
       }
       if (code !== 200) {
@@ -65,7 +65,7 @@ function downloadText(url, left = 5) {
       res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
       res.on("error", reject);
     });
-    req.setTimeout(20000, () => req.destroy(new Error("版本檢查逾時。")));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("版本檢查逾時。")));
     req.on("error", reject);
   });
 }
@@ -205,7 +205,7 @@ function readJson(file) {
   }
 }
 
-function installWeb(from, appDir) {
+function validateWeb(from, appDir) {
   const incoming = readJson(path.join(from, "version.json")) || readJson(path.join(from, "public", "desktop-version.json"));
   const shell = readJson(path.join(appDir, "version.json"));
   if (!incoming?.web || !incoming?.shell) throw new Error("網頁包沒有版本號，已停止安裝。");
@@ -213,6 +213,10 @@ function installWeb(from, appDir) {
   if (shell?.shell && incoming.shell !== shell.shell) {
     throw new Error(`這個網頁包要配合殼 ${incoming.shell}，現在的殼是 ${shell.shell}。請先更新殼，或改下同一版的網頁包。`);
   }
+}
+
+function installWeb(from, appDir) {
+  validateWeb(from, appDir);
   const dest = path.join(appDir, "web");
   fs.rmSync(dest, { recursive: true, force: true });
   fs.cpSync(from, dest, { recursive: true });
@@ -259,7 +263,7 @@ function where(url) {
   }
 }
 
-async function installFrom({ url, pageUrl, appDir, exe, kind = "shell" }) {
+async function installFrom({ url, pageUrl, appDir, exe, kind = "shell", beforeApply }) {
   const web = kind === "web";
   if (!allowed(url, pageUrl, web ? "web" : "shell")) return { ok: false, message: `這不是 Mythical 的更新包（${where(url)}）。` };
   if (!appDir) return { ok: false, message: "找不到程式資料夾。" };
@@ -278,6 +282,9 @@ async function installFrom({ url, pageUrl, appDir, exe, kind = "shell" }) {
     const head = fs.readFileSync(zip).subarray(0, 2).toString();
     if (stat.size < 1000 || stat.size > maxBytes || head !== "PK") throw new Error("更新包不正確。");
     unzip(zip, out);
+    if (web) validateWeb(out, appDir);
+    else if (!fs.existsSync(path.join(out, "main.cjs"))) throw new Error("更新包不完整。");
+    if (typeof beforeApply === "function") await beforeApply();
     if (web) installWeb(out, appDir);
     else installInto(out, appDir);
     return { ok: true, message: web ? "已換上新的網頁，正在重新開啟。" : "已換上新版本，正在重新開啟。" };
@@ -295,7 +302,7 @@ async function installFrom({ url, pageUrl, appDir, exe, kind = "shell" }) {
   }
 }
 
-async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
+async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell", beforeApply }) {
   if (busy) return { ok: false, message: "正在更新。" };
   const web = kind === "web";
   const urls = [];
@@ -307,7 +314,7 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   const notes = [];
   try {
     for (const item of urls) {
-      const result = await installFrom({ url: item, pageUrl, appDir, exe, kind });
+      const result = await installFrom({ url: item, pageUrl, appDir, exe, kind, beforeApply });
       if (result.ok) return result;
       if (result.message && result.message !== "抓到的是程式自己帶的舊包，已略過。") notes.push(result.message);
     }
@@ -319,23 +326,31 @@ async function startUpdate({ url, pageUrl, appDir, exe, kind = "shell" }) {
   }
 }
 
-async function pullLatest({ appDir, exe, local }) {
+async function checkLatest({ local }) {
   const remote = await readRemoteVersion();
-  if (!remote) return { ok: false, message: "" };
+  if (!remote) return { hasUpdate: false, remote: null, shellOld: false, webOld: false };
   const shellOld = isNewer(remote, { shell: local?.shell, web: local?.shell, build: local?.build });
   const webOld = isNewer(remote, { shell: local?.web || local?.shell, web: local?.web, build: local?.webBuild || local?.build });
+  return { hasUpdate: Boolean(shellOld || webOld), remote, shellOld, webOld };
+}
+
+async function pullLatest({ appDir, exe, local, remote, beforeApply }) {
+  const latest = remote || (await readRemoteVersion());
+  if (!latest) return { ok: false, message: "" };
+  const shellOld = isNewer(latest, { shell: local?.shell, web: local?.shell, build: local?.build });
+  const webOld = isNewer(latest, { shell: local?.web || local?.shell, web: local?.web, build: local?.webBuild || local?.build });
   if (!shellOld && !webOld) return { ok: false, message: "" };
   if (shellOld) {
-    const shell = await startUpdate({ url: SHELL_URL, pageUrl: "https://github.com/cscchoi0224-del/mythical/", appDir, exe, kind: "shell" });
+    const shell = await startUpdate({ url: SHELL_URL, pageUrl: "https://github.com/cscchoi0224-del/mythical/", appDir, exe, kind: "shell", beforeApply });
     if (!shell.ok) return shell;
     if (shell.defer) return shell;
   }
   if (webOld || shellOld) {
-    const web = await startUpdate({ url: WEB_URL, pageUrl: "https://github.com/cscchoi0224-del/mythical/", appDir, exe, kind: "web" });
+    const web = await startUpdate({ url: WEB_URL, pageUrl: "https://github.com/cscchoi0224-del/mythical/", appDir, exe, kind: "web", beforeApply });
     if (!web.ok) return shellOld ? { ok: true, message: "殼已更新，網頁稍後再換。" } : web;
     return web;
   }
   return { ok: true, message: "已換上新版本，正在重新開啟。" };
 }
 
-module.exports = { startUpdate, pullLatest, allowed, WEB_URL, isNewer };
+module.exports = { startUpdate, pullLatest, checkLatest, allowed, WEB_URL, isNewer };

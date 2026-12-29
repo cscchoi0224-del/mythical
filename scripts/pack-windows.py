@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.32.zip"
-BASE_ASSET = "Mythical-Windows-8.31.zip"
-TAG = "v8.32"
-BASE_TAG = "v8.31"
+ASSET = "Mythical-Windows-8.33.zip"
+BASE_ASSET = "Mythical-Windows-8.32.zip"
+TAG = "v8.33"
+BASE_TAG = "v8.32"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.32\n應用程式設定頁右下角新增版本號標注（同步顯示目前版本與 build，並同步 Windows 版下載連結）；全部／雲端／本地／資料夾／收藏／垃圾桶與搜尋全面改為免下拉自動背景載入全部檔案（直接顯示完整快取且同步時不回縮）；強化 FileGrid 虛擬化與大列表排序效能（快取 Intl.Collator、標籤名稱 O(1) 快取、保留卡片引用避免背景補頁重繪、捲動位置夾限與行級 layout/style containment）。\n",
+                "8.33\n階段 1 載入速度重建優化：Electron 啟動改為並行啟動本機服務與媒體代理、50ms 高頻健康偵測，並將版本更新檢查改為開窗後背景非阻塞執行（下載驗證完成後才停用舊服務）；前端拆分 DiscoverPage／WorkLookupSheet／InitPage／TagFilter／catalog／SettingsHub／MagnetDock／Gate 為按需 lazy chunk，啟動時預載當前 Realm 並消除首屏空白幀與 80ms 偏好讀取瀑布流。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.32", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.33", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

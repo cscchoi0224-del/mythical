@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { Gate } from "@/components/gate";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Library } from "@/components/library";
 import { pikpakLogin } from "@/lib/pikpak/fns";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import { readLogin, useShelf } from "@/lib/shelf";
 import type { Creds } from "@/lib/pikpak/types";
+
+const Gate = lazy(() => import("@/components/gate").then((mod) => ({ default: mod.Gate })));
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function makeDeviceId() {
   const bytes = new Uint8Array(16);
@@ -37,15 +39,22 @@ export function ShelfApp() {
   const tried = useRef(false);
   const [hydrated, setHydrated] = useState(false);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     document.documentElement.dataset.theme = theme ?? "dark";
   }, [theme]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const finish = () => setHydrated(true);
-    if (useShelf.persist.hasHydrated()) finish();
+    if (useShelf.persist.hasHydrated()) {
+      finish();
+      return;
+    }
     const unsub = useShelf.persist.onFinishHydration(finish);
-    useShelf.persist.rehydrate();
+    void useShelf.persist.rehydrate();
+    if (useShelf.persist.hasHydrated()) {
+      finish();
+      return () => unsub();
+    }
     const timer = window.setTimeout(finish, 200);
     return () => {
       window.clearTimeout(timer);
@@ -72,6 +81,12 @@ export function ShelfApp() {
   }, []);
 
   if (!hydrated) return <div className="h-dvh bg-ink" />;
-  if (!creds) return <Gate />;
+  if (!creds) {
+    return (
+      <Suspense fallback={<div className="h-dvh bg-ink" />}>
+        <Gate />
+      </Suspense>
+    );
+  }
   return <Library />;
 }
