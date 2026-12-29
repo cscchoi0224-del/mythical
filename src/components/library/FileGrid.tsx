@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
-import type { CarryHit, LibraryFile } from "@/lib/library/types";
+import type { LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
@@ -12,7 +12,6 @@ type FileGridProps = {
   files: LibraryFile[];
   cardSize: string;
   picked: ReadonlySet<string>;
-  carry: CarryHit | null;
   covers: Record<string, string>;
   naming: string | null;
   draft: string;
@@ -29,6 +28,8 @@ type FileGridProps = {
 
 const COL_GAP = 12;
 const OVERSCAN = 2;
+/** 連續寬度動畫（如側欄 280ms 展開／收合）期間節流虛擬列重算，避免每幀重排。 */
+const RESIZE_THROTTLE_MS = 85;
 /** 約 10000 px/s，而且要連續約 50ms，才算快速。慢滑的單幀追趕不再關掉插值。 */
 const FAST_PX_MS = 10;
 const FAST_SAMPLE_MS = 48;
@@ -85,7 +86,6 @@ export const FileGrid = memo(function FileGrid({
   files,
   cardSize,
   picked,
-  carry,
   covers,
   naming,
   draft,
@@ -106,6 +106,7 @@ export const FileGrid = memo(function FileGrid({
   const widthRef = useRef(0);
   const heightRef = useRef(720);
   const observerRef = useRef<ResizeObserver | null>(null);
+  const resizeRef = useRef({ timer: 0, lastAt: 0, pending: 0 });
   const frameRef = useRef(frame);
   const placedRef = useRef(0);
   const frameTick = useRef(0);
@@ -144,13 +145,13 @@ export const FileGrid = memo(function FileGrid({
   }, []);
   useEffect(() => () => {
     if (speedRef.current.timer) window.clearTimeout(speedRef.current.timer);
+    if (resizeRef.current.timer) window.clearTimeout(resizeRef.current.timer);
     if (frameTick.current) cancelAnimationFrame(frameTick.current);
   }, []);
   const cols = columnsFor(cardSize, wide);
   const estimate = rowEstimate(laneWidth, cols);
   const geomKey = `${cols}:${laneWidth}`;
   const [lock, setLock] = useState({ key: geomKey, height: 0 });
-  if (lock.key !== geomKey) setLock({ key: geomKey, height: 0 });
   const rowHeight = (lock.key === geomKey ? lock.height : 0) || estimate;
   const stride = rowHeight + COL_GAP;
   const rows = Math.ceil(files.length / Math.max(1, cols));
@@ -183,14 +184,44 @@ export const FileGrid = memo(function FileGrid({
     if (scrollRef) scrollRef.current = node;
     observerRef.current?.disconnect();
     observerRef.current = null;
+    if (resizeRef.current.timer) {
+      window.clearTimeout(resizeRef.current.timer);
+      resizeRef.current.timer = 0;
+    }
     if (!node) return;
+    const commitWidth = (nextWidth: number) => {
+      if (Math.abs(nextWidth - widthRef.current) < 2) return;
+      widthRef.current = nextWidth;
+      resizeRef.current.lastAt = performance.now();
+      setLaneWidth(nextWidth);
+    };
     const read = () => {
       const nextWidth = node.clientWidth;
       const nextHeight = node.clientHeight || 720;
       heightRef.current = nextHeight;
       if (Math.abs(nextWidth - widthRef.current) >= 2) {
-        widthRef.current = nextWidth;
-        setLaneWidth(nextWidth);
+        if (widthRef.current === 0) {
+          commitWidth(nextWidth);
+        } else {
+          const state = resizeRef.current;
+          state.pending = nextWidth;
+          const elapsed = performance.now() - state.lastAt;
+          if (elapsed >= RESIZE_THROTTLE_MS) {
+            if (state.timer) {
+              window.clearTimeout(state.timer);
+              state.timer = 0;
+            }
+            commitWidth(nextWidth);
+          }
+          if (state.timer) window.clearTimeout(state.timer);
+          state.timer = window.setTimeout(() => {
+            state.timer = 0;
+            const live = parentRef.current;
+            const finalWidth = live ? live.clientWidth : state.pending;
+            commitWidth(finalWidth);
+            readFrame();
+          }, RESIZE_THROTTLE_MS);
+        }
       }
       readFrame();
     };
@@ -205,9 +236,10 @@ export const FileGrid = memo(function FileGrid({
     if (height < 48) return;
     const metrics = geomRef.current;
     setLock((prev) => {
-      if (prev.key !== metrics.key) return prev;
-      const basis = prev.height || metrics.estimate;
-      if (Math.abs(basis - height) < 2) return prev;
+      const sameKey = prev.key === metrics.key;
+      const basis = sameKey && prev.height ? prev.height : metrics.estimate;
+      if (sameKey && Math.abs(basis - height) < 2) return prev;
+      if (Math.abs(metrics.estimate - height) < 2) return sameKey && prev.height === 0 ? prev : { key: metrics.key, height: 0 };
       return { key: metrics.key, height };
     });
   }, []);
@@ -314,9 +346,6 @@ export const FileGrid = memo(function FileGrid({
                     key={file.id}
                     file={file}
                     selected={picked.has(file.id)}
-                    held={Boolean(carry?.ids.includes(file.id))}
-                    intoHere={carry?.overMode === "into" && carry.overId === file.id}
-                    placeHere={carry?.overMode === "place" && carry.overId === file.id}
                     thumb={thumb}
                     cover={cover}
                     naming={naming === file.id}

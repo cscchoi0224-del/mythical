@@ -40,9 +40,6 @@ export type FileCardBridge = {
 export type FileCardProps = {
   file: LibraryFile;
   selected: boolean;
-  held: boolean;
-  intoHere: boolean;
-  placeHere: boolean;
   thumb: string;
   cover: string;
   naming: boolean;
@@ -63,9 +60,6 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
   return (
     prev.file === next.file &&
     prev.selected === next.selected &&
-    prev.held === next.held &&
-    prev.intoHere === next.intoHere &&
-    prev.placeHere === next.placeHere &&
     prev.thumb === next.thumb &&
     prev.cover === next.cover &&
     prev.naming === next.naming &&
@@ -106,9 +100,6 @@ function settleCard(event: TransitionEvent<HTMLElement>) {
 export const FileCard = memo(function FileCard({
   file,
   selected,
-  held,
-  intoHere,
-  placeHere,
   thumb,
   cover,
   naming,
@@ -124,7 +115,7 @@ export const FileCard = memo(function FileCard({
   const duration = formatDuration(file.duration);
   return (
     <article
-      className={`group relative ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot" : ""} ${held ? "opacity-40" : ""}`}
+      className={`group relative ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot" : ""}`}
       data-file-card=""
       data-file-id={file.id}
       data-file-kind={file.kind}
@@ -133,7 +124,7 @@ export const FileCard = memo(function FileCard({
       onTransitionEnd={settleCard}
       onContextMenu={(event) => bridge.current?.onCardContextMenu(event, file)}
     >
-      <div className={`card-lift overflow-hidden rounded-card border border-line bg-panel ${intoHere ? "ring-2 ring-brass" : ""}`}>
+      <div className="card-lift overflow-hidden rounded-card border border-line bg-panel">
       <button
         type="button"
         className="block w-full text-left"
@@ -171,7 +162,7 @@ export const FileCard = memo(function FileCard({
         </div>
       </button>
       <div
-        className={`space-y-1 p-3 ${placeHere ? "is-drop-place" : ""}`}
+        className="space-y-1 p-3"
         data-drop="place"
         data-namebar=""
         onPointerDown={(event) => bridge.current?.onNamePointerDown(event, file)}

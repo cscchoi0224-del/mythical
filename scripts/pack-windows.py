@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.33.zip"
-BASE_ASSET = "Mythical-Windows-8.32.zip"
-TAG = "v8.33"
-BASE_TAG = "v8.32"
+ASSET = "Mythical-Windows-8.34.zip"
+BASE_ASSET = "Mythical-Windows-8.33.zip"
+TAG = "v8.34"
+BASE_TAG = "v8.33"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.33\n階段 1 載入速度重建優化：Electron 啟動改為並行啟動本機服務與媒體代理、50ms 高頻健康偵測，並將版本更新檢查改為開窗後背景非阻塞執行（下載驗證完成後才停用舊服務）；前端拆分 DiscoverPage／WorkLookupSheet／InitPage／TagFilter／catalog／SettingsHub／MagnetDock／Gate 為按需 lazy chunk，啟動時預載當前 Realm 並消除首屏空白幀與 80ms 偏好讀取瀑布流。\n",
+                "8.34\n階段 2 Library 流暢度重建優化：重寫拖曳機制改用 elementsFromPoint + 直接 DOM 高亮與外部 rAF 浮標（拖曳全程零 React 重渲染、免掃描整頁卡片）；FileGrid 側欄展開／收合期間節流 ResizeObserver 重算並移除 render 期 setLock 雙重渲染；搜尋篩選改用 useDeferredValue 維持打字零延遲；抽離 NewFolderForm／MoveDialog／TagDetailDialog／ShareDrawer 獨立管理輸入與滑入動畫狀態，並將非開啟時的右鍵選單計算與 savedFiles 彙整移出渲染熱路徑。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.33", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.34", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

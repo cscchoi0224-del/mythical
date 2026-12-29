@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 
@@ -66,6 +66,58 @@ function SelectionBand() {
 		}
 	});
 }
+
+const EMPTY_LIST = [];
+const carryListeners = new Set();
+let carryLabel = "";
+let carryEl = null;
+let carryX = 0;
+let carryY = 0;
+let carryRaf = 0;
+function paintCarryPos() {
+	carryRaf = 0;
+	if (!carryEl) return;
+	carryEl.style.transform = `translate3d(${carryX + 14}px, ${carryY + 14}px, 0)`;
+}
+function setCarryVisual(label, x, y) {
+	carryX = x;
+	carryY = y;
+	const text = String(label || "");
+	if (carryLabel !== text) {
+		carryLabel = text;
+		for (const fn of carryListeners) fn();
+	}
+	if (!text) {
+		if (carryRaf && typeof window !== "undefined") {
+			cancelAnimationFrame(carryRaf);
+			carryRaf = 0;
+		}
+		return;
+	}
+	if (!carryRaf && typeof window !== "undefined") {
+		carryRaf = requestAnimationFrame(paintCarryPos);
+	}
+}
+function subscribeCarry(fn) {
+	carryListeners.add(fn);
+	return () => carryListeners.delete(fn);
+}
+function getCarrySnapshot() {
+	return carryLabel;
+}
+function CarryBadge() {
+	const label = useSyncExternalStore(subscribeCarry, getCarrySnapshot, () => "");
+	const bind = useCallback((node) => {
+		carryEl = node;
+		if (node) node.style.transform = `translate3d(${carryX + 14}px, ${carryY + 14}px, 0)`;
+	}, []);
+	if (!label) return null;
+	return /* @__PURE__ */ jsx("div", {
+		ref: bind,
+		className: "pointer-events-none fixed top-0 left-0 z-50 rounded-lg border border-brass bg-panel px-3 py-2 text-sm text-ivory shadow-lg will-change-transform",
+		children: label
+	});
+}
 const SORT_CHOICES = [
 	["new", "最近更新", Clock],
 	["name", "名稱", CaseSensitive],
@@ -100,7 +152,7 @@ const TagFilter = lazy(() => import("@/components/library/TagFilter").then((mod)
 const TagFilterSheet = lazy(() => import("@/components/library/TagFilter").then((mod) => ({ default: mod.TagFilterSheet })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { withAppPrefix } from "@/lib/prefix";
-import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareOpen, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
+import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbName, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate } from "@/lib/desktop";
@@ -112,7 +164,7 @@ import { RealmSwitch } from "@/components/realm-switch";
 import { setMagnetFolder } from "@/lib/magnet-queue";
 import { Breadcrumbs } from "@/components/library/Breadcrumbs";
 import { FileGrid } from "@/components/library/FileGrid";
-import { MoveList } from "@/components/library/MoveList";
+import { MoveDialog, NewFolderForm, ShareDrawer, TagDetailDialog } from "@/components/library/LibraryDialogs";
 import { codeInName } from "@/lib/discover/kind";
 import { SearchBox, readSearchHistory, writeSearchHistory } from "@/components/library/SearchBox";
 import { SelectionBar } from "@/components/library/SelectionBar";
@@ -120,7 +172,7 @@ import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
 import { forgetCover, pinAsFile, readCovers, readHand, readRating, readRatings, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeRatings, writeSlidePref, writeStars } from "@/lib/library/prefs";
-import { arrange, isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
+import { isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, publishList, snapKey } from "@/lib/library/present";
 import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
 
@@ -361,13 +413,8 @@ export function Library() {
 	const photoStage = useRef(null);
 	const photoWheel = useRef(0);
 	const [menu, setMenu] = useState(null);
-	const [drawer, setDrawer] = useState(null);
-	const [drawerOn, setDrawerOn] = useState(false);
-	const [shareLink, setShareLink] = useState("");
-	const [sharePass, setSharePass] = useState("");
-	const [shareError, setShareError] = useState("");
-	const [shareBusy, setShareBusy] = useState(false);
-	const [shareSession, setShareSession] = useState(null);
+	const [shareTrigger, setShareTrigger] = useState(null);
+	const shareSeq = useRef(0);
 	const setNote = setNoteValue;
 	const [dockTitle, setDockTitle] = useState("");
 	const [dockSrc, setDockSrc] = useState("");
@@ -470,7 +517,6 @@ export function Library() {
 	const [tagDetail, setTagDetail] = useState(null);
 	const [typeName, setTypeName] = useState("");
 	const [newTagName, setNewTagName] = useState("");
-	const [renameValue, setRenameValue] = useState("");
 	const [renaming, setRenaming] = useState("");
 	const [deleteAsk, setDeleteAsk] = useState(false);
 	const [tagWipe, setTagWipe] = useState("");
@@ -485,14 +531,9 @@ export function Library() {
 	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
 	const setBand = setBandValue;
-	const [carry, setCarry] = useState(null);
 	const [handOrder, setHandOrder] = useState(() => readHand());
 	const [moveOpen, setMoveOpen] = useState(false);
-	const [moveCrumbs, setMoveCrumbs] = useState([{ id: "", name: "雲端" }]);
-	const [moveFolders, setMoveFolders] = useState([]);
-	const [moveQuery, setMoveQuery] = useState("");
-	const [moveBusy, setMoveBusy] = useState(false);
-	const [moveError, setMoveError] = useState("");
+	const [moveIds, setMoveIds] = useState(EMPTY_LIST);
 	const uploadRef = useRef(null);
 	const uploadLock = useRef(false);
 	const dragDepth = useRef(0);
@@ -566,7 +607,6 @@ export function Library() {
 	const detailPlayAt = useRef(0);
 	const skipOpen = useRef(false);
 	const marqueeMoved = useRef(false);
-	const moveIds = useRef([]);
 	const scrollerRef = useRef(null);
 	const localPage = useRef(null);
 	const localRootPath = useRef("");
@@ -1448,28 +1488,10 @@ export function Library() {
 		view,
 		tagShelf
 	]);
-	useEffect(() => {
-		if (!menu) {
-			setDrawerOn(false);
-			const timer = window.setTimeout(() => setDrawer(null), 340);
-			return () => window.clearTimeout(timer);
-		}
-		setDrawer(menu);
-	}, [menu]);
-	useEffect(() => {
-		if (!menu || !drawer) return;
-		let inner = 0;
-		const outer = requestAnimationFrame(() => {
-			inner = requestAnimationFrame(() => setDrawerOn(true));
-		});
-		return () => {
-			cancelAnimationFrame(outer);
-			cancelAnimationFrame(inner);
-		};
-	}, [drawer, menu]);
 	useEffect(() => () => {
 		setNoteValue("");
 		setBandValue(null);
+		setCarryVisual("", 0, 0);
 	}, []);
 	useEffect(() => {
 		if (!prefsReady || !credsUser) {
@@ -1632,61 +1654,6 @@ export function Library() {
 		return () => document.removeEventListener("pointerdown", onDown);
 	}, [picked.size]);
 	useEffect(() => {
-		if (!moveOpen) return;
-		const parent = moveCrumbs[moveCrumbs.length - 1]?.id ?? "";
-		const ctrl = new AbortController();
-		const creds = useShelf.getState().creds;
-		if (!creds) return;
-		setMoveFolders([]);
-		setMoveBusy(true);
-		setMoveError("");
-		void (async () => {
-			let current = creds;
-			let token = "";
-			let rows = [];
-			try {
-				for (let page = 0; page < 4 && !ctrl.signal.aborted; page += 1) {
-					const result = await pikpakList({
-						data: {
-							creds: current,
-							parentId: parent,
-							scope: "folder",
-							pages: 1,
-							onlyFolders: true,
-							order: "name asc",
-							pageToken: token || void 0,
-							limit: LIST_LIMIT,
-							thumb: "none"
-						},
-						signal: ctrl.signal
-					});
-					if (ctrl.signal.aborted) return;
-					noteAuth(result);
-					if (!result.ok) {
-						if (!rows.length) setMoveError(result.message || "讀不到資料夾。");
-						break;
-					}
-					if (result.creds) current = result.creds;
-					rows = rows.concat((result.files ?? []).filter((file) => file.kind === "drive#folder"));
-					token = result.nextPageToken || "";
-					if (!token) break;
-				}
-				if (ctrl.signal.aborted) return;
-				const blocked = new Set(moveIds.current);
-				setMoveFolders(rows.filter((file) => !blocked.has(file.id)));
-			} catch (error) {
-				if (ctrl.signal.aborted || error?.name === "AbortError") return;
-				setMoveFolders([]);
-				setMoveError("讀不到資料夾。");
-			} finally {
-				if (!ctrl.signal.aborted) setMoveBusy(false);
-			}
-		})();
-		return () => {
-			ctrl.abort();
-		};
-	}, [moveCrumbs, moveOpen, noteAuth]);
-	useEffect(() => {
 		if (view === "pins" && !pinAt) setFiles(pins.map(pinAsFile));
 	}, [
 		pinAt,
@@ -1805,6 +1772,7 @@ export function Library() {
 			prefetching.current.delete(key);
 		});
 	}, [noteAuth]);
+	const deferredQuery = useDeferredValue(query);
 	const cloudSearch = view !== "local" && view !== "tags" && view !== "home" && Boolean(query.trim() || searchFilter);
 	const contentLane = homeLane;
 	const showingRec = view === "home" && contentLane === "rec";
@@ -1824,7 +1792,7 @@ export function Library() {
 	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
 	const presentedFiles = useMemo(() => hideFolders ? listing.filter((file) => file.kind !== "drive#folder") : listing, [hideFolders, listing]);
 	const scopeKey = view === "home" ? `home:${contentLane}` : navKey;
-	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0, scopeKey);
+	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : deferredQuery, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0, scopeKey);
 	const shownGrid = useRef(visible);
 	const recFiles = useMemo(() => recSnapshot.filter((file) => file.kind !== "drive#folder"), [recSnapshot]);
 	const gridSource = showingRec ? recFiles : visible;
@@ -1832,7 +1800,6 @@ export function Library() {
 	const handleNearEnd = useCallback(() => {
 		nearEndRef.current();
 	}, []);
-	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
 	const ownedNames = useMemo(() => (view === "home" && contentLane === "discover" ? files.concat(homeLocal).map((file) => file?.name || "") : []), [view, contentLane, files, homeLocal]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
@@ -2140,7 +2107,7 @@ export function Library() {
 			setError("");
 		}
 	}
-	const selected = picked.size ? gridFiles.filter((file) => picked.has(file.id)) : [];
+	const selected = useMemo(() => (picked.size ? gridFiles.filter((file) => picked.has(file.id)) : EMPTY_LIST), [gridFiles, picked]);
 	const here = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 	useEffect(() => {
 		setMagnetFolder(here);
@@ -2360,38 +2327,71 @@ export function Library() {
 		const startY = event.clientY;
 		const startAt = Date.now();
 		const ids = picked.has(file.id) ? [...picked] : [file.id];
+		const idSet = new Set(ids);
 		let armed = false;
+		let markedHeld = false;
 		let latest = null;
+		const heldNodes = [];
+		let activeDrop = { mode: "", el: null };
 		const timer = window.setTimeout(() => {
 			armed = true;
 			skipOpen.current = true;
 		}, 280);
+		function markHeld() {
+			if (markedHeld) return;
+			markedHeld = true;
+			for (const id of ids) {
+				const node = document.querySelector(`[data-file-card][data-file-id="${CSS.escape(id)}"]`);
+				if (!node) continue;
+				node.classList.add("opacity-40");
+				heldNodes.push(node);
+			}
+		}
+		function applyDrop(mode, el) {
+			if (activeDrop.mode === mode && activeDrop.el === el) return;
+			if (activeDrop.el) {
+				if (activeDrop.mode === "crumb") activeDrop.el.classList.remove("is-drop");
+				else if (activeDrop.mode === "into") activeDrop.el.classList.remove("ring-2", "ring-brass");
+				else if (activeDrop.mode === "place") activeDrop.el.classList.remove("is-drop-place");
+			}
+			activeDrop = { mode: el ? mode : "", el: el || null };
+			if (el) {
+				if (mode === "crumb") el.classList.add("is-drop");
+				else if (mode === "into") el.classList.add("ring-2", "ring-brass");
+				else if (mode === "place") el.classList.add("is-drop-place");
+			}
+		}
 		function hitAt(x, y) {
-			const crumbNodes = document.querySelectorAll("[data-crumb]");
-			for (const node of crumbNodes) {
-				const rect = node.getBoundingClientRect();
-				if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
-				return {
-					overId: node.getAttribute("data-crumb-id") || "",
-					overMode: "crumb",
-					overIndex: Number(node.getAttribute("data-crumb-index")),
-					overName: node.getAttribute("data-crumb-name") || ""
-				};
+			const stack = document.elementsFromPoint(x, y);
+			for (const el of stack) {
+				const crumb = el.closest?.("[data-crumb]");
+				if (crumb) {
+					return {
+						overId: crumb.getAttribute("data-crumb-id") || "",
+						overMode: "crumb",
+						overIndex: Number(crumb.getAttribute("data-crumb-index")),
+						overName: crumb.getAttribute("data-crumb-name") || "",
+						targetEl: crumb
+					};
+				}
 			}
-			const cards = document.querySelectorAll("[data-file-card]");
-			for (const card of cards) {
-				const rect = card.getBoundingClientRect();
-				if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+			for (const el of stack) {
+				const card = el.closest?.("[data-file-card]");
+				if (!card) continue;
 				const id = card.getAttribute("data-file-id") || "";
-				if (!id || ids.includes(id)) return { overId: "", overMode: "", overIndex: -1, overName: "" };
+				if (!id || idSet.has(id)) return { overId: "", overMode: "", overIndex: -1, overName: "", targetEl: null };
 				const bar = card.querySelector("[data-namebar]");
-				const barRect = bar instanceof Element ? bar.getBoundingClientRect() : null;
-				const onName = Boolean(barRect && x >= barRect.left && x <= barRect.right && y >= barRect.top - 6 && y <= barRect.bottom + 4);
-				if (onName) return { overId: id, overMode: "place", overIndex: -1, overName: "" };
-				if (card.getAttribute("data-file-kind") === "drive#folder") return { overId: id, overMode: "into", overIndex: -1, overName: "" };
-				return { overId: id, overMode: "place", overIndex: -1, overName: "" };
+				let onName = Boolean(el.closest?.("[data-namebar]"));
+				if (!onName && card.getAttribute("data-file-kind") === "drive#folder" && bar instanceof Element) {
+					const barRect = bar.getBoundingClientRect();
+					onName = x >= barRect.left && x <= barRect.right && y >= barRect.top - 6 && y <= barRect.bottom + 4;
+				}
+				if (onName || card.getAttribute("data-file-kind") !== "drive#folder") {
+					return { overId: id, overMode: "place", overIndex: -1, overName: "", targetEl: bar || card };
+				}
+				return { overId: id, overMode: "into", overIndex: -1, overName: "", targetEl: card.querySelector(".card-lift") || card };
 			}
-			return { overId: "", overMode: "", overIndex: -1, overName: "" };
+			return { overId: "", overMode: "", overIndex: -1, overName: "", targetEl: null };
 		}
 		function onMove(ev) {
 			const dx = ev.clientX - startX;
@@ -2405,20 +2405,33 @@ export function Library() {
 			ev.preventDefault();
 			marqueeMoved.current = true;
 			window.getSelection()?.removeAllRanges();
-			latest = { ids, x: ev.clientX, y: ev.clientY, ...hitAt(ev.clientX, ev.clientY) };
-			setCarry(latest);
+			markHeld();
+			const hit = hitAt(ev.clientX, ev.clientY);
+			applyDrop(hit.overMode, hit.targetEl);
+			latest = { ids, x: ev.clientX, y: ev.clientY, overId: hit.overId, overMode: hit.overMode, overIndex: hit.overIndex, overName: hit.overName };
+			const label = hit.overMode === "crumb"
+				? `移到 ${hit.overName || "資料夾"} · ${ids.length}`
+				: hit.overMode === "into"
+					? `移入資料夾 · ${ids.length}`
+					: hit.overMode === "place"
+						? `移到這個位置 · ${ids.length}`
+						: `移動 ${ids.length} 個`;
+			setCarryVisual(label, ev.clientX, ev.clientY);
 		}
 		function onUp() {
 			window.clearTimeout(timer);
 			cleanup();
 			const done = latest;
-			setCarry(null);
 			if (done && (done.overMode === "crumb" || done.overId)) void finishCarry(done);
 		}
 		function cleanup() {
 			window.removeEventListener("pointermove", onMove);
 			window.removeEventListener("pointerup", onUp);
 			window.removeEventListener("pointercancel", onUp);
+			applyDrop("", null);
+			for (const node of heldNodes) node.classList.remove("opacity-40");
+			heldNodes.length = 0;
+			setCarryVisual("", 0, 0);
 		}
 		window.addEventListener("pointermove", onMove);
 		window.addEventListener("pointerup", onUp);
@@ -2488,17 +2501,12 @@ export function Library() {
 			setNote("這裡不能移動。");
 			return;
 		}
-		moveIds.current = ids.slice(0, 100);
-		setMoveCrumbs([{ id: "", name: "雲端" }]);
-		setMoveFolders([]);
-		setMoveQuery("");
-		setMoveError("");
+		setMoveIds(ids.slice(0, 100));
 		setMoveOpen(true);
 		setFileMenu(null);
 	}
-	async function confirmMove() {
-		const parentId = moveCrumbs[moveCrumbs.length - 1]?.id ?? "";
-		const ids = moveIds.current.filter((id) => id !== parentId);
+	async function confirmMove(parentId) {
+		const ids = moveIds.filter((id) => id !== parentId);
 		if (!ids.length || parentId && ids.includes(parentId)) return;
 		setMoveOpen(false);
 		await mutate((creds) => pikpakMove({ data: {
@@ -2833,8 +2841,8 @@ export function Library() {
 			setBusy(false);
 		}
 	}
-	async function commitFolder() {
-		const raw = String(folderDraft ?? "").trim();
+	async function commitFolder(name) {
+		const raw = String(name ?? folderDraft ?? "").trim();
 		setFolderDraft(null);
 		if (!raw || raw.length > 255 || /[\\/]/.test(raw) || view === "local" && (/[<>:"|?*\u0000-\u001f]/.test(raw) || /[. ]$/.test(raw) || raw === "." || raw === "..")) {
 			setNote("這個名稱不能用。");
@@ -3179,12 +3187,11 @@ export function Library() {
 	}
 	function openTagDetail(kind, item) {
 		setTagDetail({ kind, id: item.id });
-		setRenameValue(item.name);
 		setNote("");
 	}
-	function saveTagDetail() {
+	function saveTagDetail(nextName) {
 		if (!tagDetail) return;
-		const result = tagDetail.kind === "type" ? renameType(tagBook, tagDetail.id, renameValue) : renameTag(tagBook, tagDetail.id, renameValue);
+		const result = tagDetail.kind === "type" ? renameType(tagBook, tagDetail.id, nextName) : renameTag(tagBook, tagDetail.id, nextName);
 		if (!result.ok) {
 			setNote(result.message);
 			return;
@@ -3236,57 +3243,37 @@ export function Library() {
 		for (const file of tagPanel) book = toggleFilmTag(book, file, tagId, on);
 		saveTags(book);
 	}
-	async function openShare(raw) {
-		const text = typeof raw === "string" ? raw : shareLink;
+	function openShare(raw) {
+		const text = String(raw ?? "");
 		const parsed = parseShare(text) || (/^[A-Za-z0-9_-]{8,}$/.test(text.trim()) ? {
 			shareId: text.trim(),
 			parentId: "",
 			passCode: ""
 		} : null);
 		if (!parsed) {
-			setShareError("這不是分享代碼。");
 			setNote("這不是分享代碼。");
 			return;
 		}
-		if (typeof raw === "string") setShareLink(text);
+		shareSeq.current += 1;
+		setShareTrigger({ raw: text, nonce: shareSeq.current });
 		setMenu("share");
-		const creds = useShelf.getState().creds;
-		if (!creds) return;
-		setShareBusy(true);
-		setShareError("");
-		try {
-			const result = await pikpakShareOpen({ data: {
-				creds,
-				shareId: parsed.shareId,
-				passCode: sharePass || parsed.passCode,
-				parentId: parsed.parentId
-			} });
-			noteAuth(result);
-			if (!result.ok || !result.passCodeToken) {
-				setShareError(result.message || "分享連結打不開。");
-				return;
-			}
-			setShareSession({
-				shareId: parsed.shareId,
-				passCodeToken: result.passCodeToken,
-				files: result.files ?? []
-			});
-		} catch {
-			setShareError("分享連結打不開。");
-		} finally {
-			setShareBusy(false);
-		}
 	}
-	async function saveShare(ids) {
-		if (!shareSession) return;
-		await mutate((creds) => pikpakShareSave({ data: {
+	const mutateRef = useRef(mutate);
+	mutateRef.current = mutate;
+	const saveShareFiles = useCallback(async (shareId, passCodeToken, ids) => {
+		await mutateRef.current((creds) => pikpakShareSave({ data: {
 			creds,
-			shareId: shareSession.shareId,
-			passCodeToken: shareSession.passCodeToken,
+			shareId,
+			passCodeToken,
 			fileIds: ids,
 			parentId: preferredFolder("")
 		} }), "已儲存");
-	}
+	}, []);
+	const closeShare = useCallback(() => setMenu(null), []);
+	const openShareFile = useCallback((file) => setOpen(file), []);
+	const closeMove = useCallback(() => setMoveOpen(false), []);
+	const closeTagDetail = useCallback(() => setTagDetail(null), []);
+	const cancelFolder = useCallback(() => setFolderDraft(null), []);
 	async function playOnline(file, where = "window") {
 		let stream = file.stream || "";
 		let cover = "";
@@ -3704,31 +3691,61 @@ export function Library() {
 			});
 		}
 	}
-	const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
-	const trail = view === "tags" ? [
-		{ id: "tags", name: "標籤" },
-		...pickedTagRows.map((tag) => ({ id: tag.id, name: tag.name }))
-	] : view === "local" ? localCrumbs : view === "pins" ? pinCrumbs : view === "folder" ? crumbs : [{
-		id: view,
-		name: view === "init" ? "初始化" : view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
-	}];
+	const trail = useMemo(() => {
+		if (view === "tags") {
+			const pickedTagRows = tagBook.tags.filter((tag) => pickedTags.includes(tag.id));
+			return [
+				{ id: "tags", name: "標籤" },
+				...pickedTagRows.map((tag) => ({ id: tag.id, name: tag.name }))
+			];
+		}
+		if (view === "local") return localCrumbs;
+		if (view === "pins") return pinCrumbs;
+		if (view === "folder") return crumbs;
+		return [{
+			id: view,
+			name: view === "init" ? "初始化" : view === "home" ? "主頁" : view === "discover" ? "探索" : view === "all" ? "全部" : view === "star" ? "收藏" : view === "trash" ? "垃圾桶" : "常用"
+		}];
+	}, [view, tagBook.tags, pickedTags, localCrumbs, pinCrumbs, crumbs]);
+	const crumbRef = useRef({ trail, view, localCrumbs, pinCrumbs, crumbs });
+	crumbRef.current = { trail, view, localCrumbs, pinCrumbs, crumbs };
+	const handleCrumb = useCallback((index) => {
+		const cur = crumbRef.current;
+		const crumb = cur.trail[index];
+		if (!crumb) return;
+		if (cur.view === "tags") {
+			if (index === 0) setPickedTags([]);
+			else setPickedTags((current) => current.filter((id) => id !== crumb.id));
+			setTrailTick((tick) => tick + 1);
+			return;
+		}
+		if (cur.view === "local") setLocalCrumbs(cur.localCrumbs.slice(0, index + 1));
+		else if (cur.view === "pins") setPinCrumbs(cur.pinCrumbs.slice(0, index + 1));
+		else if (cur.view === "folder") setCrumbs(cur.crumbs.slice(0, index + 1));
+	}, []);
 	const menuTarget = fileMenu?.fileId ? files.find((file) => file.id === fileMenu.fileId) ?? homeLocal.find((file) => file.id === fileMenu.fileId) ?? homeOnline.find((file) => file.id === fileMenu.fileId) ?? null : null;
-	const typePool = menuTarget && selected.some((file) => file.id === menuTarget.id) ? selected : menuTarget ? [menuTarget] : selected;
-	const ratePool = typePool.filter((file) => file && file.kind !== "drive#folder");
-	const rateMarks = ratePool.map((file) => readRating(filmKey(file)));
+	const typePool = fileMenu ? (menuTarget && selected.some((file) => file.id === menuTarget.id) ? selected : menuTarget ? [menuTarget] : selected) : EMPTY_LIST;
+	const ratePool = fileMenu ? typePool.filter((file) => file && file.kind !== "drive#folder") : EMPTY_LIST;
+	const rateMarks = fileMenu ? ratePool.map((file) => readRating(filmKey(file))) : EMPTY_LIST;
 	const rateShown = rateMarks.length && rateMarks.every((score) => score === rateMarks[0]) ? rateMarks[0] : 0;
-	const canType = view !== "trash" && typePool.some((file) => file.kind === "drive#folder" || isVideo(file));
+	const canType = Boolean(fileMenu) && view !== "trash" && typePool.some((file) => file.kind === "drive#folder" || isVideo(file));
 	const detailFile = workFile ? files.find((file) => file.id === workFile.id) || homeLocal.find((file) => file.id === workFile.id) || workFile : null;
-	if (view !== "tags") {
+	useEffect(() => {
+		if (view === "tags") return;
 		const pool = [];
 		const seen = new Set();
-		for (const file of files.concat(homeLocal)) {
+		for (const file of files) {
+			if (!file || file.kind === "drive#folder" || seen.has(file.id)) continue;
+			seen.add(file.id);
+			pool.push(file);
+		}
+		for (const file of homeLocal) {
 			if (!file || file.kind === "drive#folder" || seen.has(file.id)) continue;
 			seen.add(file.id);
 			pool.push(file);
 		}
 		if (pool.length) savedFiles.current = pool;
-	}
+	}, [view, files, homeLocal]);
 	layerRef.current = {
 		file: Boolean(fileMenu),
 		ask: deleteAsk,
@@ -4171,20 +4188,7 @@ export function Library() {
 							/* @__PURE__ */ jsx(Breadcrumbs, {
 								trail,
 								view,
-								carry,
-								onCrumb: (index) => {
-									const crumb = trail[index];
-									if (!crumb) return;
-									if (view === "tags") {
-										if (index === 0) setPickedTags([]);
-										else setPickedTags((current) => current.filter((id) => id !== crumb.id));
-										setTrailTick((tick) => tick + 1);
-										return;
-									}
-									if (view === "local") setLocalCrumbs(localCrumbs.slice(0, index + 1));
-									else if (view === "pins") setPinCrumbs(pinCrumbs.slice(0, index + 1));
-									else if (view === "folder") setCrumbs(crumbs.slice(0, index + 1));
-								}
+								onCrumb: handleCrumb
 							}),
 								/* @__PURE__ */ jsx(SearchBox, {
 									query,
@@ -4367,35 +4371,11 @@ export function Library() {
 							children: error
 						}) : null,
 						/* @__PURE__ */ jsx(LibraryNote, { filtered: true }),
-						folderDraft != null ? /* @__PURE__ */ jsxs("form", {
-							className: "flex flex-wrap items-center gap-2",
-							onSubmit: (event) => {
-								event.preventDefault();
-								void commitFolder();
-							},
-							children: [/* @__PURE__ */ jsx("input", {
-								autoFocus: true,
-								value: folderDraft,
-								onChange: (event) => setFolderDraft(event.target.value),
-								onKeyDown: (event) => {
-									if (event.key !== "Escape") return;
-									event.preventDefault();
-									event.stopPropagation();
-									setFolderDraft(null);
-								},
-								"aria-label": "資料夾名稱",
-								className: "h-10 min-w-0 flex-1 rounded-lg border border-line bg-ink px-3 text-sm sm:max-w-xs"
-							}), /* @__PURE__ */ jsx("button", {
-								type: "submit",
-								disabled: busy,
-								className: "h-10 rounded-lg glass-select px-3 text-sm font-semibold text-brass disabled:opacity-60",
-								children: "建立"
-							}), /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "h-10 rounded-lg border border-line px-3 text-sm",
-								onClick: () => setFolderDraft(null),
-								children: "取消"
-							})]
+						folderDraft != null ? /* @__PURE__ */ jsx(NewFolderForm, {
+							initialName: folderDraft,
+							busy,
+							onSubmit: (name) => void commitFolder(name),
+							onCancel: cancelFolder
 						}) : null
 					]
 				})
@@ -4552,10 +4532,9 @@ export function Library() {
 						files: gridFiles,
 						cardSize,
 						picked,
-						carry,
 						covers,
 						naming,
-						draft,
+						draft: naming ? draft : "",
 						view,
 						pinAt,
 						desktop,
@@ -4874,92 +4853,15 @@ export function Library() {
 				}
 			}) }) : null,
 			/* @__PURE__ */ jsx(SelectionBand, {}),
-			carry ? /* @__PURE__ */ jsx("div", {
-				className: "pointer-events-none fixed z-50 rounded-lg border border-brass bg-panel px-3 py-2 text-sm text-ivory shadow-lg",
-				style: { left: carry.x + 14, top: carry.y + 14 },
-				children: carry.overMode === "crumb" ? `移到 ${carry.overName || "資料夾"} · ${carry.ids.length}` : carry.overMode === "into" ? `移入資料夾 · ${carry.ids.length}` : carry.overMode === "place" ? `移到這個位置 · ${carry.ids.length}` : `移動 ${carry.ids.length} 個`
-			}) : null,
-			moveOpen ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
-				role: "dialog",
-				"aria-modal": "true",
-				onMouseDown: () => setMoveOpen(false),
-				children: /* @__PURE__ */ jsxs("div", {
-					className: "flex max-h-[min(32rem,80vh)] w-full max-w-md flex-col rounded-card border border-line bg-panel p-5",
-					onMouseDown: (event) => event.stopPropagation(),
-					children: [
-						/* @__PURE__ */ jsxs("p", { children: [
-							"移動 ",
-							moveIds.current.length,
-							" 個項目"
-						] }),
-						/* @__PURE__ */ jsx("div", {
-							className: "mt-3 flex flex-wrap items-center gap-1 text-sm",
-							children: moveCrumbs.map((crumb, index) => /* @__PURE__ */ jsxs(Fragment, {
-								children: [
-									index ? /* @__PURE__ */ jsx("span", {
-										className: "text-mist",
-										children: "/"
-									}) : null,
-									/* @__PURE__ */ jsx("button", {
-										type: "button",
-										className: "rounded px-1 text-left hover:text-brass",
-										onClick: () => {
-											setMoveQuery("");
-											setMoveCrumbs((current) => current.slice(0, index + 1));
-										},
-										children: crumb.name
-									})
-								]
-							}, `${crumb.id}:${index}`))
-						}),
-						moveError ? /* @__PURE__ */ jsx("p", {
-							className: "mt-2 text-sm text-danger",
-							children: moveError
-						}) : null,
-						/* @__PURE__ */ jsx(MoveList, {
-							className: "mt-3 min-h-40 flex-1 overflow-y-auto rounded-lg border border-line",
-							folders: moveShown,
-							busy: moveBusy && !moveFolders.length,
-							empty: moveQuery.trim() ? "沒有符合的資料夾。" : "沒有子資料夾。可以移到這裡。",
-							onOpen: (folder) => {
-								setMoveQuery("");
-								setMoveCrumbs((current) => [...current, {
-									id: folder.id,
-									name: folder.name
-								}]);
-							}
-						}),
-						/* @__PURE__ */ jsxs("div", {
-							className: "mt-4 flex items-center gap-2",
-							children: [
-								/* @__PURE__ */ jsxs("label", {
-									className: "relative min-w-0 flex-1",
-									children: [/* @__PURE__ */ jsx(Search, { className: "pointer-events-none absolute top-3.5 left-3 size-4 text-mist" }), /* @__PURE__ */ jsx("input", {
-										value: moveQuery,
-										onChange: (event) => setMoveQuery(event.target.value),
-										placeholder: "搜尋",
-										"aria-label": "搜尋資料夾",
-										className: "h-11 w-full rounded-lg border border-line bg-ink pr-3 pl-9 text-sm outline-none"
-									})]
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-11 shrink-0 rounded-lg border border-line px-4 text-sm",
-									onClick: () => setMoveOpen(false),
-									children: "取消"
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-11 shrink-0 rounded-lg glass-select px-4 text-sm font-semibold text-brass disabled:opacity-40",
-									disabled: moveBusy || ((view === "folder" || inPinsFolder) && (moveCrumbs[moveCrumbs.length - 1]?.id ?? "") === here),
-									onClick: () => void confirmMove(),
-									children: "移到這裡"
-								})
-							]
-						})
-					]
-				})
+			/* @__PURE__ */ jsx(CarryBadge, {}),
+			moveOpen ? /* @__PURE__ */ jsx(MoveDialog, {
+				ids: moveIds,
+				currentParentId: here,
+				inCurrentFolder: view === "folder" || inPinsFolder,
+				defaultSort: defaultSort || "new",
+				noteAuth,
+				onClose: closeMove,
+				onConfirm: confirmMove
 			}) : null,
 			open?.localPlay ? /* @__PURE__ */ jsxs("div", {
 				className: "fixed inset-0 z-40 grid place-items-center bg-ink/80 p-4",
@@ -5025,67 +4927,13 @@ export function Library() {
 					children: /* @__PURE__ */ jsx(X, {})
 				}), /* @__PURE__ */ jsx(Suspense, { fallback: null, children: /* @__PURE__ */ jsx(PhotoFrame, { file: photo }) })]
 			}) : null,
-			tagDetail ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
-				role: "dialog",
-				"aria-modal": "true",
-				children: (() => {
-					const detailTag = tagDetail.kind === "tag" ? tagBook.tags.find((tag) => tag.id === tagDetail.id) : null;
-					const detailType = tagDetail.kind === "type" ? tagBook.types.find((type) => type.id === tagDetail.id) : tagBook.types.find((type) => type.id === detailTag?.typeId);
-					if (!detailType && !detailTag) return null;
-					const filmCount = detailTag ? tagBook.films.filter((film) => film.tagIds.includes(detailTag.id)).length : tagBook.films.filter((film) => film.tagIds.some((id) => tagBook.tags.some((tag) => tag.id === id && tag.typeId === tagDetail.id))).length;
-					return /* @__PURE__ */ jsxs("form", {
-						className: "w-full max-w-sm rounded-card border border-line bg-panel p-5",
-						onSubmit: (event) => {
-							event.preventDefault();
-							saveTagDetail();
-						},
-						children: [
-							/* @__PURE__ */ jsxs("div", {
-								className: "mb-3 flex items-center justify-between gap-3",
-								children: [/* @__PURE__ */ jsx("h2", {
-									className: "font-display text-2xl",
-									children: tagDetail.kind === "type" ? "類型詳情" : "標籤詳情"
-								}), /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "grid size-11 place-items-center",
-									"aria-label": "關閉",
-									onClick: () => setTagDetail(null),
-									children: /* @__PURE__ */ jsx(X, {})
-								})]
-							}),
-							detailTag ? /* @__PURE__ */ jsxs("p", {
-								className: "mb-3 text-sm text-mist",
-								children: ["類型 ", detailType?.name || ""]
-							}) : null,
-							/* @__PURE__ */ jsx("input", {
-								autoFocus: true,
-								value: renameValue,
-								onChange: (event) => setRenameValue(event.target.value),
-								"aria-label": tagDetail.kind === "type" ? "類型名稱" : "標籤名稱",
-								className: "h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm"
-							}),
-							/* @__PURE__ */ jsxs("p", {
-								className: "mt-3 text-sm text-mist",
-								children: [filmCount, " 部影片", tagDetail.kind === "type" ? "。刪除類型會一併刪掉下面的標籤。" : ""]
-							}),
-							/* @__PURE__ */ jsx(LibraryNote, { className: "mt-2 text-sm text-danger" }),
-							/* @__PURE__ */ jsxs("div", {
-								className: "mt-4 flex justify-end gap-2",
-								children: [/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "h-11 rounded-lg px-3 text-sm text-danger",
-									onClick: deleteTagDetail,
-									children: tagDetail.kind === "type" ? "刪除類型" : "刪除標籤"
-								}), /* @__PURE__ */ jsx("button", {
-									type: "submit",
-									className: "h-11 rounded-lg glass-select px-4 text-sm font-semibold text-brass",
-									children: "儲存名稱"
-								})]
-							})
-						]
-					});
-				})()
+			tagDetail ? /* @__PURE__ */ jsx(TagDetailDialog, {
+				detail: tagDetail,
+				tagBook,
+				noteSlot: /* @__PURE__ */ jsx(LibraryNote, { className: "mt-2 text-sm text-danger" }),
+				onSave: saveTagDetail,
+				onDelete: deleteTagDetail,
+				onClose: closeTagDetail
 			}) : null,
 			typePick ? /* @__PURE__ */ jsx("div", {
 				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4",
@@ -5311,84 +5159,15 @@ export function Library() {
 					]
 				})
 			}) : null,
-			drawer ? /* @__PURE__ */ jsxs("div", {
-				className: `drawer-veil fixed inset-0 z-30 flex justify-end bg-ink/70 ${drawerOn ? "is-on" : ""}`,
-				role: "dialog",
-				"aria-modal": "true",
-				children: [/* @__PURE__ */ jsx("button", {
-					type: "button",
-					className: "hidden flex-1 sm:block",
-					"aria-label": "關閉",
-					onClick: () => setMenu(null)
-				}), /* @__PURE__ */ jsxs("aside", {
-					className: `drawer-sheet h-full w-full overflow-y-auto border-l border-line bg-panel p-5 sm:max-w-md ${drawerOn ? "is-on" : ""}`,
-					children: [
-						/* @__PURE__ */ jsxs("div", {
-							className: "mb-4 flex items-center justify-between",
-							children: [/* @__PURE__ */ jsx("h2", {
-								className: "font-display text-2xl",
-								children: "分享"
-							}), /* @__PURE__ */ jsx("button", {
-								type: "button",
-								className: "grid size-11 place-items-center",
-								"aria-label": "關閉",
-								onClick: () => setMenu(null),
-								children: /* @__PURE__ */ jsx(X, {})
-							})]
-						}),
-						drawer === "share" ? /* @__PURE__ */ jsxs("div", {
-							className: "space-y-3",
-							children: [
-								/* @__PURE__ */ jsx("textarea", {
-									value: shareLink,
-									onChange: (event) => setShareLink(event.target.value),
-									placeholder: "貼上分享連結",
-									className: "h-24 w-full rounded-lg border border-line bg-ink p-3 text-sm"
-								}),
-								/* @__PURE__ */ jsx("input", {
-									value: sharePass,
-									onChange: (event) => setSharePass(event.target.value),
-									placeholder: "提取碼（如有）",
-									className: "h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm"
-								}),
-								shareError ? /* @__PURE__ */ jsx("p", {
-									className: "text-sm text-danger",
-									children: shareError
-								}) : null,
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									disabled: shareBusy,
-									onClick: () => void openShare(),
-									className: "h-11 rounded-lg glass-select px-4 font-semibold text-brass",
-									children: shareBusy ? "打開中" : "打開"
-								}),
-								shareSession ? /* @__PURE__ */ jsxs("div", {
-									className: "space-y-3",
-									children: [/* @__PURE__ */ jsx("button", {
-										type: "button",
-										className: "text-sm text-brass",
-										onClick: () => void saveShare(shareSession.files.map((file) => file.id)),
-										children: "全部儲存"
-									}), shareSession.files.map((file) => /* @__PURE__ */ jsxs("div", {
-										className: "flex items-center justify-between gap-2 border-t border-line py-2",
-										children: [/* @__PURE__ */ jsx("button", {
-											type: "button",
-											className: "min-w-0 truncate text-left text-sm",
-											onClick: () => setOpen(file),
-											children: file.name
-										}), /* @__PURE__ */ jsx("button", {
-											type: "button",
-											className: "h-9 shrink-0 text-sm text-brass",
-											onClick: () => void saveShare([file.id]),
-											children: "儲存"
-										})]
-									}, file.id))]
-								}) : null
-							]
-						}) : null
-					]
-				})]
-			}) : null
+			/* @__PURE__ */ jsx(ShareDrawer, {
+				open: menu === "share",
+				trigger: shareTrigger,
+				noteAuth,
+				onNote: setNote,
+				onOpenFile: openShareFile,
+				onSaveFiles: saveShareFiles,
+				onClose: closeShare
+			})
 		]
 	});
 }
