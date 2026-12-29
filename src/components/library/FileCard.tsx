@@ -22,6 +22,7 @@ export type FileCardBridge = {
   onCardDoubleClick: (event: MouseEvent<HTMLButtonElement>, file: LibraryFile) => void;
   onCardContextMenu: (event: MouseEvent<HTMLElement>, file: LibraryFile) => void;
   onPrefetch: (file: LibraryFile) => void;
+  onPrefetchCancel?: (file: LibraryFile) => void;
   onNamePointerDown: (event: PointerEvent<HTMLDivElement>, file: LibraryFile) => void;
   onNameContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
   onNameClick: (event: MouseEvent<HTMLDivElement>, file: LibraryFile) => void;
@@ -141,7 +142,9 @@ export const FileCard = memo(function FileCard({
         onClick={(event) => bridge.current?.onCardClick(event, file)}
         onDoubleClick={(event) => bridge.current?.onCardDoubleClick(event, file)}
         onMouseEnter={() => bridge.current?.onPrefetch(file)}
+        onMouseLeave={() => bridge.current?.onPrefetchCancel?.(file)}
         onFocus={() => bridge.current?.onPrefetch(file)}
+        onBlur={() => bridge.current?.onPrefetchCancel?.(file)}
       >
         <div className="relative aspect-video bg-panel-2">
           {file.kind === "drive#folder" ? (

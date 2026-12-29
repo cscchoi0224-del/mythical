@@ -753,8 +753,36 @@ async function downloadFor(creds, fileId) {
 		mediaId: mediaIdOf(fetched.body)
 	};
 }
-async function originalFor(creds, fileId) {
-	const played = await fetchFile(creds, fileId, "PLAY");
+const ORIGINAL_CACHE_TTL_MS = 3 * 60 * 1000;
+const ORIGINAL_CACHE_MAX = 300;
+const originalCache = /* @__PURE__ */ new Map();
+const originalInFlight = /* @__PURE__ */ new Map();
+
+function readOriginalCache(key) {
+	const entry = originalCache.get(key);
+	if (!entry) return null;
+	if (entry.expiresAt <= Date.now()) {
+		originalCache.delete(key);
+		return null;
+	}
+	originalCache.delete(key);
+	originalCache.set(key, entry);
+	return entry.value;
+}
+
+function writeOriginalCache(key, value) {
+	if (!value?.url) return;
+	originalCache.delete(key);
+	originalCache.set(key, { value, expiresAt: Date.now() + ORIGINAL_CACHE_TTL_MS });
+	while (originalCache.size > ORIGINAL_CACHE_MAX) {
+		const oldest = originalCache.keys().next();
+		if (oldest.done) break;
+		originalCache.delete(oldest.value);
+	}
+}
+
+async function originalForFresh(creds, fileId) {
+	const played = await fetchFile(creds, fileId, "PLAY", { skipThumb: true });
 	if ("ok" in played) {
 		if (played.code === "auth" || played.code === "captcha") return played;
 	} else {
@@ -767,7 +795,7 @@ async function originalFor(creds, fileId) {
 		};
 		creds = played.creds;
 	}
-	const fetched = await fetchFile(creds, fileId, "FETCH");
+	const fetched = await fetchFile(creds, fileId, "FETCH", { skipThumb: true });
 	if ("ok" in fetched) {
 		if (fetched.code === "auth" || fetched.code === "captcha") return fetched;
 		return {
@@ -786,6 +814,29 @@ async function originalFor(creds, fileId) {
 		gcid: fileGcid(fetched.body),
 		mediaId: mediaIdOf(fetched.body)
 	};
+}
+
+async function originalFor(creds, fileId) {
+	const key = `${creds?.userId || creds?.deviceId || "anon"}:${fileId}`;
+	const cached = readOriginalCache(key);
+	if (cached) return { creds, ...cached };
+	const existing = originalInFlight.get(key);
+	if (existing) {
+		const shared = await existing;
+		if (shared && !("ok" in shared) && shared.url) return { ...shared, creds: shared.creds || creds };
+		return shared;
+	}
+	const job = originalForFresh(creds, fileId).then((res) => {
+		if (res && !("ok" in res) && res.url) {
+			const { creds: _ignored, ...pure } = res;
+			writeOriginalCache(key, pure);
+		}
+		return res;
+	}).finally(() => {
+		if (originalInFlight.get(key) === job) originalInFlight.delete(key);
+	});
+	originalInFlight.set(key, job);
+	return job;
 }
 async function originalLinks(input) {
 	const ready = await ensureAccess(input.creds);
@@ -1442,8 +1493,8 @@ async function fileThumb(input) {
 	}
 	return { ok: true, thumbnailLink: "", creds };
 }
-async function fetchFile(creds, fileId, usage) {
-	const params = { thumbnail_size: "SIZE_LARGE" };
+async function fetchFile(creds, fileId, usage, opts) {
+	const params = opts?.skipThumb ? {} : { thumbnail_size: "SIZE_LARGE" };
 	if (usage) params.usage = usage;
 	return driveGet(creds, `/drive/v1/files/${encodeURIComponent(fileId)}`, `GET:/drive/v1/files/${fileId}`, params);
 }

@@ -70,6 +70,7 @@ type DesktopBridge = {
   desktop?: boolean;
   play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
   playMore?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string }>;
+  warm?: (body?: Partial<DesktopPlayBody>) => Promise<{ ok?: boolean }>;
   setVolume?: (value: number) => Promise<{ ok?: boolean; volume?: number }>;
   playEmbed?: (body: DesktopPlayBody & { rect: { x: number; y: number; width: number; height: number } }) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
   placeEmbed?: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok?: boolean }>;
@@ -124,8 +125,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.37";
-export const APP_BUILD = "277";
+export const APP_VERSION = "8.38";
+export const APP_BUILD = "278";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;
@@ -191,7 +192,9 @@ export function bindPlayerDock(open: (title: string) => Promise<DockRect | null>
 
 function savedVolume() {
   try {
-    const level = Math.round(Number(localStorage.getItem("phoenix-volume")));
+    const raw = localStorage.getItem("phoenix-volume");
+    if (raw === null || raw === "") return 100;
+    const level = Math.round(Number(raw));
     if (!Number.isFinite(level)) return 100;
     return Math.max(0, Math.min(130, level));
   } catch {
@@ -206,10 +209,20 @@ export function desktopSetVolume(value: number) {
   return set ? set(level) : Promise.resolve(null);
 }
 
+let embedActive = false;
+
+export function desktopWarm(body?: Partial<DesktopPlayBody>) {
+  const warm = desktopBridge()?.warm;
+  return warm ? warm(body ? { ...body, volume: body.volume ?? savedVolume() } : undefined) : Promise.resolve(null);
+}
+
 export async function desktopPlay(body: DesktopPlayBody) {
   const bridge = desktopBridge();
   shutDock();
-  if (bridge?.closeEmbed) await bridge.closeEmbed();
+  if (embedActive && bridge?.closeEmbed) {
+    embedActive = false;
+    await bridge.closeEmbed();
+  }
   return bridge?.play ? bridge.play({ ...body, volume: body.volume ?? savedVolume() }) : null;
 }
 
@@ -224,14 +237,30 @@ export async function desktopPlayEmbedded(body: DesktopPlayBody) {
     try {
       const rect = await openDock(body.titles?.[0] || "影片");
       if (rect && rect.width >= 80 && rect.height >= 45) {
+        embedActive = true;
         const embedded = await bridge.playEmbed({ ...body, rect });
         if (embedded?.ok) return embedded;
+        embedActive = false;
       }
-    } catch { /* 嵌不進去就用全螢幕 */ }
+    } catch {
+      embedActive = false;
+    }
     shutDock();
-    if (bridge.closeEmbed) await bridge.closeEmbed();
+    if (bridge.closeEmbed) {
+      embedActive = false;
+      await bridge.closeEmbed();
+    }
   }
   return bridge?.play ? bridge.play(body) : null;
+}
+
+function encodeBase64Chunk(slice: Uint8Array) {
+  let text = "";
+  const step = 0x8000;
+  for (let i = 0; i < slice.length; i += step) {
+    text += String.fromCharCode(...slice.subarray(i, Math.min(slice.length, i + step)));
+  }
+  return btoa(text);
 }
 
 export async function desktopPlayBlob(
@@ -246,16 +275,28 @@ export async function desktopPlayBlob(
   const started = await bridge.playLocalStart({ name: `telegram${ext}`, title });
   if (!started?.ok || !started.id) return started ?? { ok: false, message: "沒有開始寫入。" };
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  const size = 512 * 1024;
+  const size = 2 * 1024 * 1024;
+  let useBase64 = false;
   for (let offset = 0; offset < bytes.length; offset += size) {
     const slice = bytes.subarray(offset, Math.min(bytes.length, offset + size));
-    let text = "";
-    const step = 0x8000;
-    for (let i = 0; i < slice.length; i += step) {
-      text += String.fromCharCode(...slice.subarray(i, Math.min(slice.length, i + step)));
+    let stepResult = await bridge.playLocalChunk({
+      id: started.id,
+      bytes: useBase64 ? encodeBase64Chunk(slice) : slice,
+    });
+    if (!stepResult?.ok && !useBase64 && stepResult?.message === "影片片段不對。") {
+      useBase64 = true;
+      stepResult = await bridge.playLocalChunk({
+        id: started.id,
+        bytes: encodeBase64Chunk(slice),
+      });
     }
-    const stepResult = await bridge.playLocalChunk({ id: started.id, bytes: btoa(text) });
     if (!stepResult?.ok) return stepResult ?? { ok: false, message: "寫入中斷。" };
   }
-  return bridge.playLocalFinish({ ...options, id: started.id, urls: [], titles: [title], fresh: true });
+  return bridge.playLocalFinish({
+    ...options,
+    id: started.id,
+    urls: [],
+    titles: [title],
+    fresh: options.fresh === true,
+  });
 }

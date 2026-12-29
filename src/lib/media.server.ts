@@ -47,7 +47,34 @@ function privateHost(hostname: string) {
   return parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) && parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31;
 }
 
-async function follow(target: string, init: RequestInit, hops = 0): Promise<Response> {
+const REDIRECT_TTL_MS = 4 * 60 * 1000;
+const REDIRECT_CACHE_MAX = 200;
+const redirectCache = new Map<string, { url: string; expiresAt: number }>();
+
+function cachedRedirect(target: string) {
+  const entry = redirectCache.get(target);
+  if (!entry) return "";
+  if (entry.expiresAt <= Date.now()) {
+    redirectCache.delete(target);
+    return "";
+  }
+  redirectCache.delete(target);
+  redirectCache.set(target, entry);
+  return entry.url;
+}
+
+function rememberRedirect(target: string, finalUrl: string) {
+  if (!target || !finalUrl || target === finalUrl) return;
+  redirectCache.delete(target);
+  redirectCache.set(target, { url: finalUrl, expiresAt: Date.now() + REDIRECT_TTL_MS });
+  while (redirectCache.size > REDIRECT_CACHE_MAX) {
+    const oldest = redirectCache.keys().next();
+    if (oldest.done) break;
+    redirectCache.delete(oldest.value);
+  }
+}
+
+async function followFresh(target: string, init: RequestInit, hops = 0, origin = target): Promise<Response> {
   if (hops > 3) return new Response("too many redirects", { status: 502 });
   const parsed = parseHttps(target);
   if (!parsed || privateHost(parsed.hostname)) return new Response("host not allowed", { status: 400 });
@@ -56,9 +83,33 @@ async function follow(target: string, init: RequestInit, hops = 0): Promise<Resp
   if (upstream.status >= 300 && upstream.status < 400) {
     const next = upstream.headers.get("location");
     if (!next) return new Response("bad redirect", { status: 502 });
-    return follow(new URL(next, parsed).toString(), init, hops + 1);
+    return followFresh(new URL(next, parsed).toString(), init, hops + 1, origin);
+  }
+  if (hops > 0 && (upstream.status === 200 || upstream.status === 206)) {
+    rememberRedirect(origin, parsed.toString());
   }
   return upstream;
+}
+
+async function follow(target: string, init: RequestInit): Promise<Response> {
+  const initial = parseHttps(target);
+  if (!initial || privateHost(initial.hostname) || !allowed(initial.hostname)) {
+    return new Response("host not allowed", { status: 400 });
+  }
+  const hit = cachedRedirect(target);
+  if (hit) {
+    const parsedHit = parseHttps(hit);
+    if (parsedHit && !privateHost(parsedHit.hostname)) {
+      try {
+        const direct = await fetch(parsedHit, { ...init, redirect: "manual" });
+        if (direct.status === 200 || direct.status === 206) return direct;
+      } catch {
+        /* cached hop failed — fall back to full redirect chain */
+      }
+    }
+    redirectCache.delete(target);
+  }
+  return followFresh(target, init, 0, target);
 }
 
 const pikpakHeaders = {

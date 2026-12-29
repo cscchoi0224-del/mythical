@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Captions, X } from "lucide-react";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { pikpakDetail, pikpakShareFile } from "@/lib/pikpak/fns";
+import { setCachedCloudLinks } from "@/lib/pikpak/link-cache";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
 import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
@@ -87,6 +88,23 @@ export function FilmSheet({
       if (result.file) setDetail({ ...file, ...result.file, name: result.file.name || file.name });
       const next = result.choices ?? [];
       setChoices(next);
+      if (!share && next.length) {
+        const origins = next.filter((choice) => choice.origin && choice.url);
+        const list = origins.length ? origins : next.filter((choice) => choice.url).slice(0, 1);
+        if (list.length) {
+          const gcid = result.file?.hash || file.hash || "";
+          setCachedCloudLinks(
+            creds.userId || "",
+            file.id,
+            list.map((choice) => ({
+              id: file.id,
+              url: choice.url,
+              gcid,
+              mediaId: choice.id && choice.id !== "fetch" ? choice.id : file.id,
+            })),
+          );
+        }
+      }
       const origin = next.find((choice) => choice.origin) ?? next.find((choice) => choice.browserSafe) ?? next[0];
       setPicked(origin?.id ?? "");
       setBusy(false);

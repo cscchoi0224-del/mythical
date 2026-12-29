@@ -50,16 +50,50 @@ function sameToken(given) {
   return crypto.timingSafeEqual(left, right);
 }
 
+const httpsAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  maxSockets: 24,
+  maxFreeSockets: 8,
+});
+
+const REDIRECT_TTL_MS = 4 * 60 * 1000;
+const REDIRECT_CACHE_MAX = 200;
+const redirectCache = new Map();
+
+function cachedRedirect(target) {
+  const entry = redirectCache.get(target);
+  if (!entry) return "";
+  if (entry.expiresAt <= Date.now()) {
+    redirectCache.delete(target);
+    return "";
+  }
+  redirectCache.delete(target);
+  redirectCache.set(target, entry);
+  return entry.url;
+}
+
+function rememberRedirect(target, finalUrl) {
+  if (!target || !finalUrl || target === finalUrl) return;
+  redirectCache.delete(target);
+  redirectCache.set(target, { url: finalUrl, expiresAt: Date.now() + REDIRECT_TTL_MS });
+  while (redirectCache.size > REDIRECT_CACHE_MAX) {
+    const oldest = redirectCache.keys().next();
+    if (oldest.done) break;
+    redirectCache.delete(oldest.value);
+  }
+}
+
 function request(target, headers) {
   return new Promise((resolve, reject) => {
-    const req = https.request(target, { method: "GET", headers }, (res) => resolve(res));
+    const req = https.request(target, { method: "GET", headers, agent: httpsAgent }, (res) => resolve(res));
     req.setTimeout(20000, () => req.destroy(new Error("轉發逾時。")));
     req.on("error", reject);
     req.end();
   });
 }
 
-async function follow(target, headers, hops = 0) {
+async function followFresh(target, headers, hops = 0, origin = target) {
   if (hops > 3) throw new Error("too many redirects");
   const parsed = hops === 0 ? safeTarget(target) : (() => {
     try { return new URL(target); } catch { return null; }
@@ -71,9 +105,34 @@ async function follow(target, headers, hops = 0) {
     const next = upstream.headers.location;
     upstream.resume();
     if (!next) throw new Error("bad redirect");
-    return follow(new URL(next, parsed).toString(), headers, hops + 1);
+    return followFresh(new URL(next, parsed).toString(), headers, hops + 1, origin);
+  }
+  if (hops > 0 && (upstream.statusCode === 200 || upstream.statusCode === 206)) {
+    rememberRedirect(origin, parsed.toString());
   }
   return upstream;
+}
+
+async function follow(target, headers) {
+  const initial = safeTarget(target);
+  if (!initial) throw new Error("host not allowed");
+  const key = initial.toString();
+  const hit = cachedRedirect(key);
+  if (hit) {
+    let parsedHit = null;
+    try { parsedHit = new URL(hit); } catch { parsedHit = null; }
+    if (parsedHit && parsedHit.protocol === "https:" && !privateHost(parsedHit.hostname)) {
+      try {
+        const direct = await request(parsedHit, headers);
+        if (direct.statusCode === 200 || direct.statusCode === 206) return direct;
+        direct.resume();
+      } catch {
+        /* fall back to fresh redirect chain */
+      }
+    }
+    redirectCache.delete(key);
+  }
+  return followFresh(key, headers, 0, key);
 }
 
 const VIDEO_TYPE = {
@@ -277,6 +336,8 @@ function stopMediaProxy() {
   server = null;
   token = "";
   boundPort = 0;
+  redirectCache.clear();
+  try { httpsAgent.destroy(); } catch { /* already closed */ }
   if (current) current.close();
 }
 

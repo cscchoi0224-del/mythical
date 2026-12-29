@@ -160,8 +160,9 @@ import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbNames, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
-import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate } from "@/lib/desktop";
+import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate, desktopWarm } from "@/lib/desktop";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
+import { clearLinkCaches, invalidateCloudLinks, invalidateOnlineStream, prefetchCloudLink, prefetchOnlineLink, resolveCloudLink, resolveOnlineLink, setCachedCloudLinks } from "@/lib/pikpak/link-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
@@ -634,7 +635,40 @@ export function Library() {
 	const coverPool = useRef(/* @__PURE__ */ new Map());
 	const quotaRef = useRef(null);
 	const clickTimer = useRef(null);
+	const clickTarget = useRef("");
+	const hoverLinkTimer = useRef(null);
 	const detailPlayAt = useRef(0);
+	useEffect(() => {
+		clearLinkCaches();
+	}, [credsUser]);
+	useEffect(() => {
+		if (!desktopBridge()?.warm) return;
+		const payloadOf = () => ({ ...picturePayload(), theme: useShelf.getState().theme });
+		let lastSig = JSON.stringify(payloadOf());
+		void desktopWarm(payloadOf());
+		let timer = 0;
+		const unsub = useShelf.subscribe(() => {
+			const next = payloadOf();
+			const sig = JSON.stringify(next);
+			if (sig === lastSig) return;
+			lastSig = sig;
+			if (timer) window.clearTimeout(timer);
+			timer = window.setTimeout(() => {
+				timer = 0;
+				void desktopWarm(payloadOf());
+			}, 350);
+		});
+		return () => {
+			if (timer) window.clearTimeout(timer);
+			unsub();
+		};
+	}, []);
+	useEffect(() => () => {
+		if (hoverLinkTimer.current) {
+			window.clearTimeout(hoverLinkTimer.current);
+			hoverLinkTimer.current = null;
+		}
+	}, []);
 	const skipOpen = useRef(false);
 	const marqueeMoved = useRef(false);
 	const scrollerRef = useRef(null);
@@ -3435,13 +3469,48 @@ export function Library() {
 		setQuery(code);
 		setHomeLane("all");
 	}, []);
+	function fetchCloudOriginals(fileId, interactive) {
+		const creds = useShelf.getState().creds;
+		if (!creds || !fileId) return Promise.resolve({ ok: false, links: [] });
+		return resolveCloudLink(creds.userId || "", fileId, async () => {
+			const latest = useShelf.getState().creds ?? creds;
+			const result = await pikpakOriginals({ data: {
+				creds: latest,
+				fileIds: [fileId]
+			} });
+			if (interactive) noteAuth(result);
+			else if (result?.ok && result.creds) setCreds(result.creds);
+			return result;
+		});
+	}
+	function warmVideoLink(file) {
+		if (!file || file.kind === "drive#folder") return;
+		if (file.online) {
+			if (file.stream || !file.pageUrl || !desktopBridge()?.onlineResolve) return;
+			prefetchOnlineLink(file.pageUrl, () => desktopBridge().onlineResolve(file.pageUrl));
+			return;
+		}
+		if (file.local || file.localPath || file.localFile || !isVideo(file)) return;
+		const creds = useShelf.getState().creds;
+		if (!creds || !file.id) return;
+		prefetchCloudLink(creds.userId || "", file.id, async () => {
+			const latest = useShelf.getState().creds ?? creds;
+			const result = await pikpakOriginals({ data: {
+				creds: latest,
+				fileIds: [file.id]
+			} });
+			if (result?.ok && result.creds) setCreds(result.creds);
+			return result;
+		});
+	}
 	async function playOnline(file, where = "window") {
 		let stream = file.stream || "";
 		let cover = "";
 		if (!stream && file.pageUrl && desktopBridge()?.onlineResolve) {
-			const result = await desktopBridge().onlineResolve(file.pageUrl);
+			const result = await resolveOnlineLink(file.pageUrl, () => desktopBridge().onlineResolve(file.pageUrl));
 			stream = result?.stream || "";
 			cover = result?.cover || "";
+			if (!stream) invalidateOnlineStream(file.pageUrl);
 		}
 		if (stream || cover) {
 			setHomeOnline((current) => current.map((item) => item.id === file.id ? { ...item, stream: stream || item.stream, thumbnailLink: cover || item.thumbnailLink } : item));
@@ -3526,12 +3595,9 @@ export function Library() {
 		}
 		const creds = useShelf.getState().creds;
 		if (!creds) return;
-		const result = await pikpakOriginals({ data: {
-			creds,
-			fileIds: [file.id]
-		} });
-		noteAuth(result);
+		const result = await fetchCloudOriginals(file.id, true);
 		if (!result.ok || !result.links?.length) {
+			invalidateCloudLinks(creds.userId || "", file.id);
 			setNote(result.message || "沒有拿到原檔直鏈。");
 			return;
 		}
@@ -3595,18 +3661,27 @@ export function Library() {
 			openItem(file);
 			return;
 		}
-		if (clickTimer.current) {
+		if (clickTimer.current && clickTarget.current === file.id) {
 			window.clearTimeout(clickTimer.current);
 			clickTimer.current = null;
+			clickTarget.current = "";
 			openInDetail(file);
 			return;
 		}
+		if (clickTimer.current) {
+			window.clearTimeout(clickTimer.current);
+			clickTimer.current = null;
+		}
+		clickTarget.current = file.id;
+		// Start resolving video stream link immediately during the short double-click window so single-click play & double-click detail both benefit.
+		if (isVideo(file) || file.online) warmVideoLink(file);
 		clickTimer.current = window.setTimeout(() => {
 			clickTimer.current = null;
+			clickTarget.current = "";
 			if (isImage(file)) setPhoto(file);
 			else if (isVideo(file) || file.online) playFile(file);
 			else openItem(file);
-		}, 500);
+		}, 220);
 	}
 	function tagsOn(file) {
 		const key = filmKey(file);
@@ -3651,6 +3726,7 @@ export function Library() {
 		if (clickTimer.current) {
 			window.clearTimeout(clickTimer.current);
 			clickTimer.current = null;
+			clickTarget.current = "";
 		}
 		if (file.kind === "drive#folder") return;
 		openInDetail(file);
@@ -3734,28 +3810,53 @@ export function Library() {
 		}
 		const queue = mode === "shuffle" ? videos.slice().sort(() => Math.random() - .5).slice(0, 80) : videos;
 		if (queue[0]?.online) {
-			const ready = [];
-			for (const file of queue.slice(0, 12)) {
+			const batch = queue.slice(0, 12);
+			let firstReady = null;
+			let firstIndex = -1;
+			for (let i = 0; i < batch.length; i += 1) {
+				const file = batch[i];
 				if (file.stream) {
-					ready.push(file);
-					continue;
+					firstReady = file;
+					firstIndex = i;
+					break;
 				}
 				if (!file.pageUrl || !desktopBridge()?.onlineResolve) continue;
-				const result = await desktopBridge().onlineResolve(file.pageUrl);
-				if (result?.stream) ready.push({ ...file, stream: result.stream });
+				const result = await resolveOnlineLink(file.pageUrl, () => desktopBridge().onlineResolve(file.pageUrl));
+				if (result?.stream) {
+					firstReady = { ...file, stream: result.stream };
+					firstIndex = i;
+					break;
+				}
 			}
-			if (!ready.length) {
+			if (!firstReady) {
 				setNote("這部線上影片還沒有拿到直鏈。");
 				return;
 			}
+			const pic = picturePayload();
 			const local = await desktopPlay({
-				urls: ready.map((file) => file.stream),
-				titles: ready.map((file) => file.name),
-				referrer: ready[0].pageUrl,
+				urls: [firstReady.stream],
+				titles: [firstReady.name],
+				referrer: firstReady.pageUrl,
 				theme,
-				...picturePayload()
+				...pic
 			});
 			setNote(local?.ok ? "" : local?.message || "沒有打開。");
+			if (!local?.ok) return;
+			for (let i = firstIndex + 1; i < batch.length; i += 1) {
+				const file = batch[i];
+				let stream = file.stream || "";
+				if (!stream && file.pageUrl && desktopBridge()?.onlineResolve) {
+					const result = await resolveOnlineLink(file.pageUrl, () => desktopBridge().onlineResolve(file.pageUrl));
+					stream = result?.stream || "";
+				}
+				if (!stream) continue;
+				await desktopPlayMore({
+					urls: [stream],
+					titles: [file.name],
+					referrer: file.pageUrl,
+					...pic
+				});
+			}
 			return;
 		}
 		if (view === "local" || queue[0]?.localPath || queue[0]?.localFile) {
@@ -3795,26 +3896,38 @@ export function Library() {
 		}
 		const titleOf = (link) => queue.find((file) => file.id === link.id)?.name ?? "影片";
 		const pullLinks = async (fileIds) => {
+			if (!fileIds.length) return { ok: true, message: "", links: [] };
 			const result = await pikpakOriginals({ data: {
 				creds: useShelf.getState().creds ?? creds,
 				fileIds
 			} });
 			noteAuth(result);
 			if (!result.ok) return { ok: false, message: result.message || "沒有拿到任何原檔直鏈。", links: [] };
-			return { ok: true, links: (result.links ?? []).filter((link) => link?.id && link.url) };
+			const valid = (result.links ?? []).filter((link) => link?.id && link.url);
+			const uid = (useShelf.getState().creds ?? creds)?.userId || "";
+			for (const link of valid) setCachedCloudLinks(uid, link.id, [link]);
+			return { ok: true, message: "", links: valid };
 		};
 		const orderOfIds = (fileIds, links) => fileIds.map((id) => links.find((link) => link.id === id)).filter(Boolean);
-		const first = await pullLinks(ids.slice(0, 8));
-		const opened = orderOfIds(ids.slice(0, 8), first.links);
+		// Resolve the first track immediately (reusing hover/client cache if warm) so playback starts without waiting for 8 tracks.
+		const headResult = await fetchCloudOriginals(ids[0], true);
+		let opened = headResult.ok && headResult.links?.length ? [headResult.links[0]] : [];
+		let restStart = 1;
 		if (!opened.length) {
-			setNote(first.message || "沒有拿到任何原檔直鏈。");
-			return;
+			const fallbackBatch = await pullLinks(ids.slice(1, 8));
+			opened = orderOfIds(ids.slice(1, 8), fallbackBatch.links);
+			restStart = 8;
+			if (!opened.length) {
+				setNote(fallbackBatch.message || headResult.message || "沒有拿到任何原檔直鏈。");
+				return;
+			}
 		}
+		const pic = picturePayload();
 		const payload = {
 			urls: opened.map((link) => link.url),
 			titles: opened.map(titleOf),
 			theme,
-			...picturePayload(),
+			...pic,
 			referrer: "https://mypikpak.com/",
 			ai: await loadAiPlay({
 				creds: useShelf.getState().creds,
@@ -3826,30 +3939,58 @@ export function Library() {
 		};
 		const local = await desktopPlay(payload);
 		if (!local?.ok) {
-			setWebPlay({
-				items: opened.map((link) => ({
-					url: link.url,
-					title: titleOf(link),
-					blob: false,
-					fileId: link.id,
-					gcid: link.gcid || "",
-					mediaId: link.mediaId || ""
-				})),
-				index: 0
-			});
+			const initialItems = opened.map((link) => ({
+				url: link.url,
+				title: titleOf(link),
+				blob: false,
+				fileId: link.id,
+				gcid: link.gcid || "",
+				mediaId: link.mediaId || ""
+			}));
+			const headUrl = initialItems[0]?.url || "";
+			setWebPlay({ items: initialItems, index: 0 });
 			setNote(local?.message || "");
+			if (restStart < Math.min(ids.length, 8)) {
+				const restIds = ids.slice(restStart, 8);
+				void pullLinks(restIds).then((more) => {
+					const extra = orderOfIds(restIds, more.links);
+					if (!extra.length) return;
+					setWebPlay((current) => {
+						if (!current || current.items[0]?.url !== headUrl) return current;
+						return {
+							...current,
+							items: current.items.concat(extra.map((link) => ({
+								url: link.url,
+								title: titleOf(link),
+								blob: false,
+								fileId: link.id,
+								gcid: link.gcid || "",
+								mediaId: link.mediaId || ""
+							})))
+						};
+					});
+				});
+			}
 			return;
 		}
 		setNote("");
-		for (let start = 8; start < ids.length; start += 40) {
-			const more = await pullLinks(ids.slice(start, start + 40));
-			const extra = orderOfIds(ids.slice(start, start + 40), more.links);
-			if (!extra.length) continue;
+		const appendBatch = async (batchIds) => {
+			if (!batchIds.length) return;
+			const more = await pullLinks(batchIds);
+			const extra = orderOfIds(batchIds, more.links);
+			if (!extra.length) return;
 			await desktopPlayMore({
 				urls: extra.map((link) => link.url),
 				titles: extra.map(titleOf),
-				referrer: "https://mypikpak.com/"
+				referrer: "https://mypikpak.com/",
+				...pic
 			});
+		};
+		if (restStart < Math.min(ids.length, 8)) {
+			await appendBatch(ids.slice(restStart, 8));
+		}
+		for (let start = 8; start < ids.length; start += 40) {
+			await appendBatch(ids.slice(start, start + 40));
 		}
 	}
 	const trail = useMemo(() => {
@@ -4051,7 +4192,33 @@ export function Library() {
 			openFileMenu(file, event.clientX, event.clientY);
 		},
 		onPrefetch: (file) => {
-			if (file.kind === "drive#folder" && !file.local) prefetchFolder(file.id);
+			if (file.kind === "drive#folder" && !file.local) {
+				prefetchFolder(file.id);
+				return;
+			}
+			if (hoverLinkTimer.current) {
+				window.clearTimeout(hoverLinkTimer.current);
+				hoverLinkTimer.current = null;
+			}
+			if (file.online && !file.stream && file.pageUrl && desktopBridge()?.onlineResolve) {
+				hoverLinkTimer.current = window.setTimeout(() => {
+					hoverLinkTimer.current = null;
+					warmVideoLink(file);
+				}, 260);
+				return;
+			}
+			if (!file.local && !file.localPath && !file.localFile && isVideo(file)) {
+				hoverLinkTimer.current = window.setTimeout(() => {
+					hoverLinkTimer.current = null;
+					warmVideoLink(file);
+				}, 200);
+			}
+		},
+		onPrefetchCancel: () => {
+			if (hoverLinkTimer.current) {
+				window.clearTimeout(hoverLinkTimer.current);
+				hoverLinkTimer.current = null;
+			}
 		},
 		onNamePointerDown: (event, file) => {
 			event.stopPropagation();

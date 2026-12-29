@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import test from "node:test";
+import {
+  clearLinkCaches,
+  getCachedCloudLinks,
+  getCachedOnlineStream,
+  invalidateCloudLinks,
+  invalidateOnlineStream,
+  prefetchCloudLink,
+  prefetchOnlineLink,
+  resolveCloudLink,
+  resolveOnlineLink,
+  setCachedCloudLinks,
+} from "./link-cache.ts";
+
+const require = createRequire(import.meta.url);
+const mpv = require("../../../desktop/windows/mpv.cjs");
+
+test("resolveCloudLink caches links per user and deduplicates concurrent in-flight requests", async () => {
+  clearLinkCaches();
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const fetcher = async () => {
+    calls += 1;
+    await gate;
+    return { ok: true, links: [{ id: "f1", url: "https://dl.mypikpak.com/download/f1", gcid: "abc" }] };
+  };
+
+  const p1 = resolveCloudLink("u1", "f1", fetcher);
+  const p2 = resolveCloudLink("u1", "f1", fetcher);
+  assert.equal(calls, 1);
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.links?.[0]?.url, "https://dl.mypikpak.com/download/f1");
+
+  // Subsequent hit uses cache without invoking fetcher
+  const r3 = await resolveCloudLink("u1", "f1", fetcher);
+  assert.equal(calls, 1);
+  assert.equal(r3.links?.[0]?.url, "https://dl.mypikpak.com/download/f1");
+
+  // Different user does not share cache
+  assert.equal(getCachedCloudLinks("u2", "f1"), null);
+
+  // Invalidation forces fresh fetch
+  invalidateCloudLinks("u1", "f1");
+  assert.equal(getCachedCloudLinks("u1", "f1"), null);
+});
+
+test("resolveCloudLink does not cache failed responses and expires entries after TTL", async () => {
+  clearLinkCaches();
+  let calls = 0;
+  const fail = await resolveCloudLink("u1", "bad", async () => {
+    calls += 1;
+    return { ok: false, message: "err" };
+  });
+  assert.equal(fail.ok, false);
+  assert.equal(getCachedCloudLinks("u1", "bad"), null);
+
+  const t0 = 1_000_000;
+  setCachedCloudLinks("u1", "f2", [{ id: "f2", url: "https://dl.mypikpak.com/f2" }], t0);
+  assert.equal(getCachedCloudLinks("u1", "f2", t0 + 60_000)?.[0]?.url, "https://dl.mypikpak.com/f2");
+  assert.equal(getCachedCloudLinks("u1", "f2", t0 + 5 * 60_000), null);
+  assert.equal(calls, 1);
+});
+
+test("prefetchCloudLink respects concurrency limit and shares in-flight promise with resolveCloudLink", async () => {
+  clearLinkCaches();
+  const resolvers: Array<() => void> = [];
+  const makeFetcher = (id: string) => () => new Promise<{ ok: boolean; links: { id: string; url: string }[] }>((resolve) => {
+    resolvers.push(() => resolve({ ok: true, links: [{ id, url: `https://dl.mypikpak.com/${id}` }] }));
+  });
+
+  assert.equal(prefetchCloudLink("u1", "a", makeFetcher("a")), true);
+  assert.equal(prefetchCloudLink("u1", "a", makeFetcher("a")), false); // already in-flight
+  assert.equal(prefetchCloudLink("u1", "b", makeFetcher("b")), true);
+  assert.equal(prefetchCloudLink("u1", "c", makeFetcher("c")), false); // capped at 2 concurrent
+
+  const joined = resolveCloudLink("u1", "a", async () => {
+    throw new Error("should reuse in-flight prefetch");
+  });
+  for (const fn of resolvers) fn();
+  const res = await joined;
+  assert.equal(res.ok, true);
+  assert.equal(res.links?.[0]?.url, "https://dl.mypikpak.com/a");
+});
+
+test("resolveOnlineLink & prefetchOnlineLink cache, deduplicate, and invalidate cleanly", async () => {
+  clearLinkCaches();
+  let calls = 0;
+  const url = "https://missav.ws/cn/abc-123";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const started = prefetchOnlineLink(url, async () => {
+    calls += 1;
+    await gate;
+    return { ok: true, stream: "https://surrit.com/uuid/playlist.m3u8", cover: "" };
+  });
+  assert.equal(started, true);
+
+  const playPromise = resolveOnlineLink(url, async () => {
+    calls += 1;
+    return { ok: true, stream: "should-not-run" };
+  });
+  release();
+  const res = await playPromise;
+  assert.equal(calls, 1);
+  assert.equal(res.stream, "https://surrit.com/uuid/playlist.m3u8");
+  assert.equal(getCachedOnlineStream(url)?.stream, "https://surrit.com/uuid/playlist.m3u8");
+
+  invalidateOnlineStream(url);
+  assert.equal(getCachedOnlineStream(url), null);
+});
+
+test("mpv ipcBatch pipelines commands over a single socket, ignores optional errors, and rejects required errors", async () => {
+  const sockPath = path.join(os.tmpdir(), `mythical-ipc-test-${process.pid}-${Date.now()}.sock`);
+  try { fs.unlinkSync(sockPath); } catch { /* clean */ }
+  let connections = 0;
+  const received: Array<{ command: unknown[]; request_id: number }> = [];
+  const server = net.createServer((socket) => {
+    connections += 1;
+    let buf = "";
+    socket.on("data", (chunk) => {
+      buf += chunk.toString();
+      let idx = buf.indexOf("\n");
+      while (idx >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        idx = buf.indexOf("\n");
+        if (!line) continue;
+        const msg = JSON.parse(line) as { command: unknown[]; request_id: number };
+        received.push(msg);
+        if (msg.command[0] === "bad_opt") {
+          socket.write(`${JSON.stringify({ request_id: msg.request_id, error: "property unavailable" })}\n`);
+        } else if (msg.command[0] === "bad_req") {
+          socket.write(`${JSON.stringify({ request_id: msg.request_id, error: "fatal error" })}\n`);
+        } else {
+          socket.write(`${JSON.stringify({ request_id: msg.request_id, error: "success", data: `ok:${msg.command[0]}` })}\n`);
+        }
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+  try {
+    const out = await mpv.ipcBatch([
+      { command: ["set_property", "scale", "lanczos"], optional: true },
+      { command: ["bad_opt", "ignored"], optional: true },
+      ["loadlist", "/tmp/a.m3u", "replace"],
+      { command: ["set_property", "volume", 85], optional: true },
+    ], 1500, sockPath);
+    assert.equal(connections, 1, "all commands should pipeline over a single socket");
+    assert.equal(received.length, 4);
+    assert.equal(out[0], "ok:set_property");
+    assert.equal(out[1], undefined);
+    assert.equal(out[2], "ok:loadlist");
+    assert.equal(out[3], "ok:set_property");
+
+    await assert.rejects(
+      mpv.ipcBatch([["bad_req"]], 1500, sockPath),
+      /fatal error/,
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    try { fs.unlinkSync(sockPath); } catch { /* clean */ }
+  }
+});
+
+test("mpv processKey and runtimeSignature stay stable for identical settings and change when picture settings change", () => {
+  const defaultBody = {
+    pictureRev: 2,
+    nvidiaSr: true,
+    superResolution: true,
+    hdr: false,
+    openHdr: false,
+    interpolate: true,
+    renderer: "gpu-next",
+    gpuApi: "d3d11",
+    deband: "mid",
+    scale: "sharp",
+    shader: "off",
+    fullscreen: true,
+    autoplay: true,
+    closeOnEnd: false,
+    theme: "dark",
+  };
+  assert.equal(mpv.processKey(defaultBody), mpv.processKey({ ...defaultBody, urls: ["https://dl.mypikpak.com/a.mp4"] }));
+  assert.notEqual(mpv.processKey(defaultBody), mpv.processKey({ ...defaultBody, hdr: true }));
+  assert.equal(mpv.runtimeSignature(defaultBody), mpv.runtimeSignature({ ...defaultBody, urls: ["https://dl.mypikpak.com/b.mp4"] }));
+  assert.notEqual(mpv.runtimeSignature(defaultBody), mpv.runtimeSignature({ ...defaultBody, scale: "bilinear" }));
+  assert.notEqual(
+    mpv.headerSignature({ urls: ["https://dl.mypikpak.com/a.mp4"], referrer: "https://mypikpak.com/" }),
+    mpv.headerSignature({ urls: ["https://surrit.com/x/playlist.m3u8"], referrer: "https://missav.ws/cn/abc" }),
+  );
+});
+

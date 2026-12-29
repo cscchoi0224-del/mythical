@@ -31,4 +31,4 @@ local function pump()
   if data.id then write(o.ack, tostring(data.id)) end
 end
 
-mp.add_periodic_timer(0.05, pump)
+mp.add_periodic_timer(0.015, pump)

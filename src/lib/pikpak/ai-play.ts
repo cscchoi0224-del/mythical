@@ -1,9 +1,10 @@
 import type { Creds } from "@/lib/pikpak/types";
+import { desktopBridge } from "@/lib/desktop";
 import { canonicalGcid, normalizeNodeUrl, readAiPref, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
 import { pikpakAiNode } from "@/lib/pikpak/fns";
 import { useShelf } from "@/lib/shelf";
 
-export async function loadAiPlay(input: { creds?: Creds | null; fileId: string; gcid?: string; mediaId?: string; url: string }) {
+export async function loadAiPlay(input: { creds?: Creds | null; fileId: string; gcid?: string; mediaId?: string; url: string; deferNode?: boolean }) {
   const pref = readAiPref();
   const base = {
     mode: pref.mode,
@@ -23,8 +24,9 @@ export async function loadAiPlay(input: { creds?: Creds | null; fileId: string; 
   const gcid = canonicalGcid(input.gcid || "");
   if (!gcid) return { ...base, error: "這部影片沒有 GCID，不能開 AI 字幕。" };
   base.gcid = gcid;
-  // When AI subtitles are off at play-start, don't delay video launch; desktop ai-subs.cjs resolves /subsrelay/v1/node on demand if turned on later.
+  // Don't delay video launch waiting on /subsrelay/v1/node; desktop ai-subs.cjs resolves it asynchronously right after playback starts.
   if (pref.mode === "off") return base;
+  if (input.deferNode !== false && desktopBridge()?.desktop) return base;
   try {
     const node = await pikpakAiNode({ data: { creds: input.creds, gcid } });
     if (node?.creds) {

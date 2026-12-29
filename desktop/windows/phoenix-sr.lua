@@ -49,18 +49,32 @@ local function remove_filter(label)
   if has_label(label) then mp.commandv("vf", "remove", label) end
 end
 
+local function same_shaders(current, list)
+  if current == "" and #list == 0 then return true end
+  local target = table.concat(list, ";")
+  if current == target then return true end
+  local norm_cur = current:gsub("\\", "/"):lower()
+  local norm_tgt = target:gsub("\\", "/"):lower()
+  return norm_cur == norm_tgt
+end
+
 local function apply_shaders()
+  local current = mp.get_property("glsl-shaders") or ""
   if #shaders == 0 then
-    local current = mp.get_property("glsl-shaders") or ""
     if current ~= "" then mp.commandv("change-list", "glsl-shaders", "clr", "") end
     return
   end
-  local current = mp.get_property("glsl-shaders") or ""
+  if same_shaders(current, shaders) then return end
   if current ~= "" then return end
   mp.commandv("change-list", "glsl-shaders", "clr", "")
   for _, file in ipairs(shaders) do
     mp.commandv("change-list", "glsl-shaders", "append", file)
   end
+end
+
+local function set_if_diff(prop, value)
+  if mp.get_property(prop) == value then return end
+  pcall(function() mp.set_property(prop, value) end)
 end
 
 local function add_filter(label, body)
@@ -168,14 +182,14 @@ local function apply()
     return
   end
   if o.hdr == "yes" then
-    mp.set_property("target-colorspace-hint", "yes")
+    set_if_diff("target-colorspace-hint", "yes")
     o.hold = "yes"
   else
-    mp.set_property("target-colorspace-hint", "no")
+    set_if_diff("target-colorspace-hint", "no")
   end
-  pcall(function() mp.set_property("target-prim", "auto") end)
-  pcall(function() mp.set_property("target-trc", "auto") end)
-  pcall(function() mp.set_property("d3d11-output-format", "auto") end)
+  set_if_diff("target-prim", "auto")
+  set_if_diff("target-trc", "auto")
+  set_if_diff("d3d11-output-format", "auto")
   apply_shaders()
   refresh_nvidia()
 end

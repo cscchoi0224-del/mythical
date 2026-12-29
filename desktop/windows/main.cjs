@@ -361,9 +361,66 @@ if (!gotLock) {
       })();
     }, 2500);
     setTimeout(() => {
-      if (!quitting) void warm();
-    }, 3500);
+      if (!quitting) void warm(readWarmPrefs());
+    }, 1800);
   });
+}
+
+function warmPrefsFile() {
+  return path.join(app.getPath("userData"), "mpv-warm-prefs.json");
+}
+
+function readWarmPrefs() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(warmPrefsFile(), "utf8"));
+    return raw && typeof raw === "object" ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let lastSavedWarmSig = "";
+
+function writeWarmPrefs(body) {
+  if (!body || typeof body !== "object") return;
+  const clean = {
+    pictureRev: body.pictureRev ?? 2,
+    nvidiaSr: body.nvidiaSr,
+    superResolution: body.superResolution,
+    nvidiaHdr: body.nvidiaHdr,
+    hdr: body.hdr,
+    openHdr: body.openHdr,
+    dlss5: body.dlss5,
+    dlaa: body.dlaa,
+    dlssNeural: body.dlssNeural,
+    dlssScale: body.dlssScale,
+    dlssPasses: body.dlssPasses,
+    dlssStrength: body.dlssStrength,
+    dlssNetwork: body.dlssNetwork,
+    dlssMask: body.dlssMask,
+    fullscreen: body.fullscreen,
+    sharpen: body.sharpen,
+    sharpenLevel: body.sharpenLevel,
+    denoise: body.denoise,
+    denoiseLevel: body.denoiseLevel,
+    deband: body.deband,
+    closeOnEnd: body.closeOnEnd,
+    autoplay: body.autoplay,
+    interpolate: body.interpolate,
+    renderer: body.renderer,
+    gpuApi: body.gpuApi,
+    scale: body.scale,
+    shader: body.shader,
+    theme: body.theme,
+  };
+  const text = JSON.stringify(clean);
+  if (text === lastSavedWarmSig) return;
+  lastSavedWarmSig = text;
+  try {
+    const file = warmPrefsFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, "utf8");
+  } catch { /* non-fatal */ }
 }
 
 let quitting = false;
@@ -374,7 +431,7 @@ function shutDown() {
   try { stopGrokTunnel(); } catch { /* 通道沒開 */ }
   try { stopLocalService(); } catch { /* 本機服務已停 */ }
   try { stopMediaProxy(); } catch { /* 媒體代理已停 */ }
-  try { void shutdown(); } catch { /* 播放器已停 */ }
+  try { void shutdown({ exit: true }); } catch { /* 播放器已停 */ }
 }
 
 app.on("before-quit", () => {
@@ -473,8 +530,16 @@ ipcMain.handle("pianxia:update", async (event, body) => {
   return result;
 });
 
-ipcMain.handle("pianxia:play", (_event, body) => play(body || {}));
+ipcMain.handle("pianxia:play", (_event, body) => {
+  if (body && typeof body === "object" && body.pictureRev) writeWarmPrefs(body);
+  return play(body || {});
+});
 ipcMain.handle("pianxia:play-more", (_event, body) => appendPlay(body || {}));
+ipcMain.handle("pianxia:warm", (_event, body) => {
+  if (body && typeof body === "object") writeWarmPrefs(body);
+  void warm(body || readWarmPrefs());
+  return { ok: true };
+});
 ipcMain.handle("pianxia:volume", (_event, value) => setVolume(value));
 
 ipcMain.handle("pianxia:play-embed", async (event, body) => {
@@ -545,7 +610,7 @@ ipcMain.handle("pianxia:play-file", async (_event, body) => {
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "沒有下載到本機。" };
   }
-  return play({ urls: [dest], titles: [body?.title || "Telegram"], fresh: true, fullscreen: false });
+  return play({ ...(readWarmPrefs() || {}), urls: [dest], titles: [body?.title || "Telegram"], fullscreen: false });
 });
 
 const localPlays = new Map();
@@ -560,43 +625,45 @@ function localBytes(bytes) {
   return null;
 }
 
-ipcMain.handle("pianxia:play-local-start", (_event, body) => {
+ipcMain.handle("pianxia:play-local-start", async (_event, body) => {
   const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const dir = path.join(os.tmpdir(), "phoenix-tg");
-  fs.mkdirSync(dir, { recursive: true });
+  await fs.promises.mkdir(dir, { recursive: true });
   const raw = String(body?.name || "telegram.mp4");
   const safe = raw.replace(/[^\w.\- ()\u4e00-\u9fff]/g, "_").slice(-80) || "telegram.mp4";
   const dest = path.join(dir, `${id}-${safe}`);
-  const fd = fs.openSync(dest, "w");
-  localPlays.set(id, { dest, fd, title: String(body?.title || "Telegram"), bytes: 0 });
+  const handle = await fs.promises.open(dest, "w");
+  localPlays.set(id, { dest, handle, title: String(body?.title || "Telegram"), bytes: 0 });
   return { ok: true, id };
 });
 
-ipcMain.handle("pianxia:play-local-chunk", (_event, body) => {
+ipcMain.handle("pianxia:play-local-chunk", async (_event, body) => {
   const job = localPlays.get(String(body?.id || ""));
   if (!job) return { ok: false, message: "播放工作不在了。" };
   const chunk = localBytes(body?.bytes);
   if (!chunk) return { ok: false, message: "影片片段不對。" };
-  fs.writeSync(job.fd, chunk);
+  await job.handle.write(chunk);
   job.bytes += chunk.length;
   return { ok: true };
 });
 
-ipcMain.handle("pianxia:play-local-finish", (_event, body) => {
+ipcMain.handle("pianxia:play-local-finish", async (_event, body) => {
   const id = String(body?.id || "");
   const job = localPlays.get(id);
   if (!job) return { ok: false, message: "播放工作不在了。" };
   localPlays.delete(id);
-  fs.closeSync(job.fd);
+  await job.handle.close();
   if (!job.bytes) {
-    fs.rmSync(job.dest, { force: true });
+    await fs.promises.rm(job.dest, { force: true }).catch(() => undefined);
     return { ok: false, message: "影片是空的。" };
   }
+  const saved = readWarmPrefs() || {};
   return play({
+    ...saved,
     ...body,
     urls: [job.dest],
     titles: [job.title],
-    fresh: true,
+    fresh: body?.fresh === true,
     id: undefined,
   });
 });

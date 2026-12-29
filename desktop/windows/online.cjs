@@ -209,7 +209,95 @@ function coverGuesses(href) {
   return [`https://fourhoi.com/${id}/cover-t.jpg`, `https://fourhoi.com/${id}/cover-n.jpg`];
 }
 
-function armSniffer(win) {
+const RESOLVE_TTL_MS = 10 * 60 * 1000;
+const RESOLVE_CACHE_MAX = 150;
+const resolvedCache = new Map();
+const resolveFlight = new Map();
+
+function readResolvedCache(href) {
+  const entry = resolvedCache.get(href);
+  if (!entry) return null;
+  if (Date.now() - entry.at >= RESOLVE_TTL_MS) {
+    resolvedCache.delete(href);
+    return null;
+  }
+  resolvedCache.delete(href);
+  resolvedCache.set(href, entry);
+  return entry;
+}
+
+function writeResolvedCache(href, stream, cover = "") {
+  if (!href || !stream) return;
+  resolvedCache.delete(href);
+  resolvedCache.set(href, { stream, cover, at: Date.now() });
+  while (resolvedCache.size > RESOLVE_CACHE_MAX) {
+    const oldest = resolvedCache.keys().next();
+    if (oldest.done) break;
+    resolvedCache.delete(oldest.value);
+  }
+}
+
+function fetchHtmlFast(url, timeoutMs = 4500, hops = 0) {
+  if (hops > 3) return Promise.resolve("");
+  return new Promise((resolve) => {
+    let req;
+    let settled = false;
+    const finish = (html) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(html || "");
+    };
+    const timer = setTimeout(() => {
+      try { req?.abort(); } catch { /* ignored */ }
+      finish("");
+    }, timeoutMs);
+    try {
+      req = net.request({ url, partition: "persist:online", redirect: "manual" });
+    } catch {
+      finish("");
+      return;
+    }
+    req.setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+    req.setHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+    req.setHeader("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7");
+    try { req.setHeader("Referer", `${new URL(url).origin}/`); } catch { /* ignored */ }
+    const chunks = [];
+    let bytes = 0;
+    req.on("redirect", (_status, _method, redirectUrl) => {
+      try { req.abort(); } catch { /* ignored */ }
+      if (!redirectUrl) { finish(""); return; }
+      clearTimeout(timer);
+      settled = true;
+      resolve(fetchHtmlFast(new URL(redirectUrl, url).href, timeoutMs, hops + 1));
+    });
+    req.on("response", (res) => {
+      const code = res.statusCode || 0;
+      const loc = res.headers.location;
+      if (code >= 300 && code < 400 && loc) {
+        const next = Array.isArray(loc) ? loc[0] : loc;
+        clearTimeout(timer);
+        settled = true;
+        resolve(fetchHtmlFast(new URL(next, url).href, timeoutMs, hops + 1));
+        return;
+      }
+      if (code !== 200) {
+        finish("");
+        return;
+      }
+      res.on("data", (chunk) => {
+        bytes += chunk.length;
+        if (bytes <= 2 * 1024 * 1024) chunks.push(chunk);
+      });
+      res.on("end", () => finish(Buffer.concat(chunks).toString("utf8")));
+      res.on("error", () => finish(""));
+    });
+    req.on("error", () => finish(""));
+    req.end();
+  });
+}
+
+function armSniffer(win, onHit) {
   const urls = [];
   const dbg = win.webContents.debugger;
   const onMessage = (_event, method, params) => {
@@ -217,6 +305,7 @@ function armSniffer(win) {
     const url = String(params?.request?.url || params?.response?.url || "");
     if (!/playlist\.m3u8|surrit\.com\/.+\.m3u8/i.test(url) || /ad|pop|exo|juicy|doubleclick/i.test(url) || urls.includes(url)) return;
     urls.push(url);
+    if (/playlist\.m3u8/i.test(url) && typeof onHit === "function") onHit(url);
   };
   try {
     if (!dbg.isAttached()) dbg.attach("1.3");
@@ -233,9 +322,23 @@ function armSniffer(win) {
 }
 
 async function readDetail(win, href) {
-  const sniff = armSniffer(win);
+  let resolveHit = null;
+  const hitPromise = new Promise((resolve) => { resolveHit = resolve; });
+  const sniff = armSniffer(win, (url) => {
+    if (resolveHit) {
+      const done = resolveHit;
+      resolveHit = null;
+      done(url);
+    }
+  });
   try {
-    await win.loadURL(href);
+    // Don't block until all subresources finish if the sniffer already caught playlist.m3u8 during navigation.
+    const loadJob = win.loadURL(href).catch(() => undefined);
+    const early = await Promise.race([
+      hitPromise,
+      loadJob.then(() => ""),
+    ]);
+    if (early) return { stream: early };
     const started = Date.now();
     let stream = "";
     while (Date.now() - started < 12000) {
@@ -246,7 +349,8 @@ async function readDetail(win, href) {
         stream = streamFromHtml(html);
       }
       if (stream) return { stream };
-      await wait(500);
+      const raced = await Promise.race([hitPromise, wait(150).then(() => "")]);
+      if (raced) return { stream: raced };
     }
     return { stream: "" };
   } catch {
@@ -375,17 +479,40 @@ async function moreOnline(sender) {
   return added;
 }
 
-async function resolveOne(href) {
+async function resolveOneFresh(href) {
+  // Fast path: lightweight HTTP HTML fetch (~200-400ms, no Chromium renderer spin-up).
+  try {
+    const html = await fetchHtmlFast(href, 4000);
+    const fastStream = streamFromHtml(html);
+    if (fastStream) {
+      writeResolvedCache(href, fastStream, "");
+      return { ok: true, stream: fastStream, cover: "" };
+    }
+  } catch { /* fall through to BrowserWindow */ }
+  // Fallback path: full BrowserWindow when site requires JS execution or Cloudflare clearance.
   const win = windowOf();
   try {
     const detail = await readDetail(win, href);
-    const cover = await coverData(photoUrl(detail.poster), href);
-    return { ok: Boolean(detail.stream), stream: detail.stream || "", cover };
+    const stream = detail.stream || "";
+    if (stream) writeResolvedCache(href, stream, "");
+    return { ok: Boolean(stream), stream, cover: "" };
   } catch {
     return { ok: false, stream: "", cover: "" };
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }
+}
+
+function resolveOne(href) {
+  const hit = readResolvedCache(href);
+  if (hit) return Promise.resolve({ ok: true, stream: hit.stream, cover: hit.cover });
+  const existing = resolveFlight.get(href);
+  if (existing) return existing;
+  const job = resolveOneFresh(href).finally(() => {
+    if (resolveFlight.get(href) === job) resolveFlight.delete(href);
+  });
+  resolveFlight.set(href, job);
+  return job;
 }
 
 function readOnline(sender) {
@@ -410,4 +537,4 @@ function readMore(sender) {
   return moreFlight;
 }
 
-module.exports = { readOnline, readMore, resolveOne };
+module.exports = { readOnline, readMore, resolveOne, streamFromHtml };
