@@ -125,8 +125,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.39";
-export const APP_BUILD = "279";
+export const APP_VERSION = "8.40";
+export const APP_BUILD = "280";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;

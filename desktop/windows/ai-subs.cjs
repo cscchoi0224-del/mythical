@@ -13,6 +13,7 @@ const FRAME_BYTES = Math.round(SAMPLE_RATE * 2 * (FRAME_MS / 1000));
 const LEAD_MS = 10000;
 const IDLE_RESUME_MS = 25000;
 const PAUSE_DROP_MS = 4000;
+const SEEK_DEBOUNCE_MS = 400;
 const OVERLAY_ID = 81;
 const SUBSRELAY_HOSTS = ["https://api-drive.mypikpak.com", "https://api-drive.mypikpak.net"];
 const BROWSER_UA =
@@ -909,6 +910,11 @@ async function publish(ipc, status, mode) {
 }
 
 async function closeLink(run, waitCloseMs = 0) {
+  if (run.seekTimer) {
+    clearTimeout(run.seekTimer);
+    run.seekTimer = null;
+  }
+  run.seekTargetMs = null;
   if (run.pumpTimer) {
     clearInterval(run.pumpTimer);
     run.pumpTimer = 0;
@@ -1208,6 +1214,8 @@ async function armAiSubs(body, ipc) {
     want: `${ai.mode}|${ai.targetLanguage || "zh-TW"}`,
     timer: 0,
     pumpTimer: 0,
+    seekTimer: null,
+    seekTargetMs: null,
     startDecoder: null,
     opening: false,
     ticking: false,
@@ -1304,6 +1312,11 @@ async function armAiSubs(body, ipc) {
       if (paused && !pausedSent) {
         pausedSent = true;
         run.pausedAt = Date.now();
+        if (run.seekTimer) {
+          clearTimeout(run.seekTimer);
+          run.seekTimer = null;
+          run.seekTargetMs = null;
+        }
         if (run.sentMs > 0) socket.sendText(JSON.stringify({ type: "pause" }));
       } else if (!paused && pausedSent) {
         pausedSent = false;
@@ -1322,13 +1335,36 @@ async function armAiSubs(body, ipc) {
       if (paused) return;
       const decision = feedDecision(now, run.origin, run.sentMs);
       if (decision === "seek") {
-        socket.sendText(JSON.stringify({ type: "seek" }));
-        cutCues(run.cues, now);
-        writeCuesFile(run.cues);
-        run.startDecoder?.(now);
-      } else if (decision === "run" && run.holding && run.ffmpeg?.stdout) {
-        run.holding = false;
-        run.ffmpeg.stdout.resume();
+        if (!run.holding && run.ffmpeg?.stdout) {
+          run.holding = true;
+          run.ffmpeg.stdout.pause();
+        }
+        const shifted = run.seekTargetMs === null || Math.abs(now - run.seekTargetMs) >= 1500;
+        if (!run.seekTimer || shifted) {
+          if (run.seekTimer) clearTimeout(run.seekTimer);
+          run.seekTargetMs = now;
+          run.seekTimer = setTimeout(() => {
+            run.seekTimer = null;
+            run.seekTargetMs = null;
+            if (run.dead || active !== run || run.socket !== socket || run.paused) return;
+            const target = run.playbackMs;
+            if (feedDecision(target, run.origin, run.sentMs) !== "seek") return;
+            socket.sendText(JSON.stringify({ type: "seek" }));
+            cutCues(run.cues, target);
+            writeCuesFile(run.cues);
+            run.startDecoder?.(target);
+          }, SEEK_DEBOUNCE_MS);
+        }
+      } else {
+        if (run.seekTimer) {
+          clearTimeout(run.seekTimer);
+          run.seekTimer = null;
+          run.seekTargetMs = null;
+        }
+        if (decision === "run" && run.holding && run.ffmpeg?.stdout) {
+          run.holding = false;
+          run.ffmpeg.stdout.resume();
+        }
       }
     } finally {
       run.ticking = false;

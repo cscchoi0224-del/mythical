@@ -1,26 +1,98 @@
 local mp = require("mp")
 local options = require("mp.options")
-
 local utils = require("mp.utils")
+local unpack = table.unpack or unpack
 
 local o = { on = "no", hdr = "no", svp = "no", hold = "no" }
 options.read_options(o, "phoenix-sr")
 
-local token = 0
-local applying = false
-local tries = 0
+local SCRUB_GRACE_SEC = 1.0
+local RAPID_TAP_SEC = 1.1
+
 local shaders = {}
 local sharp = ""
 local noise = ""
 local nvidia = ""
+
+local applying = false
+local apply_guard_timer = nil
+local apply_timer = nil
+local switch_guard_timer = nil
+local scrub_restore_timer = nil
+local hdr_idle_timer = nil
+
+local closing = false
+local minimized = false
+local switching = false
+local idle_active = true
+
 local scrubbing = false
+local scrub_active_drag = false
 local holds = 0
+local saved_svp_clause = ""
 local saved_vf = ""
+local last_key_seek_at = -100
+
+local vf_str = ""
+local vf_str_seen = false
+local vf_list = {}
+local vf_list_seen = false
+local osd_w = 0
+local vid_w = 0
+local out_w = 0
 
 local function script_dir()
   local src = debug.getinfo(1, "S").source or ""
   if src:sub(1, 1) == "@" then src = src:sub(2) end
   return src:match("^(.*)[/\\]") or ""
+end
+
+local function later(cmd, done)
+  if mp.command_native_async then
+    mp.command_native_async(cmd, function(success, result, err)
+      if done then done(success, result, err) end
+    end)
+    return
+  end
+  local ok = pcall(function() mp.commandv(unpack(cmd)) end)
+  if done then done(ok) end
+end
+
+local function end_applying()
+  applying = false
+  if apply_guard_timer then
+    apply_guard_timer:kill()
+    apply_guard_timer = nil
+  end
+end
+
+local function run_vf_seq(cmds, done)
+  if #cmds == 0 then
+    if done then done(true) end
+    return
+  end
+  applying = true
+  if apply_guard_timer then apply_guard_timer:kill() end
+  apply_guard_timer = mp.add_timeout(1.5, function()
+    apply_guard_timer = nil
+    applying = false
+  end)
+  local idx = 0
+  local all_ok = true
+  local function step()
+    idx = idx + 1
+    local cmd = cmds[idx]
+    if not cmd then
+      end_applying()
+      if done then done(all_ok) end
+      return
+    end
+    later(cmd, function(success)
+      if success == false then all_ok = false end
+      step()
+    end)
+  end
+  step()
 end
 
 local function keep_hdr()
@@ -34,19 +106,38 @@ local function keep_hdr()
   }, function() end)
 end
 
+local function current_vf_str()
+  if vf_str_seen and (vf_str ~= "" or #vf_list == 0) then return vf_str end
+  return mp.get_property("vf") or ""
+end
+
+local function current_vf_list()
+  if vf_list_seen then return vf_list end
+  local list = mp.get_property_native("vf")
+  return type(list) == "table" and list or {}
+end
+
 local function has_label(label)
-  local raw = mp.get_property("vf") or ""
-  return raw:find(label, 1, true) ~= nil
+  local needle = label:gsub("^@", "")
+  for _, filter in ipairs(current_vf_list()) do
+    if type(filter) == "table" and tostring(filter.label or "") == needle then
+      return true
+    end
+  end
+  return current_vf_str():find(label, 1, true) ~= nil
 end
 
 local function svp_ready()
   if o.svp ~= "yes" then return false end
-  local raw = mp.get_property("vf") or ""
-  return raw:lower():find("vapour", 1, true) ~= nil
-end
-
-local function remove_filter(label)
-  if has_label(label) then mp.commandv("vf", "remove", label) end
+  for _, filter in ipairs(current_vf_list()) do
+    if type(filter) == "table" then
+      local blob = (tostring(filter.name or "") .. " " .. tostring(filter.label or "")):lower()
+      if blob:find("vapour", 1, true) or blob:find("svp", 1, true) then
+        return true
+      end
+    end
+  end
+  return current_vf_str():lower():find("vapour", 1, true) ~= nil
 end
 
 local function same_shaders(current, list)
@@ -61,33 +152,31 @@ end
 local function apply_shaders()
   local current = mp.get_property("glsl-shaders") or ""
   if #shaders == 0 then
-    if current ~= "" then mp.commandv("change-list", "glsl-shaders", "clr", "") end
+    if current ~= "" then later({ "change-list", "glsl-shaders", "clr", "" }) end
     return
   end
   if same_shaders(current, shaders) then return end
   if current ~= "" then return end
-  mp.commandv("change-list", "glsl-shaders", "clr", "")
+  local cmds = { { "change-list", "glsl-shaders", "clr", "" } }
   for _, file in ipairs(shaders) do
-    mp.commandv("change-list", "glsl-shaders", "append", file)
+    cmds[#cmds + 1] = { "change-list", "glsl-shaders", "append", file }
   end
+  run_vf_seq(cmds)
 end
 
 local function set_if_diff(prop, value)
   if mp.get_property(prop) == value then return end
-  pcall(function() mp.set_property(prop, value) end)
-end
-
-local function add_filter(label, body)
-  if body == "" or has_label(label) then return true end
-  return mp.commandv("vf", "add", label .. body) ~= false
+  later({ "set", prop, tostring(value) })
 end
 
 local function incoming_width()
-  local outw = mp.get_property_number("video-out-params/w") or 0
-  if outw < 64 then outw = mp.get_property_number("width") or 0 end
-  local raw = mp.get_property("vf") or ""
-  if raw:find("scale=2", 1, true) and outw >= 128 then outw = outw / 2 end
-  return outw
+  local w = out_w
+  if w < 64 then w = mp.get_property_number("video-out-params/w") or 0 end
+  if w < 64 then w = vid_w end
+  if w < 64 then w = mp.get_property_number("width") or 0 end
+  local raw = current_vf_str()
+  if raw:find("scale=2", 1, true) and w >= 128 then w = w / 2 end
+  return w
 end
 
 local function nvidia_filter()
@@ -95,7 +184,8 @@ local function nvidia_filter()
   local bits = {}
   if o.on == "yes" then
     local vw = incoming_width()
-    local ow = mp.get_property_number("osd-width") or 0
+    local ow = osd_w
+    if ow < 64 then ow = mp.get_property_number("osd-width") or 0 end
     if vw >= 64 and vw * 2 <= 4096 and ow >= vw * 1.25 then
       bits[#bits + 1] = "scale=2"
     end
@@ -106,14 +196,16 @@ local function nvidia_filter()
 end
 
 local function tail_ok(body, want_noise)
-  local list = mp.get_property_native("vf")
-  if type(list) ~= "table" then return false end
+  local list = current_vf_list()
+  if type(list) ~= "table" or #list == 0 then return false end
   local start = nil
   for i, filter in ipairs(list) do
-    local blob = ((filter.name or "") .. " " .. (filter.label or "")):lower()
-    if blob:find("vapour", 1, true) or blob:find("svp", 1, true) then
-      start = i
-      break
+    if type(filter) == "table" then
+      local blob = (tostring(filter.name or "") .. " " .. tostring(filter.label or "")):lower()
+      if blob:find("vapour", 1, true) or blob:find("svp", 1, true) then
+        start = i
+        break
+      end
     end
   end
   if not start then return false end
@@ -123,29 +215,40 @@ local function tail_ok(body, want_noise)
   if #list ~= start + #expect then return false end
   for n, name in ipairs(expect) do
     local filter = list[start + n]
-    local blob = ((filter.label or "") .. " " .. (filter.name or "")):lower()
+    local blob = (tostring(filter.label or "") .. " " .. tostring(filter.name or "")):lower()
     if not blob:find(name, 1, true) then return false end
   end
-  local raw = mp.get_property("vf") or ""
-  if body:find("scale=2", 1, true) and not raw:find("scale=2", 1, true) then return false end
-  if o.hdr == "yes" and not raw:find("nvidia-true-hdr=yes", 1, true) then return false end
+  local raw = current_vf_str()
+  local want_scale = body:find("scale=2", 1, true) ~= nil
+  local has_scale = raw:find("scale=2", 1, true) ~= nil
+  if want_scale ~= has_scale then return false end
+  local want_hdr = o.hdr == "yes"
+  local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
+  if want_hdr ~= has_hdr then return false end
   return true
 end
 
 local function append_nvidia_after_svp()
+  if applying or closing or minimized or scrubbing or switching then return false end
   if not svp_ready() then return false end
-  local vw = mp.get_property_number("width") or 0
+  local vw = vid_w >= 64 and vid_w or (mp.get_property_number("width") or 0)
   if vw < 64 then return false end
   local body = (o.on == "yes" or o.hdr == "yes") and nvidia_filter() or ""
   local want_noise = noise ~= "" and body == ""
-  if body == "" and not want_noise then return true end
+  if body == "" and not want_noise then
+    local cmds = {}
+    if has_label("@phoenix-nv") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
+    if has_label("@phoenix-denoise") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-denoise" } end
+    if #cmds > 0 then run_vf_seq(cmds) end
+    return true
+  end
   if tail_ok(body, want_noise) then return true end
-  applying = true
-  remove_filter("@phoenix-nv")
-  remove_filter("@phoenix-denoise")
-  if body ~= "" then mp.commandv("vf", "add", "@phoenix-nv:" .. body) end
-  if want_noise then mp.commandv("vf", "add", "@phoenix-denoise:" .. noise) end
-  applying = false
+  local cmds = {}
+  if has_label("@phoenix-nv") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
+  if has_label("@phoenix-denoise") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-denoise" } end
+  if body ~= "" then cmds[#cmds + 1] = { "vf", "add", "@phoenix-nv:" .. body } end
+  if want_noise then cmds[#cmds + 1] = { "vf", "add", "@phoenix-denoise:" .. noise } end
+  run_vf_seq(cmds)
   return true
 end
 
@@ -154,29 +257,31 @@ local function refresh_nvidia()
     append_nvidia_after_svp()
     return
   end
+  if applying or closing or minimized or scrubbing then return end
   local body = nvidia_filter()
-  local raw = mp.get_property("vf") or ""
-  local has = raw:find("@phoenix-nv", 1, true) ~= nil
+  local raw = current_vf_str()
+  local has = has_label("@phoenix-nv")
   if body == "" then
-    if has then
-      applying = true
-      remove_filter("@phoenix-nv")
-      applying = false
-    end
+    if has then run_vf_seq({ { "vf", "remove", "@phoenix-nv" } }) end
     return
   end
   local want_scale = body:find("scale=2", 1, true) ~= nil
   local has_scale = raw:find("scale=2", 1, true) ~= nil
-  if has and want_scale == has_scale and (o.hdr ~= "yes" or raw:find("nvidia-true-hdr=yes", 1, true)) then return end
-  applying = true
-  remove_filter("@phoenix-nv")
-  local ok = mp.commandv("vf", "pre", "@phoenix-nv:" .. body)
-  if not ok then mp.commandv("vf", "add", "@phoenix-nv:" .. body) end
-  applying = false
+  local want_hdr = o.hdr == "yes"
+  local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
+  if has and want_scale == has_scale and want_hdr == has_hdr then return end
+  local cmds = {}
+  if has then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
+  cmds[#cmds + 1] = { "vf", "pre", "@phoenix-nv:" .. body }
+  run_vf_seq(cmds, function(ok)
+    if not ok and not has_label("@phoenix-nv") then
+      run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. body } })
+    end
+  end)
 end
 
 local function apply()
-  if scrubbing then return end
+  if applying or closing or minimized or scrubbing or switching then return end
   if o.svp == "yes" then
     append_nvidia_after_svp()
     return
@@ -194,109 +299,254 @@ local function apply()
   refresh_nvidia()
 end
 
-local function schedule()
-  token = token + 1
-  local mine = token
-  mp.add_timeout(1.0, function()
-    if mine ~= token then return end
+local function schedule_apply(delay)
+  if closing or minimized or scrubbing or switching then return end
+  if apply_timer then apply_timer:kill() end
+  apply_timer = mp.add_timeout(delay or 0.25, function()
+    apply_timer = nil
+    if applying or closing or minimized or scrubbing or switching then return end
     apply()
   end)
 end
 
+-- Split mpv's vf string respecting [...] brackets and "..." quotes so commas inside Windows paths never break clauses.
+local function split_vf_clauses(raw)
+  local out = {}
+  local s = tostring(raw or "")
+  local len = #s
+  local start = 1
+  local depth = 0
+  local in_quote = false
+  local i = 1
+  while i <= len do
+    local ch = s:sub(i, i)
+    if ch == "\"" and depth == 0 then
+      in_quote = not in_quote
+    elseif not in_quote then
+      if ch == "[" then
+        depth = depth + 1
+      elseif ch == "]" and depth > 0 then
+        depth = depth - 1
+      elseif ch == "," and depth == 0 then
+        local part = s:sub(start, i - 1):match("^%s*(.-)%s*$")
+        if part ~= "" then out[#out + 1] = part end
+        start = i + 1
+      end
+    end
+    i = i + 1
+  end
+  local tail = s:sub(start):match("^%s*(.-)%s*$")
+  if tail ~= "" then out[#out + 1] = tail end
+  return out
+end
+
 local function svp_clause(raw)
-  for clause in tostring(raw or ""):gmatch("[^,]+") do
-    clause = clause:match("^%s*(.-)%s*$")
+  for _, clause in ipairs(split_vf_clauses(raw)) do
     if clause:lower():find("vapoursynth", 1, true) then return clause end
   end
   return ""
 end
 
-local function drop_svp()
-  local raw = mp.get_property("vf") or ""
-  local clause = svp_clause(raw)
-  if clause == "" then return end
-  if saved_vf == "" then saved_vf = raw end
-  applying = true
-  local label = clause:match("^@([^:]+):")
-  if label then
-    mp.commandv("vf", "remove", "@" .. label)
-  else
-    local list = mp.get_property_native("vf") or {}
-    for index = #list, 1, -1 do
-      local filter = list[index]
-      local blob = ((filter.name or "") .. " " .. (filter.label or "")):lower()
+local function svp_remove_cmd()
+  local list = current_vf_list()
+  for index = #list, 1, -1 do
+    local filter = list[index]
+    if type(filter) == "table" then
+      local label = tostring(filter.label or "")
+      local name = tostring(filter.name or "")
+      local blob = (name .. " " .. label):lower()
       if blob:find("vapour", 1, true) then
-        mp.commandv("vf", "remove", tostring(index - 1))
-        break
+        if label ~= "" then return { "vf", "remove", "@" .. label } end
+        return { "vf", "remove", tostring(index - 1) }
       end
     end
   end
-  applying = false
+  local clause = svp_clause(current_vf_str())
+  local label = clause:match("^@([^:]+):")
+  if label then return { "vf", "remove", "@" .. label } end
+  return nil
 end
 
-local function hold_down()
-  holds = holds + 1
-  if holds ~= 1 then return end
-  scrubbing = true
-  drop_svp()
+local function cancel_timers()
+  if apply_timer then apply_timer:kill(); apply_timer = nil end
+  if scrub_restore_timer then scrub_restore_timer:kill(); scrub_restore_timer = nil end
+  if switch_guard_timer then switch_guard_timer:kill(); switch_guard_timer = nil end
 end
 
-local function hold_up()
-  if holds > 0 then holds = holds - 1 end
-  if holds > 0 or not scrubbing then return end
+local function reset_scrub_state()
+  if scrub_restore_timer then scrub_restore_timer:kill(); scrub_restore_timer = nil end
   scrubbing = false
-  local restore = saved_vf
+  scrub_active_drag = false
+  holds = 0
+  saved_svp_clause = ""
   saved_vf = ""
-  if restore == "" then return end
-  applying = true
-  mp.set_property("vf", restore)
-  applying = false
 end
 
-local closing = false
-local minimized = false
-local resize_timer = nil
-local vf_timer = nil
+local function remove_stale_switch_filters()
+  local cmds = {}
+  local list = current_vf_list()
+  for i = #list, 1, -1 do
+    local filter = list[i]
+    if type(filter) == "table" then
+      local label = tostring(filter.label or "")
+      local name = tostring(filter.name or "")
+      local low = (label .. " " .. name):lower()
+      if label == "phoenix-nv" or label == "phoenix-denoise" then
+        cmds[#cmds + 1] = { "vf", "remove", "@" .. label }
+      elseif o.svp == "yes" and low:find("vapour", 1, true) then
+        if label ~= "" then
+          cmds[#cmds + 1] = { "vf", "remove", "@" .. label }
+        else
+          cmds[#cmds + 1] = { "vf", "remove", tostring(i - 1) }
+        end
+      end
+    end
+  end
+  if #cmds > 0 then run_vf_seq(cmds) end
+end
+
+local function mark_switching()
+  switching = true
+  if switch_guard_timer then switch_guard_timer:kill() end
+  switch_guard_timer = mp.add_timeout(3.0, function()
+    switch_guard_timer = nil
+    switching = false
+    schedule_apply(0.25)
+  end)
+end
+
+local function drop_svp_async(done)
+  local raw = current_vf_str()
+  local clause = svp_clause(raw)
+  if clause ~= "" and saved_svp_clause == "" then
+    saved_svp_clause = clause
+    saved_vf = raw
+  end
+  local rem = svp_remove_cmd()
+  if not rem then
+    if done then done() end
+    return
+  end
+  run_vf_seq({ rem }, done)
+end
+
+local function restore_svp_async()
+  if scrub_restore_timer then scrub_restore_timer:kill(); scrub_restore_timer = nil end
+  if scrub_active_drag or closing or switching or minimized then return end
+  local clause = saved_svp_clause
+  local fallback = saved_vf
+  scrubbing = false
+  saved_svp_clause = ""
+  saved_vf = ""
+  if clause == "" or svp_ready() then
+    schedule_apply(0.20)
+    return
+  end
+  -- Prepend cached VapourSynth filter asynchronously at front (before @phoenix-nv)
+  -- so SVP resumes without waiting for SVP4 re-detection or rebuilding @phoenix-nv.
+  run_vf_seq({ { "vf", "pre", clause } }, function(ok)
+    if not ok and fallback ~= "" and not svp_ready() and not scrubbing and not closing and not switching then
+      run_vf_seq({ { "set", "vf", fallback } }, function()
+        schedule_apply(0.20)
+      end)
+      return
+    end
+    schedule_apply(0.20)
+  end)
+end
+
+local function schedule_scrub_restore()
+  if scrub_restore_timer then scrub_restore_timer:kill() end
+  if scrub_active_drag or not scrubbing then return end
+  scrub_restore_timer = mp.add_timeout(SCRUB_GRACE_SEC, function()
+    scrub_restore_timer = nil
+    restore_svp_async()
+  end)
+end
+
+local function enter_scrub(is_drag, done)
+  if o.svp ~= "yes" or closing or switching then
+    if done then done() end
+    return
+  end
+  if apply_timer then apply_timer:kill(); apply_timer = nil end
+  if scrub_restore_timer then scrub_restore_timer:kill(); scrub_restore_timer = nil end
+  if is_drag then scrub_active_drag = true end
+  local need_drop = false
+  if not scrubbing then
+    scrubbing = true
+    need_drop = true
+  elseif svp_ready() then
+    need_drop = true
+  end
+  if not scrub_active_drag then
+    schedule_scrub_restore()
+  end
+  if need_drop then
+    drop_svp_async(done)
+  elseif done then
+    done()
+  end
+end
+
+local function end_drag_scrub()
+  scrub_active_drag = false
+  if scrubbing then
+    schedule_scrub_restore()
+  end
+end
 
 local function bind_seek(key, name, amount, exact)
   mp.add_forced_key_binding(key, name, function(event)
     local kind = event and event.event or "down"
     if kind == "up" then
-      hold_up()
+      if holds > 0 then
+        holds = holds - 1
+        if holds == 0 then end_drag_scrub() end
+      end
       return
     end
     if kind ~= "down" and kind ~= "repeat" then return end
-    -- Only drop/restore SVP when continuously holding a seek key; single taps seek asynchronously without rebuilding VapourSynth.
-    if kind == "repeat" and not scrubbing then hold_down() end
+    local now = mp.get_time()
+    local prev_at = last_key_seek_at
+    last_key_seek_at = now
     local mode = exact and "exact" or "keyframes"
-    if mp.command_native_async then
-      mp.command_native_async({ "seek", amount, "relative", mode }, function() end)
-    else
-      mp.commandv("seek", amount, "relative", mode)
+    local function do_seek()
+      later({ "seek", amount, "relative", mode })
     end
+    if kind == "repeat" then
+      if holds == 0 then
+        holds = 1
+        enter_scrub(true, do_seek)
+        return
+      end
+    elseif exact then
+      -- Exact seek under --hr-seek-framedrop=no would push the whole GOP through VapourSynth;
+      -- bypass SVP briefly and restore after grace cooldown.
+      enter_scrub(false, do_seek)
+      return
+    elseif scrubbing or (now - prev_at < RAPID_TAP_SEC) then
+      -- Rapid repeated taps bypass SVP and keep resetting the 1.0s restore timer.
+      enter_scrub(false, do_seek)
+      return
+    end
+    -- Isolated single tap keeps SVP attached (no brief un-interpolated stutter).
+    do_seek()
   end, { complex = true })
-end
-
-local function cancel_timers()
-  if resize_timer then resize_timer:kill(); resize_timer = nil end
-  if vf_timer then vf_timer:kill(); vf_timer = nil end
-end
-
-local function schedule_resize_refresh()
-  if closing or minimized or scrubbing then return end
-  if resize_timer then resize_timer:kill() end
-  resize_timer = mp.add_timeout(0.4, function()
-    resize_timer = nil
-    if applying or closing or minimized or scrubbing then return end
-    local ow = mp.get_property_number("osd-width") or 0
-    if ow < 120 then return end
-    refresh_nvidia()
-  end)
 end
 
 mp.register_script_message("phoenix-closing", function(state)
   closing = state == "yes"
-  if closing then cancel_timers() end
+  if closing then
+    cancel_timers()
+    reset_scrub_state()
+  end
+end)
+
+mp.register_script_message("phoenix-prepare-switch", function()
+  cancel_timers()
+  reset_scrub_state()
+  mark_switching()
 end)
 
 mp.register_script_message("phoenix-sr", function(on, hdr)
@@ -312,8 +562,7 @@ mp.register_script_message("phoenix-sr", function(on, hdr)
   elseif o.hdr == "yes" and nvidia == "" then
     nvidia = "d3d11vpp=nvidia-true-hdr=yes"
   end
-  apply()
-  if o.on == "yes" or o.hdr == "yes" or o.svp == "yes" then schedule() end
+  schedule_apply(0.25)
 end)
 
 mp.register_script_message("phoenix-picture", function(raw)
@@ -325,9 +574,7 @@ mp.register_script_message("phoenix-picture", function(raw)
   nvidia = type(data.nvidia) == "string" and data.nvidia or ""
   if nvidia:find("nvidia%-true%-hdr", 1, false) then o.hdr = "yes" end
   if nvidia:find("scaling%-mode=nvidia", 1, false) then o.on = "yes" end
-  tries = 0
-  apply()
-  schedule()
+  schedule_apply(0.25)
 end)
 
 mp.observe_property("window-minimized", "bool", function(_, value)
@@ -335,62 +582,96 @@ mp.observe_property("window-minimized", "bool", function(_, value)
   if minimized then cancel_timers() end
 end)
 
-mp.observe_property("vf", "string", function()
+mp.observe_property("idle-active", "bool", function(_, value)
+  idle_active = value == true
+  if hdr_idle_timer then hdr_idle_timer:kill(); hdr_idle_timer = nil end
+  if idle_active and o.hold == "yes" then
+    -- Only re-assert Windows HDR when playback genuinely returns to idle (not mid-switch).
+    hdr_idle_timer = mp.add_timeout(0.4, function()
+      hdr_idle_timer = nil
+      if idle_active and not switching then keep_hdr() end
+    end)
+  end
+end)
+
+mp.observe_property("vf", "string", function(_, value)
+  vf_str_seen = true
+  vf_str = tostring(value or "")
+end)
+
+mp.observe_property("vf", "native", function(_, value)
+  vf_list_seen = true
+  vf_list = type(value) == "table" and value or {}
   if applying or closing or minimized then return end
   if scrubbing then
-    drop_svp()
+    if svp_ready() then drop_svp_async() end
     return
   end
-  if vf_timer then vf_timer:kill() end
-  vf_timer = mp.add_timeout(0.15, function()
-    vf_timer = nil
-    if applying or closing or minimized or scrubbing then return end
-    apply()
-  end)
+  if switching and svp_ready() then
+    switching = false
+    if switch_guard_timer then switch_guard_timer:kill(); switch_guard_timer = nil end
+  end
+  schedule_apply(0.25)
 end)
 
 mp.observe_property("osd-width", "number", function(_, value)
-  if applying or closing or minimized then return end
-  if not value or value < 120 then return end
-  schedule_resize_refresh()
+  osd_w = tonumber(value) or 0
+  if applying or closing or minimized or scrubbing or switching then return end
+  if osd_w < 120 then return end
+  schedule_apply(0.35)
+end)
+
+mp.observe_property("width", "number", function(_, value)
+  vid_w = tonumber(value) or 0
 end)
 
 mp.observe_property("video-out-params/w", "number", function(_, value)
-  if applying or closing or minimized then return end
-  if not value or value < 64 then return end
-  schedule_resize_refresh()
+  out_w = tonumber(value) or 0
+  if applying or closing or minimized or scrubbing or switching then return end
+  if out_w < 64 then return end
+  schedule_apply(0.35)
 end)
 
 mp.register_event("start-file", function()
   closing = false
+  if hdr_idle_timer then hdr_idle_timer:kill(); hdr_idle_timer = nil end
+  reset_scrub_state()
 end)
 
 mp.register_event("file-loaded", function()
   closing = false
-  tries = 0
-  holds = 0
-  scrubbing = false
-  saved_vf = ""
-  apply()
-  schedule()
+  switching = false
+  if switch_guard_timer then switch_guard_timer:kill(); switch_guard_timer = nil end
+  reset_scrub_state()
+  -- Wait cleanly for SVP4 to inject VapourSynth rather than fighting it at t=0.
+  schedule_apply(o.svp == "yes" and 0.45 or 0.15)
 end)
 
-mp.register_event("end-file", function()
+mp.register_event("end-file", function(event)
   cancel_timers()
-  keep_hdr()
+  reset_scrub_state()
+  local reason = event and event.reason or ""
+  if not closing and reason ~= "quit" then
+    mark_switching()
+    remove_stale_switch_filters()
+  end
 end)
 
 mp.register_event("shutdown", function()
   cancel_timers()
+  if hdr_idle_timer then hdr_idle_timer:kill(); hdr_idle_timer = nil end
+  reset_scrub_state()
   keep_hdr()
 end)
 
 mp.register_script_message("phoenix-scrub", function(state)
   if o.svp ~= "yes" then return end
-  if state == "begin" then
-    hold_down()
-  elseif state == "end" then
-    hold_up()
+  if state == "drag-begin" or state == "begin" then
+    enter_scrub(true)
+  elseif state == "drag-end" or state == "end" then
+    end_drag_scrub()
+  elseif state == "pulse" then
+    enter_scrub(false)
   end
 end)
 
@@ -404,3 +685,4 @@ if o.svp == "yes" then
   bind_seek("Shift+UP", "phoenix-hold-shift-up", "5", true)
   bind_seek("Shift+DOWN", "phoenix-hold-shift-down", "-5", true)
 end
+

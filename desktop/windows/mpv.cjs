@@ -208,15 +208,20 @@ function streamHeaders(body, playlistPath) {
 }
 
 function bufferCmds(svp = false) {
-  return [
+  const cmds = [
     ["set", "hwdec", hwdecOf(svp)],
     ["set", "vd-lavc-dr", svp ? "no" : "yes"],
     ["set", "cache", "yes"],
+    ["set", "demuxer-seekable-cache", "yes"],
     ["set", "demuxer-max-bytes", "512MiB"],
+    ["set", "demuxer-max-back-bytes", "256MiB"],
     ["set", "demuxer-readahead-secs", "30"],
+    ["set", "prefetch-playlist", "yes"],
     ["set", "framedrop", svp ? "vo" : "no"],
     ["set", "video-sync", "audio"],
   ];
+  if (svp) cmds.push(["set", "hr-seek", "no"]);
+  return cmds;
 }
 
 function headerCmds(body) {
@@ -243,8 +248,11 @@ function buildArgs(body, playlistPath, safe) {
     "--gpu-shader-cache=yes",
     "--priority=high",
     "--cache=yes",
+    "--demuxer-seekable-cache=yes",
     "--demuxer-max-bytes=512MiB",
+    "--demuxer-max-back-bytes=256MiB",
     "--demuxer-readahead-secs=30",
+    "--prefetch-playlist=yes",
     "--framedrop=no",
     "--video-sync=audio",
     "--force-window=yes",
@@ -515,6 +523,7 @@ function svpPlayArgs(body, playlistPath) {
   const opts = [
     `phoenix-osc-theme=${body.theme === "light" ? "light" : "dark"}`,
     `phoenix-osc-fullscreen=${body.fullscreen === false ? "no" : "yes"}`,
+    "phoenix-osc-svp=yes",
     ...picture.opts,
   ];
   const args = [
@@ -522,11 +531,15 @@ function svpPlayArgs(body, playlistPath) {
     "--hwdec=" + hwdecOf(true),
     "--hwdec-codecs=all",
     "--vd-lavc-dr=no",
+    "--hr-seek=no",
     "--hr-seek-framedrop=no",
     "--no-resume-playback",
     "--cache=yes",
+    "--demuxer-seekable-cache=yes",
     "--demuxer-max-bytes=512MiB",
+    "--demuxer-max-back-bytes=256MiB",
     "--demuxer-readahead-secs=30",
+    "--prefetch-playlist=yes",
     "--framedrop=vo",
     "--video-sync=audio",
     "--force-window=yes",
@@ -559,11 +572,15 @@ function svpIdleArgs(body) {
     "--hwdec=" + hwdecOf(true),
     "--hwdec-codecs=all",
     "--vd-lavc-dr=no",
+    "--hr-seek=no",
     "--hr-seek-framedrop=no",
     "--no-resume-playback",
     "--cache=yes",
+    "--demuxer-seekable-cache=yes",
     "--demuxer-max-bytes=512MiB",
+    "--demuxer-max-back-bytes=256MiB",
     "--demuxer-readahead-secs=30",
+    "--prefetch-playlist=yes",
     "--framedrop=vo",
     "--video-sync=audio",
     "--focus-on=open",
@@ -572,7 +589,7 @@ function svpIdleArgs(body) {
     "--term-osd=no",
     ...svpRenderArgs(),
   ];
-  const opts = [];
+  const opts = ["phoenix-osc-svp=yes"];
   if (fs.existsSync(skin)) args.push("--osc=no", "--osd-bar=no", `--script=${skin}`);
   if (fs.existsSync(cmd)) {
     const pipes = cmdPaths();
@@ -609,8 +626,11 @@ function idleArgs(body, pipeName) {
     "--gpu-shader-cache=yes",
     "--priority=high",
     "--cache=yes",
+    "--demuxer-seekable-cache=yes",
     "--demuxer-max-bytes=512MiB",
+    "--demuxer-max-back-bytes=256MiB",
     "--demuxer-readahead-secs=30",
+    "--prefetch-playlist=yes",
     "--focus-on=open",
     "--ontop=yes",
     "--no-terminal",
@@ -648,18 +668,18 @@ function idleArgs(body, pipeName) {
   return args;
 }
 
-async function waitFile(file, proc) {
+async function waitFile(file, proc, timeoutMs = 4000, requireFile = false) {
   const start = Date.now();
-  while (Date.now() - start < 4000) {
+  while (Date.now() - start < timeoutMs) {
     if (proc && !alive(proc)) return false;
     if (fs.existsSync(file)) return true;
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
+  if (requireFile) return false;
   return proc ? alive(proc) : false;
 }
 
-function runtimeList(body) {
-  const svp = wantSvp(body);
+function runtimeList(body, svp = wantSvp(body)) {
   const lead = bufferCmds(svp).concat(headerCmds(body));
   if (svp) {
     const list = lead.concat([
@@ -668,9 +688,8 @@ function runtimeList(body) {
       ["set", "pause", body.autoplay === false ? "yes" : "no"],
       ["set", "ontop", "yes"],
       ["set", "deband", "no"],
+      ["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"],
     ]);
-    list.push(["change-list", "glsl-shaders", "clr", ""]);
-    for (const file of svpShaderFiles()) list.push(["change-list", "glsl-shaders", "append", file]);
     list.push(["script-message", "phoenix-sr", wantNvidia(body) ? "yes" : "no", body.hdr ? "yes" : "no"]);
     list.push(["script-message", "phoenix-picture", JSON.stringify({
       shaders: [],
@@ -729,18 +748,28 @@ function nvidiaChain(body) {
   return `d3d11vpp=${parts.join(":")}`;
 }
 
-function sendCmds(list) {
-  const pipes = cmdPaths();
+let cmdQueue = Promise.resolve();
+
+async function sendCmdsNow(list, options = {}) {
+  const pipes = options.paths || cmdPaths();
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 4000;
+  const proc = options.proc !== undefined ? options.proc : (resident?.proc || null);
   const id = String(++ipcSeq);
   try { fs.unlinkSync(pipes.ack); } catch { /* none yet */ }
-  const temp = `${pipes.file}.tmp`;
+  const temp = `${pipes.file}.${id}.tmp`;
   fs.writeFileSync(temp, JSON.stringify({ id, list }));
   fs.renameSync(temp, pipes.file);
-  return waitFile(pipes.ack, null).then((ok) => {
-    if (!ok) throw new Error("播放器沒有回應。");
-    const got = fs.readFileSync(pipes.ack, "utf8").trim();
-    if (got !== id) throw new Error("播放器沒有回應。");
-  }).then(() => {}, (error) => { throw error; });
+  const ok = await waitFile(pipes.ack, proc, timeoutMs, true);
+  if (!ok) throw new Error("播放器沒有回應。");
+  const got = fs.readFileSync(pipes.ack, "utf8").trim();
+  if (got !== id) throw new Error("播放器沒有回應。");
+  return id;
+}
+
+function sendCmds(list, options) {
+  const run = cmdQueue.then(() => sendCmdsNow(list, options));
+  cmdQueue = run.then(() => {}).catch(() => {});
+  return run;
 }
 
 async function waitReady(proc) {
@@ -916,8 +945,11 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
   push(["set_property", "hwdec", hwdecOf()]);
   push(["set_property", "vd-lavc-dr", "yes"]);
   push(["set_property", "cache", "yes"]);
+  push(["set_property", "demuxer-seekable-cache", "yes"]);
   push(["set_property", "demuxer-max-bytes", "512MiB"]);
+  push(["set_property", "demuxer-max-back-bytes", "256MiB"]);
   push(["set_property", "demuxer-readahead-secs", "30"]);
+  push(["set_property", "prefetch-playlist", "yes"]);
   if (includeHeaders) {
     for (const cmd of headerCmds(body)) push(["set_property", cmd[1], cmd[2]]);
   }
@@ -1586,7 +1618,7 @@ async function setVolume(value) {
   const level = volumeOf({ volume: value });
   try {
     if (resident?.svp) {
-      await sendCmds([["set_property", "volume", level]]);
+      await sendCmds([["set", "volume", String(level)]]);
     } else {
       await ipc(["set_property", "volume", level]);
     }
@@ -1646,7 +1678,7 @@ function play(body) {
           ["script-message", "phoenix-open", body.fullscreen === false ? "no" : "yes"],
           ["loadlist", playlist, "replace"],
           ["set", "pause", body.autoplay === false ? "yes" : "no"],
-          ["set_property", "volume", volumeOf(body)],
+          ["set", "volume", String(volumeOf(body))],
         );
         await sendCmds(cmds);
         if (current && resident === current) {
@@ -1699,4 +1731,4 @@ function play(body) {
   })());
 }
 
-module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList, ipcBatch, processKey, runtimeSignature, headerSignature };
+module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, runtimeList, ipcBatch, sendCmds, processKey, runtimeSignature, headerSignature };

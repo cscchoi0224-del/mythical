@@ -199,7 +199,7 @@ test("mpv processKey and runtimeSignature stay stable for identical settings and
   );
 });
 
-test("mpv svpPlayArgs and svpIdleArgs emit low-latency SVP4-compatible hwdec, vd-lavc-dr, and framedrop flags", () => {
+test("mpv svpPlayArgs and svpIdleArgs emit low-latency SVP4-compatible hwdec, prefetch, backward cache, and seek flags", () => {
   const body = { pictureRev: 2, interpolate: true, superResolution: true, fullscreen: true, autoplay: true, theme: "dark" };
   const playArgs: string[] = mpv.svpPlayArgs(body, "/tmp/test.m3u");
   const idleArgs: string[] = mpv.svpIdleArgs(body);
@@ -208,9 +208,60 @@ test("mpv svpPlayArgs and svpIdleArgs emit low-latency SVP4-compatible hwdec, vd
     assert.ok(args.includes("--vd-lavc-dr=no"), "SVP must disable vd-lavc-dr for VapourSynth compatibility");
     assert.ok(args.includes("--framedrop=vo"), "SVP must allow VO framedrop so UI/controls never wedge on frame spikes");
     assert.ok(args.includes("--gpu-shader-cache=yes"));
+    assert.ok(args.includes("--prefetch-playlist=yes"), "SVP should prefetch next playlist item to overlap network open with playback");
+    assert.ok(args.includes("--demuxer-seekable-cache=yes"), "SVP should keep demuxer cache seekable for fast timeline jumps");
+    assert.ok(args.includes("--demuxer-max-back-bytes=256MiB"), "SVP should keep backward cache to avoid network refetches on rewind");
+    assert.ok(args.includes("--hr-seek=no"), "SVP should default to keyframe seeks instead of pushing whole GOPs through VapourSynth");
+    assert.ok(args.some((arg) => arg.startsWith("--script-opts=") && arg.includes("phoenix-osc-svp=yes")), "OSC script should know SVP mode is active");
   }
+  const svpRuntime: string[][] = mpv.runtimeList(body, true);
+  assert.ok(!svpRuntime.some((cmd) => cmd[0] === "change-list" && cmd[1] === "glsl-shaders"), "SVP runtimeList should not flush/rebuild static GLSL shaders on every video switch");
+  assert.ok(svpRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "prefetch-playlist" && cmd[2] === "yes"));
+  assert.ok(svpRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "demuxer-seekable-cache" && cmd[2] === "yes"));
+  assert.ok(svpRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "demuxer-max-back-bytes" && cmd[2] === "256MiB"));
+  assert.ok(svpRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "hr-seek" && cmd[2] === "no"));
   const nonSvpArgs: string[] = mpv.buildArgs({ ...body, interpolate: false }, "/tmp/test.m3u", false);
   assert.ok(nonSvpArgs.includes("--hwdec=d3d11va"));
   assert.ok(nonSvpArgs.includes("--vd-lavc-dr=yes"));
+  assert.ok(nonSvpArgs.includes("--prefetch-playlist=yes"));
+  assert.ok(nonSvpArgs.includes("--demuxer-max-back-bytes=256MiB"));
 });
+
+test("mpv sendCmds serializes concurrent command batches without clobbering cmd/ack files", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mythical-cmd-test-"));
+  const paths = {
+    file: path.join(dir, "phoenix-cmd.json"),
+    ack: path.join(dir, "phoenix-cmd-ack.txt"),
+    ready: path.join(dir, "phoenix-mpv-ready.txt"),
+  };
+  const observed: { id: string; first: string }[] = [];
+  let active = true;
+  const poller = setInterval(() => {
+    if (!active || !fs.existsSync(paths.file)) return;
+    try {
+      const raw = fs.readFileSync(paths.file, "utf8");
+      fs.unlinkSync(paths.file);
+      const parsed = JSON.parse(raw);
+      observed.push({ id: String(parsed.id), first: String(parsed.list?.[0]?.[0] || "") });
+      setTimeout(() => {
+        if (active) fs.writeFileSync(paths.ack, String(parsed.id));
+      }, 25);
+    } catch { /* race with unlink */ }
+  }, 10);
+
+  try {
+    const [id1, id2, id3] = await Promise.all([
+      mpv.sendCmds([["loadlist", "/tmp/a.m3u", "replace"]], { paths, timeoutMs: 2000, proc: null }),
+      mpv.sendCmds([["loadlist", "/tmp/b.m3u", "append"]], { paths, timeoutMs: 2000, proc: null }),
+      mpv.sendCmds([["set", "volume", "85"]], { paths, timeoutMs: 2000, proc: null }),
+    ]);
+    assert.deepEqual(observed.map((entry) => entry.id), [id1, id2, id3]);
+    assert.deepEqual(observed.map((entry) => entry.first), ["loadlist", "loadlist", "set"]);
+  } finally {
+    active = false;
+    clearInterval(poller);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 

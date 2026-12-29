@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.39.zip"
-BASE_ASSET = "Mythical-Windows-8.38.zip"
-TAG = "v8.39"
-BASE_TAG = "v8.38"
+ASSET = "Mythical-Windows-8.40.zip"
+BASE_ASSET = "Mythical-Windows-8.39.zip"
+TAG = "v8.40"
+BASE_TAG = "v8.39"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.39\n修復開啟 SVP 4 時 MPV 播放器按鈕高延遲（時間線跳轉、暫停、關閉、縮小／全螢幕切換）：\n1. phoenix-osc.lua 全面無鎖化與非同步疊加層：改由 observe_property 快取所有播放狀態與滑鼠座標，移動滑鼠與渲染 OSC 零同步鎖呼叫；以非同步單飛 osd-overlay 取代同步 osd:update()，相同畫面自動跳過，並合併 MOUSE_MOVE 事件，徹底消除 SVP 4 下 Lua 事件佇列堆積。\n2. 修復時間線雙重跳轉與拖曳卡死：點一下時間條僅送出 1 次非同步 keyframes seek（不再 down＋up 連跳 2 次）；拖曳時游標即時 60fps 跟手，實際 seek 合併限流為最多 1 筆進行中，鬆手精準落點。\n3. 暫停／全螢幕縮小／關閉全非同步零阻塞：暫停改原子非同步 cycle pause、縮小／全螢幕改非同步 cycle fullscreen；關閉時立刻並行通知 phoenix-sr 停止重裝濾鏡、隱藏縮小並 stop，待 idle 後才清 vf（不再在播放中重建 VapourSynth）。\n4. phoenix-sr.lua 防抖與避讓：縮放／視窗化／最小化時防抖 400ms 且最小化／關閉中直接略過，避免一按縮小或關閉就同步抽換 @phoenix-nv 造成 VapourSynth 整條重刷；方向鍵單按跳轉不再拆裝 SVP，長按才暫卸。\n5. 修正 SVP 4 解碼與緩衝參數：SVP 模式改用官方建議的 --hwdec=d3d11va-copy、--vd-lavc-dr=no 與 --framedrop=vo（非 SVP 維持 d3d11va 零拷貝），消除解碼器與 VapourSynth 爭搶鎖造成的操作卡頓。\n",
+                "8.40\n大幅提速 SVP 4 模式下的影片切換與時間線跳轉：\n1. 影片切換單次初始化：換片前先非同步清除殘留的 @phoenix-nv 與舊版 vapoursynth，搭配 --prefetch-playlist=yes 預讀下一部與 180ms 連切合併防抖，避免重複觸發 VapourSynth 重建。\n2. 消除 phoenix-sr.lua 重複重組與 HDR 冷啟動卡頓：NVIDIA 超分／HDR 掛載改為全非同步單一防抖（250ms）、修正 720p↔4K scale=2 比對，並移除 end-file 每次換片冷啟動 powershell.exe 編譯 enable-hdr.ps1 的開銷。\n3. 強化常駐 MPV 命令通道：phoenix-cmd.lua 讀到指令立即回覆 ack 並改採非同步順序派發，Node 端 sendCmds 加入串行佇列鎖並修正 volume set 語法，徹底消除逾時誤殺 MPV 進程重開。\n4. 時間線跳轉智慧暫離 SVP（連跳／拖曳才暫離）：單點進度條／單按方向鍵／單格滾輪保留 SVP 不中斷補幀；拖曳進度條、短時間連點、連按或長按方向鍵、連滾滾輪與 Shift 精準微調時自動非同步暫卸 VapourSynth 秒出畫面，停手 1.0 秒後無縫掛回快取腳本。\n5. 補齊時間線快取與背壓：加入 --demuxer-seekable-cache=yes、--demuxer-max-back-bytes=256MiB 與 --hr-seek=no，OSC seek 背壓對齊 playback-restart 事件，AI 字幕 seek 重啟加上 400ms 防抖。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.39", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.40", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -1,7 +1,8 @@
 local mp = require("mp")
 local options = require("mp.options")
+local unpack = table.unpack or unpack
 
-local o = { theme = "dark", fullscreen = "" }
+local o = { theme = "dark", fullscreen = "", svp = "no" }
 options.read_options(o, "phoenix-osc")
 
 local zones = {}
@@ -19,6 +20,10 @@ local open_fs = nil
 if o.fullscreen == "yes" then open_fs = true
 elseif o.fullscreen == "no" then open_fs = false
 end
+
+local vf_cache = {}
+local select_playlist_index = nil
+local jump_playlist = nil
 
 -- Local reactive cache of MPV properties populated via observe_property so mouse moves,
 -- rendering, and button clicks never block on MPV's core lock while SVP4 is active.
@@ -46,6 +51,36 @@ local function later(cmd, done)
   end
   mp.commandv(unpack(cmd))
   if done then done() end
+end
+
+local function run_seq(cmds, done)
+  local idx = 0
+  local function step()
+    idx = idx + 1
+    local cmd = cmds[idx]
+    if not cmd then
+      if done then done() end
+      return
+    end
+    later(cmd, step)
+  end
+  step()
+end
+
+local function svp_mode()
+  if o.svp == "yes" then return true end
+  for _, filter in ipairs(vf_cache) do
+    if type(filter) == "table" then
+      local blob = (tostring(filter.name or "") .. " " .. tostring(filter.label or "")):lower()
+      if blob:find("vapour", 1, true) then return true end
+    end
+  end
+  return false
+end
+
+local function scrub_msg(state)
+  if not svp_mode() then return end
+  later({ "script-message", "phoenix-scrub", state })
 end
 
 -- Non-blocking coalesced OSD overlay (at most 1 async osd-overlay IPC in flight;
@@ -151,11 +186,13 @@ local function close_player()
   mp.add_timeout(0.6, function() closing = false end)
 end
 
-local function present()
+local function present(force)
   if closing or user_window_acted then return end
-  later({ "set", "window-minimized", "no" })
-  later({ "set", "ontop", "yes" })
-  if open_fs ~= nil then later({ "set", "fullscreen", open_fs and "yes" or "no" }) end
+  if force or st.minimized then later({ "set", "window-minimized", "no" }) end
+  if force then later({ "set", "ontop", "yes" }) end
+  if open_fs ~= nil and (force or st.fullscreen ~= open_fs) then
+    later({ "set", "fullscreen", open_fs and "yes" or "no" })
+  end
 end
 
 mp.register_script_message("phoenix-open", function(fs)
@@ -164,7 +201,7 @@ mp.register_script_message("phoenix-open", function(fs)
   open_fs = fs == "yes"
   st.fullscreen = open_fs
   later({ "script-message", "phoenix-closing", "no" })
-  present()
+  present(true)
 end)
 
 local function colors()
@@ -767,8 +804,7 @@ function render()
       zones[#zones + 1] = {
         x = list_x + 8, y = y - 2, w = list_w - 16, h = row_h,
         fn = function()
-          st.playlist_pos = target_idx
-          later({ "set", "playlist-pos", tostring(target_idx) })
+          if select_playlist_index then select_playlist_index(target_idx) end
         end,
       }
     end
@@ -791,9 +827,9 @@ function render()
     zones[#zones + 1] = { x = x - 14, y = controls_y - 14, w = btn + 28, h = btn + 28, fn = fn }
   end
   local x0 = panel_x + 18
-  button(x0, prev_icon, function() later({ "playlist-prev" }) end)
+  button(x0, prev_icon, function() if jump_playlist then jump_playlist(-1) end end)
   button(x0 + 46, paused and play_icon or pause_icon, toggle_pause)
-  button(x0 + 92, next_icon, function() later({ "playlist-next" }) end)
+  button(x0 + 92, next_icon, function() if jump_playlist then jump_playlist(1) end end)
   local size = 72
   local gap = 14
   local edge = 28
@@ -997,21 +1033,51 @@ local function sync()
   if not was then render() end
 end
 
--- Coalesced non-blocking seek: at most 1 async seek in flight so timeline clicks/drags
--- never flood SVP4's VapourSynth pipeline with stacked synchronous flushes.
+-- Coalesced non-blocking seek gated on playback-restart (with 450ms fallback guard)
+-- so dragging/clicking never stacks overlapping seeks inside MPV/SVP4.
+local RAPID_SEEK_SEC = 1.1
+local DRAG_THRESHOLD_PX = 4
+local CLICK_DEFER_SEC = 0.065
+local SEEK_GUARD_SEC = 0.45
+
 local seek_busy = false
 local seek_pending = nil
 local seek_timer = nil
+local seek_guard_timer = nil
 
 local function dispatch_seek()
   if seek_busy or seek_pending == nil then return end
   local target = seek_pending
   seek_pending = nil
   seek_busy = true
-  later({ "seek", string.format("%.3f", target), "absolute", "keyframes" }, function()
+  if seek_guard_timer then seek_guard_timer:kill() end
+  seek_guard_timer = mp.add_timeout(SEEK_GUARD_SEC, function()
+    seek_guard_timer = nil
+    if not seek_busy then return end
     seek_busy = false
     if seek_pending ~= nil then dispatch_seek() end
   end)
+  later({ "seek", string.format("%.3f", target), "absolute", "keyframes" }, function(success)
+    if success == false and seek_busy then
+      if seek_guard_timer then seek_guard_timer:kill(); seek_guard_timer = nil end
+      seek_busy = false
+      if seek_pending ~= nil then dispatch_seek() end
+    end
+  end)
+end
+
+local function finish_seek()
+  if seek_guard_timer then seek_guard_timer:kill(); seek_guard_timer = nil end
+  if not seek_busy then return end
+  seek_busy = false
+  if seek_pending ~= nil then dispatch_seek() end
+end
+
+local function reset_seek_state()
+  if seek_timer then seek_timer:kill(); seek_timer = nil end
+  if seek_guard_timer then seek_guard_timer:kill(); seek_guard_timer = nil end
+  seek_busy = false
+  seek_pending = nil
 end
 
 local function queue_seek(target_sec, throttle_ms)
@@ -1058,7 +1124,20 @@ end
 local clicked = false
 local press_x, press_y = nil, nil
 local last_seek_x = nil
+local drag_moved = false
+local drag_scrub_sent = false
+local down_seek_sent = false
+local last_seek_click_at = -100
+local click_seek_timer = nil
 local picture_toggle = false
+
+local function cancel_click_seek()
+  if click_seek_timer then
+    click_seek_timer:kill()
+    click_seek_timer = nil
+  end
+end
+
 local function on_picture(y)
   return ui.panel and y and y < ui.panel.y - 6
 end
@@ -1069,8 +1148,12 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local x, y = pointer()
   local zone = hit(x, y)
   if kind == "down" then
+    cancel_click_seek()
     press_x, press_y = x, y
     last_seek_x = nil
+    drag_moved = false
+    drag_scrub_sent = false
+    down_seek_sent = false
     clicked = false
     dragging = false
     picture_toggle = false
@@ -1092,7 +1175,25 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
       if t ~= nil then
         drag_preview = t
         last_seek_x = x
-        queue_seek(t, 0)
+        local now = mp.get_time()
+        if (now - last_seek_click_at) < RAPID_SEEK_SEC then
+          -- Rapid repeated clicks bypass SVP for instant jumping and keep extending the 1.0s restore timer.
+          scrub_msg("pulse")
+          down_seek_sent = true
+          last_seek_click_at = now
+          queue_seek(t, svp_mode() and 35 or 0)
+        else
+          -- Defer isolated mousedown seek briefly (65ms) so click-and-drag never stalls SVP at the initial point.
+          local initial_t = t
+          click_seek_timer = mp.add_timeout(CLICK_DEFER_SEC, function()
+            click_seek_timer = nil
+            if dragging == "seek" and not drag_moved and not down_seek_sent then
+              down_seek_sent = true
+              last_seek_click_at = mp.get_time()
+              queue_seek(initial_t, 0)
+            end
+          end)
+        end
       end
       redraw()
     else
@@ -1110,7 +1211,14 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   end
   if kind ~= "up" and kind ~= "press" then return end
   local was = dragging
+  local had_drag = drag_moved
+  local had_scrub = drag_scrub_sent
+  local had_down_seek = down_seek_sent
+  cancel_click_seek()
   dragging = false
+  drag_moved = false
+  drag_scrub_sent = false
+  down_seek_sent = false
   press_x, press_y = nil, nil
   if clicked or picture_toggle then
     clicked = false
@@ -1118,15 +1226,26 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
     return
   end
   if was == "seek" then
-    -- Only issue a release seek if the pointer actually dragged away from the down position
-    -- (prevents double-seeking and double VapourSynth flushes on every single click).
-    if x and (last_seek_x == nil or math.abs(x - last_seek_x) >= 2) then
-      local t = target_time_at(x)
-      if t ~= nil then
-        drag_preview = t
-        queue_seek(t, 0)
+    if not had_drag then
+      if not had_down_seek and x then
+        local t = target_time_at(x)
+        if t ~= nil then
+          drag_preview = t
+          last_seek_click_at = mp.get_time()
+          queue_seek(t, 0)
+        end
       end
+    else
+      if x and (last_seek_x == nil or math.abs(x - last_seek_x) >= 2) then
+        local t = target_time_at(x)
+        if t ~= nil then
+          drag_preview = t
+          queue_seek(t, 0)
+        end
+      end
+      last_seek_click_at = mp.get_time()
     end
+    if had_scrub then scrub_msg("drag-end") end
     last_seek_x = nil
     clear_drag_preview_soon()
     redraw()
@@ -1141,11 +1260,21 @@ local function handle_move()
   if dragging == "seek" then
     local x = pointer()
     if x then
+      if not drag_moved and press_x ~= nil and math.abs(x - press_x) >= DRAG_THRESHOLD_PX then
+        drag_moved = true
+        cancel_click_seek()
+        if not drag_scrub_sent then
+          drag_scrub_sent = true
+          scrub_msg("drag-begin")
+        end
+      end
       local t = target_time_at(x)
       if t ~= nil then
         drag_preview = t
-        last_seek_x = x
-        queue_seek(t, 140)
+        if drag_moved then
+          last_seek_x = x
+          queue_seek(t, 95)
+        end
       end
     end
     redraw()
@@ -1171,7 +1300,14 @@ end)
 mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
   if embedded or subs_open then return end
   if move_timer then move_timer:kill(); move_timer = nil end
+  cancel_click_seek()
+  if drag_scrub_sent then
+    drag_scrub_sent = false
+    scrub_msg("drag-end")
+  end
   dragging = false
+  drag_moved = false
+  down_seek_sent = false
   drag_preview = nil
   visible = false
   osd:remove()
@@ -1179,6 +1315,9 @@ mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
 end)
 
 -- Reactive property observers populate local cache with zero blocking reads.
+mp.observe_property("vf", "native", function(_, value)
+  vf_cache = type(value) == "table" and value or {}
+end)
 mp.observe_property("mouse-pos", "native", function(_, pos)
   if type(pos) == "table" and pos.x ~= nil and pos.y ~= nil then
     st.mouse_x = pos.x
@@ -1212,7 +1351,12 @@ mp.observe_property("window-minimized", "bool", function(_, value)
   st.minimized = value == true
   if st.minimized then user_window_acted = true end
 end)
+
+local pending_playlist_pos = nil
+local playlist_switch_timer = nil
+
 mp.observe_property("playlist-pos", "number", function(_, value)
+  if playlist_switch_timer then return end
   st.playlist_pos = tonumber(value) or 0
   if visible then render_soon() end
 end)
@@ -1246,26 +1390,12 @@ mp.add_forced_key_binding("CLOSE_WIN", "phoenix-close-win", close_player)
 mp.add_forced_key_binding("q", "phoenix-stop", close_player)
 mp.add_forced_key_binding("Q", "phoenix-stop-shift", close_player)
 
-local function jump_playlist(delta)
-  local list = playlist_cache
-  local current = st.playlist_pos or 0
-  local target = current + delta
-  if #list == 0 or target < 0 or target >= #list then
-    mp.osd_message(delta < 0 and "已經是第一部" or "已經是最後一部", 1)
-    return
-  end
-  later({ delta < 0 and "playlist-prev" or "playlist-next" })
-  local name = title_of(list[target + 1] or {}, target)
-  mp.osd_message((delta < 0 and "上一部" or "下一部") .. "  " .. name, 1.6)
-end
-
-mp.add_forced_key_binding("Ctrl+LEFT", "phoenix-playlist-prev", function() jump_playlist(-1) end)
-mp.add_forced_key_binding("Ctrl+RIGHT", "phoenix-playlist-next", function() jump_playlist(1) end)
-
 local wheel_hide = nil
 local wheel_origin = nil
 local wheel_delta = 0
+local wheel_ticks = 0
 local wheel_flush = nil
+local last_wheel_flush_at = -100
 
 local function reveal_bar()
   visible = true
@@ -1289,20 +1419,105 @@ local function reset_wheel()
   wheel_flush = nil
   wheel_origin = nil
   wheel_delta = 0
+  wheel_ticks = 0
   wheel_preview = nil
 end
+
+local function stale_vf_removals()
+  local out = {}
+  if type(vf_cache) ~= "table" or #vf_cache == 0 then return out end
+  local use_svp = svp_mode()
+  for i = #vf_cache, 1, -1 do
+    local filter = vf_cache[i]
+    if type(filter) == "table" then
+      local label = tostring(filter.label or "")
+      local name = tostring(filter.name or "")
+      local low = (label .. " " .. name):lower()
+      if label == "phoenix-nv" or label == "phoenix-denoise" then
+        out[#out + 1] = { "vf", "remove", "@" .. label }
+      elseif use_svp and low:find("vapour", 1, true) then
+        if label ~= "" then
+          out[#out + 1] = { "vf", "remove", "@" .. label }
+        else
+          out[#out + 1] = { "vf", "remove", tostring(i - 1) }
+        end
+      end
+    end
+  end
+  return out
+end
+
+local function switch_playlist_clean(target_idx)
+  cancel_click_seek()
+  reset_seek_state()
+  reset_wheel()
+  if drag_scrub_sent then
+    drag_scrub_sent = false
+  end
+  local cmds = { { "script-message", "phoenix-prepare-switch" } }
+  for _, rem in ipairs(stale_vf_removals()) do
+    cmds[#cmds + 1] = rem
+  end
+  cmds[#cmds + 1] = { "set", "playlist-pos", tostring(target_idx) }
+  run_seq(cmds)
+end
+
+select_playlist_index = function(target_idx)
+  if playlist_switch_timer then
+    playlist_switch_timer:kill()
+    playlist_switch_timer = nil
+  end
+  pending_playlist_pos = nil
+  st.playlist_pos = target_idx
+  redraw()
+  switch_playlist_clean(target_idx)
+end
+
+jump_playlist = function(delta)
+  local list = playlist_cache
+  local base = pending_playlist_pos ~= nil and pending_playlist_pos or (st.playlist_pos or 0)
+  local target = base + delta
+  if #list == 0 or target < 0 or target >= #list then
+    mp.osd_message(delta < 0 and "已經是第一部" or "已經是最後一部", 1)
+    return
+  end
+  pending_playlist_pos = target
+  st.playlist_pos = target
+  if visible then render_soon() end
+  local name = title_of(list[target + 1] or {}, target)
+  mp.osd_message((delta < 0 and "上一部" or "下一部") .. "  " .. name, 1.6)
+  if playlist_switch_timer then playlist_switch_timer:kill() end
+  -- Coalesce rapid Next/Prev taps (180ms) so intermediate videos never trigger SVP VapourSynth reloads.
+  playlist_switch_timer = mp.add_timeout(0.18, function()
+    playlist_switch_timer = nil
+    local commit = pending_playlist_pos
+    pending_playlist_pos = nil
+    if commit ~= nil then switch_playlist_clean(commit) end
+  end)
+end
+
+mp.add_forced_key_binding("Ctrl+LEFT", "phoenix-playlist-prev", function() jump_playlist(-1) end)
+mp.add_forced_key_binding("Ctrl+RIGHT", "phoenix-playlist-next", function() jump_playlist(1) end)
 
 local function flush_wheel()
   wheel_flush = nil
   local origin = wheel_origin
   local delta = wheel_delta
+  local ticks = wheel_ticks
   wheel_origin = nil
   wheel_delta = 0
+  wheel_ticks = 0
   wheel_preview = nil
   if not origin or delta == 0 then
     render_soon()
     return
   end
+  local now = mp.get_time()
+  -- Isolated single wheel notch keeps SVP attached; multi-notch or rapid scrolling bypasses SVP with 1.0s grace restore.
+  if ticks >= 2 or (now - last_wheel_flush_at) < RAPID_SEEK_SEC then
+    scrub_msg("pulse")
+  end
+  last_wheel_flush_at = now
   queue_seek(clamp_time(origin + delta), 0)
   reveal_bar()
 end
@@ -1332,11 +1547,16 @@ local function wheel_seek(sign)
     if not wheel_origin then
       wheel_origin = st.time_pos or 0
       wheel_delta = 0
+      wheel_ticks = 0
     end
+    wheel_ticks = wheel_ticks + 1
     wheel_delta = wheel_delta + sign * 5 * scale
     wheel_preview = clamp_time(wheel_origin + wheel_delta)
+    if wheel_ticks >= 2 or (mp.get_time() - last_wheel_flush_at) < RAPID_SEEK_SEC then
+      scrub_msg("pulse")
+    end
     if wheel_flush then wheel_flush:kill() end
-    wheel_flush = mp.add_timeout(0.12, flush_wheel)
+    wheel_flush = mp.add_timeout(0.15, flush_wheel)
     reveal_bar()
   end
 end
@@ -1350,24 +1570,35 @@ mp.register_event("start-file", function()
   closing = false
   user_window_acted = false
   drag_preview = nil
+  cancel_click_seek()
+  reset_seek_state()
   reset_wheel()
   reset_ai_cues()
-  present()
+  if not playlist_switch_timer then pending_playlist_pos = nil end
+  present(false)
+end)
+mp.register_event("end-file", function()
+  cancel_click_seek()
+  reset_seek_state()
+  reset_wheel()
 end)
 mp.register_event("file-loaded", function()
   write_ai_state(false, true)
-  present()
+  present(false)
   size_tries = 0
   visible = true
   wait_size()
   mp.add_timeout(0.35, function()
-    present()
+    present(false)
     wait_size()
   end)
   mp.add_timeout(1.0, function()
-    present()
+    present(false)
     wait_size()
   end)
+end)
+mp.register_event("playback-restart", function()
+  finish_seek()
 end)
 mp.register_event("seek", function()
   if not dragging then drag_preview = nil end
@@ -1375,3 +1606,4 @@ mp.register_event("seek", function()
   sync_ai_caption(nil)
   if visible then render_soon() end
 end)
+
