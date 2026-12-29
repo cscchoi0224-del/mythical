@@ -138,18 +138,23 @@ function nextChoice(list, value) {
 	const at = list.findIndex((item) => item[0] === value);
 	return list[(at + 1) % list.length];
 }
-const DownloadsPage = lazy(() => import("@/components/downloads").then((mod) => ({ default: mod.DownloadsPage })));
-const MagnetsPage = lazy(() => import("@/components/magnets").then((mod) => ({ default: mod.MagnetsPage })));
+const loadDownloadsPage = () => import("@/components/downloads");
+const loadMagnetsPage = () => import("@/components/magnets");
+const loadInitPage = () => import("@/components/library/InitPage");
+const loadDiscoverPage = () => import("@/components/library/DiscoverPage");
+const loadTagFilter = () => import("@/components/library/TagFilter");
+const DownloadsPage = lazy(() => loadDownloadsPage().then((mod) => ({ default: mod.DownloadsPage })));
+const MagnetsPage = lazy(() => loadMagnetsPage().then((mod) => ({ default: mod.MagnetsPage })));
 const FilmSheet = lazy(() => import("@/components/film-sheet").then((mod) => ({ default: mod.FilmSheet })));
 const WebPlayer = lazy(() => import("@/components/library/VideoPlayer").then((mod) => ({ default: mod.WebPlayer })));
 const SlideShow = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.SlideShow })));
 const PhotoFrame = lazy(() => import("@/components/library/PhotoViewer").then((mod) => ({ default: mod.PhotoFrame })));
-const InitPage = lazy(() => import("@/components/library/InitPage").then((mod) => ({ default: mod.InitPage })));
-const InitDock = lazy(() => import("@/components/library/InitPage").then((mod) => ({ default: mod.InitDock })));
-const DiscoverPage = lazy(() => import("@/components/library/DiscoverPage").then((mod) => ({ default: mod.DiscoverPage })));
-const WorkLookupSheet = lazy(() => import("@/components/library/DiscoverPage").then((mod) => ({ default: mod.WorkLookupSheet })));
-const TagFilter = lazy(() => import("@/components/library/TagFilter").then((mod) => ({ default: mod.TagFilter })));
-const TagFilterSheet = lazy(() => import("@/components/library/TagFilter").then((mod) => ({ default: mod.TagFilterSheet })));
+const InitPage = lazy(() => loadInitPage().then((mod) => ({ default: mod.InitPage })));
+const InitDock = lazy(() => loadInitPage().then((mod) => ({ default: mod.InitDock })));
+const DiscoverPage = lazy(() => loadDiscoverPage().then((mod) => ({ default: mod.DiscoverPage })));
+const WorkLookupSheet = lazy(() => loadDiscoverPage().then((mod) => ({ default: mod.WorkLookupSheet })));
+const TagFilter = lazy(() => loadTagFilter().then((mod) => ({ default: mod.TagFilter })));
+const TagFilterSheet = lazy(() => loadTagFilter().then((mod) => ({ default: mod.TagFilterSheet })));
 import { isImage, isVideo, parseShare } from "@/lib/files";
 import { withAppPrefix } from "@/lib/prefix";
 import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pikpakMove, pikpakOriginals, pikpakPurge, pikpakRename, pikpakShareSave, pikpakStar, pikpakThumb, pikpakTrash, pikpakUntrash } from "@/lib/pikpak/fns";
@@ -1628,12 +1633,18 @@ export function Library() {
 			setShownPlace(placeKey);
 			scrollerRef.current?.scrollTo({ top: 0 });
 		};
+		if (viewRef.current === "tags") void loadTagFilter();
+		else if (viewRef.current === "init") void loadInitPage();
 		if (!placeReady.current) {
 			placeReady.current = true;
 			if (shownPlace !== placeKey) commit();
 			return;
 		}
 		if (shownPlace === placeKey) return;
+		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+			commit();
+			return;
+		}
 		const timer = window.setTimeout(commit, 220);
 		return () => {
 			cancel = true;
@@ -2184,7 +2195,15 @@ export function Library() {
 	function showPanel(next) {
 		const current = downloadsOpen ? "downloads" : magnetsOpen ? "magnets" : "";
 		if (current === next && panelPhase === "in") return;
+		if (next === "downloads") void loadDownloadsPage();
+		else if (next === "magnets") void loadMagnetsPage();
 		const token = ++panelToken.current;
+		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+			setDownloadsOpen(next === "downloads");
+			setMagnetsOpen(next === "magnets");
+			setPanelPhase("in");
+			return;
+		}
 		setPanelPhase("out");
 		window.setTimeout(() => {
 			if (token !== panelToken.current) return;
@@ -3274,6 +3293,10 @@ export function Library() {
 	const closeMove = useCallback(() => setMoveOpen(false), []);
 	const closeTagDetail = useCallback(() => setTagDetail(null), []);
 	const cancelFolder = useCallback(() => setFolderDraft(null), []);
+	const handleDiscoverOpenLibrary = useCallback((code) => {
+		setQuery(code);
+		setHomeLane("all");
+	}, []);
 	async function playOnline(file, where = "window") {
 		let stream = file.stream || "";
 		let cover = "";
@@ -4136,6 +4159,7 @@ export function Library() {
 											nav.style.setProperty("--lane", String(idx));
 											nav.classList.add("is-hover");
 										}
+										if (id === "tags") void loadTagFilter();
 									},
 									onClick: () => {
 										if (id === "local") {
@@ -4160,6 +4184,7 @@ export function Library() {
 							"aria-label": "初始化",
 							"aria-current": view === "init" ? "page" : undefined,
 							className: `shelf-rail-item ${view === "init" ? "is-on" : ""}`,
+							onMouseEnter: () => { void loadInitPage(); },
 							onClick: () => {
 								showPanel("");
 								setView("init");
@@ -4223,6 +4248,7 @@ export function Library() {
 									"aria-label": "篩選",
 									"data-tip": "篩選",
 									"aria-pressed": filterOpen || pickedTags.length > 0 || scoreFilter != null,
+									onMouseEnter: () => { void loadTagFilter(); },
 									onClick: () => setFilterOpen(true),
 									children: /* @__PURE__ */ jsx(Filter, { className: "size-4" })
 								}),
@@ -4311,6 +4337,7 @@ export function Library() {
 									"aria-label": "下載",
 									"data-tip": "下載",
 									"aria-pressed": downloadsOpen,
+									onMouseEnter: () => { void loadDownloadsPage(); },
 									onClick: () => showPanel(downloadsOpen ? "" : "downloads"),
 									children: /* @__PURE__ */ jsx(Download, { className: `size-4 ${downloadsOpen ? "text-brass" : ""}` })
 								}),
@@ -4320,6 +4347,7 @@ export function Library() {
 									"aria-label": "磁力",
 									"data-tip": "磁力",
 									"aria-pressed": magnetsOpen,
+									onMouseEnter: () => { void loadMagnetsPage(); },
 									onClick: () => showPanel(magnetsOpen ? "" : "magnets"),
 									children: /* @__PURE__ */ jsx(Magnet, { className: `size-4 ${magnetsOpen ? "text-brass" : ""}` })
 								}),
@@ -4429,6 +4457,7 @@ export function Library() {
 							className: `home-lane ${homeLane === id ? "is-on" : ""}`,
 							onMouseEnter: (event) => {
 								event.currentTarget.parentElement?.style.setProperty("--lane", String(idx));
+								if (id === "discover") void loadDiscoverPage();
 							},
 							onClick: () => setHomeLane(id),
 							children: label
@@ -4441,10 +4470,7 @@ export function Library() {
 						fallback: null,
 						children: /* @__PURE__ */ jsx(DiscoverPage, {
 							ownedNames,
-							onOpenLibrary: (code) => {
-								setQuery(code);
-								setHomeLane("all");
-							}
+							onOpenLibrary: handleDiscoverOpenLibrary
 						})
 					}) : null, frameView === "tags" ? /* @__PURE__ */ jsx(Suspense, {
 						fallback: null,

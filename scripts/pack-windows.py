@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.34.zip"
-BASE_ASSET = "Mythical-Windows-8.33.zip"
-TAG = "v8.34"
-BASE_TAG = "v8.33"
+ASSET = "Mythical-Windows-8.35.zip"
+BASE_ASSET = "Mythical-Windows-8.34.zip"
+TAG = "v8.35"
+BASE_TAG = "v8.34"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.34\n階段 2 Library 流暢度重建優化：重寫拖曳機制改用 elementsFromPoint + 直接 DOM 高亮與外部 rAF 浮標（拖曳全程零 React 重渲染、免掃描整頁卡片）；FileGrid 側欄展開／收合期間節流 ResizeObserver 重算並移除 render 期 setLock 雙重渲染；搜尋篩選改用 useDeferredValue 維持打字零延遲；抽離 NewFolderForm／MoveDialog／TagDetailDialog／ShareDrawer 獨立管理輸入與滑入動畫狀態，並將非開啟時的右鍵選單計算與 savedFiles 彙整移出渲染熱路徑。\n",
+                "8.35\n階段 3 AccountApp、DiscoverPage 與轉場預載重疊優化：奇美拉（AccountApp）拆出 memo 化 ListPane／DialogRow／Conversation／MessageRow／ChatComposer／MediaFrame，打字與選訊不再重繪整個對話列表，並將相簿分組由 O(N²) 改為單次 Map、回覆與對話查表改 O(1)、搜尋改用 useDeferredValue、分割線拖曳改直接更新 CSS 變數零重渲染；發現頁（DiscoverPage）拆出 memo 化 DiscoverCard 與獨立輸入／篩選彈窗，關閉篩選時不再做清單重組；視窗切頁（browser.cjs）將目標頁 PREHIDE 與來源頁淡出並行執行，Library 側欄與工具列改為 hover 預載並於淡出轉場重疊預載，亦支援系統減少動態偏好。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.34", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.35", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

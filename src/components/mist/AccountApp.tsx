@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { noteScroll } from "@/lib/scroll-lane";
 import { Avatar } from "@/components/mist/Avatar";
@@ -523,9 +523,10 @@ export function AccountApp() {
       .catch((err) => setToast(humanize(err)));
   };
 
+  const deferredQuery = useDeferredValue(query);
   const allRows = mode === "archived" ? archived : rows;
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const chosen = tgFolders.find((item) => `tg:${item.id}` === folder);
     return allRows
       .filter((row) => {
@@ -546,9 +547,16 @@ export function AccountApp() {
         if (a.pinned && b.pinned) return chosen.pinned.indexOf(a.key) - chosen.pinned.indexOf(b.key);
         return b.date - a.date;
       });
-  }, [allRows, chatTags, folder, mode, pickedTag, query, tgFolders]);
+  }, [allRows, chatTags, deferredQuery, folder, mode, pickedTag, tgFolders]);
 
-  const activeRow = rows.find((row) => row.key === active) ?? archived.find((row) => row.key === active) ?? null;
+  const rowByKey = useMemo(() => {
+    const map = new Map<string, LiveRow>();
+    for (const row of archived) map.set(row.key, row);
+    for (const row of rows) map.set(row.key, row);
+    return map;
+  }, [archived, rows]);
+
+  const activeRow = active ? rowByKey.get(active) ?? null : null;
 
   const patchRow = (key: string, patch: (row: LiveRow) => LiveRow) => {
     const apply = (list: LiveRow[]) =>
@@ -631,7 +639,112 @@ export function AccountApp() {
     return () => window.removeEventListener("mythical-chimera-logout", onLogout);
   });
 
-  const menuRow = rows.find((row) => row.key === menuKey) ?? archived.find((row) => row.key === menuKey) ?? null;
+  const menuRow = menuKey ? rowByKey.get(menuKey) ?? null : null;
+  const listSectionRef = useRef<HTMLElement>(null);
+  const dragWidthRef = useRef<number | null>(null);
+  const liveRef = useRef({
+    active,
+    cache,
+    olderDone,
+    trail,
+    rowByKey,
+    openRow,
+    openInside,
+    patchRow,
+    reload,
+    refreshLists,
+    loadOlderDialogs,
+  });
+  liveRef.current = {
+    active,
+    cache,
+    olderDone,
+    trail,
+    rowByKey,
+    openRow,
+    openInside,
+    patchRow,
+    reload,
+    refreshLists,
+    loadOlderDialogs,
+  };
+
+  const handleListOpen = useCallback((key: string) => {
+    setTrail(null);
+    setFocusId(null);
+    liveRef.current.openRow(key);
+  }, []);
+  const handleListRetry = useCallback(() => {
+    setListError("");
+    setInboxDone(false);
+    setArchiveDone(false);
+    void liveRef.current.reload().catch((err) => setListError(humanize(err)));
+  }, []);
+  const handleNearTop = useCallback(() => {
+    void liveRef.current.refreshLists();
+  }, []);
+  const handleNearEnd = useCallback(() => {
+    void liveRef.current.loadOlderDialogs();
+  }, []);
+  const handleBack = useCallback(() => setActive(null), []);
+  const handleActiveMenu = useCallback(() => {
+    const key = liveRef.current.active;
+    if (key) setMenuKey(key);
+  }, []);
+  const handleOlder = useCallback(async () => {
+    const { active: key, cache: liveCache, olderDone: liveOlderDone } = liveRef.current;
+    if (!key) return 0;
+    const list = liveCache[key] ?? EMPTY_THREAD;
+    const oldest = list.reduce((min, item) => (item.id < min ? item.id : min), list[0]?.id ?? 0);
+    if (!oldest || liveOlderDone[key]) return 0;
+    const older = await loadMessages(key, oldest);
+    let freshCount = 0;
+    setCache((current) => {
+      const prev = current[key] ?? [];
+      const ids = new Set(prev.map((item) => item.id));
+      const fresh = older.filter((item) => !ids.has(item.id));
+      freshCount = fresh.length;
+      return { ...current, [key]: [...fresh, ...prev].sort((a, b) => a.id - b.id) };
+    });
+    if (freshCount === 0 || older.length < 40) setOlderDone((current) => ({ ...current, [key]: true }));
+    return freshCount;
+  }, []);
+  const handleSent = useCallback((msg: LiveMsg) => {
+    const key = liveRef.current.active;
+    if (!key) return;
+    setCache((current) => {
+      const prev = current[key] ?? [];
+      if (prev.some((item) => item.id === msg.id)) return current;
+      return { ...current, [key]: [...prev, msg] };
+    });
+    liveRef.current.patchRow(key, (item) => ({
+      ...item,
+      preview: `你：${bodyOf(msg)}`,
+      date: msg.date || Date.now(),
+    }));
+  }, []);
+  const handleDeleted = useCallback((id: number) => {
+    const key = liveRef.current.active;
+    if (!key) return;
+    setCache((current) => ({
+      ...current,
+      [key]: (current[key] ?? []).filter((item) => item.id !== id),
+    }));
+  }, []);
+  const handleOpenChat = useCallback((row: LiveRow, messageId?: number, back?: { key: string; title: string; messageId: number }) => {
+    liveRef.current.openInside(row, messageId, back);
+  }, []);
+  const handleReturn = useCallback(() => {
+    const { trail: currentTrail, rowByKey: map } = liveRef.current;
+    if (!currentTrail) return;
+    const target = map.get(currentTrail.key);
+    if (!target) {
+      setTrail(null);
+      setToast("原來的對話不在列表裡。");
+      return;
+    }
+    liveRef.current.openInside(target, currentTrail.messageId);
+  }, []);
 
   return (
     <div className="h-dvh overflow-hidden bg-bg text-ink">
@@ -661,6 +774,7 @@ export function AccountApp() {
       ) : (
         <div className="flex h-full min-h-0">
           <section
+            ref={listSectionRef}
             aria-label="對話列表"
             style={{ ["--list-w" as string]: `${listWidth}px` }}
             className={cn(
@@ -687,20 +801,11 @@ export function AccountApp() {
               onQuery={setQuery}
               onFolder={setFolder}
               onMode={setMode}
-              onOpen={(key) => {
-                setTrail(null);
-                setFocusId(null);
-                openRow(key);
-              }}
+              onOpen={handleListOpen}
               onMenu={setMenuKey}
-              onRetry={() => {
-                setListError("");
-                setInboxDone(false);
-                setArchiveDone(false);
-                void reload().catch((err) => setListError(humanize(err)));
-              }}
-              onNearTop={() => void refreshLists()}
-              onNearEnd={() => void loadOlderDialogs()}
+              onRetry={handleListRetry}
+              onNearTop={handleNearTop}
+              onNearEnd={handleNearEnd}
             />
           </section>
           <div
@@ -713,6 +818,7 @@ export function AccountApp() {
               event.currentTarget.setPointerCapture(event.pointerId);
               event.currentTarget.dataset.x = String(event.clientX);
               event.currentTarget.dataset.w = String(listWidth);
+              dragWidthRef.current = listWidth;
               document.body.style.cursor = "col-resize";
               document.body.style.userSelect = "none";
             }}
@@ -722,16 +828,26 @@ export function AccountApp() {
               const startW = Number(event.currentTarget.dataset.w);
               const next = startW + (event.clientX - startX);
               const max = Math.max(280, Math.min(760, window.innerWidth - 320));
-              setListWidth(Math.round(Math.min(max, Math.max(220, next))));
+              const clamped = Math.round(Math.min(max, Math.max(220, next)));
+              dragWidthRef.current = clamped;
+              listSectionRef.current?.style.setProperty("--list-w", `${clamped}px`);
             }}
             onPointerUp={(event) => {
               if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
               document.body.style.cursor = "";
               document.body.style.userSelect = "";
+              if (dragWidthRef.current != null) {
+                setListWidth(dragWidthRef.current);
+                dragWidthRef.current = null;
+              }
             }}
             onPointerCancel={() => {
               document.body.style.cursor = "";
               document.body.style.userSelect = "";
+              if (dragWidthRef.current != null) {
+                setListWidth(dragWidthRef.current);
+                dragWidthRef.current = null;
+              }
             }}
           >
             <span className="absolute inset-y-0 -left-1 -right-1" />
@@ -740,61 +856,20 @@ export function AccountApp() {
             {active && activeRow ? (
               <Conversation
                 row={activeRow}
-                messages={cache[active] ?? []}
+                messages={cache[active] ?? EMPTY_THREAD}
                 olderDone={Boolean(olderDone[active])}
                 loading={pendingKey === active}
                 error={threadError}
-                onBack={() => setActive(null)}
-                onMenu={() => setMenuKey(active)}
-                onOlder={async () => {
-                  const list = cache[active] ?? [];
-                  const oldest = list.reduce((min, item) => (item.id < min ? item.id : min), list[0]?.id ?? 0);
-                  if (!oldest || olderDone[active]) return 0;
-                  const older = await loadMessages(active, oldest);
-                  let freshCount = 0;
-                  setCache((current) => {
-                    const prev = current[active] ?? [];
-                    const ids = new Set(prev.map((item) => item.id));
-                    const fresh = older.filter((item) => !ids.has(item.id));
-                    freshCount = fresh.length;
-                    return { ...current, [active]: [...fresh, ...prev].sort((a, b) => a.id - b.id) };
-                  });
-                  if (freshCount === 0 || older.length < 40) setOlderDone((current) => ({ ...current, [active]: true }));
-                  return freshCount;
-                }}
-                onSent={(msg) => {
-                  setCache((current) => {
-                    const prev = current[active] ?? [];
-                    if (prev.some((item) => item.id === msg.id)) return current;
-                    return { ...current, [active]: [...prev, msg] };
-                  });
-                  patchRow(active, (item) => ({
-                    ...item,
-                    preview: `你：${bodyOf(msg)}`,
-                    date: msg.date || Date.now(),
-                  }));
-                }}
-                onDeleted={(id) => {
-                  setCache((current) => ({
-                    ...current,
-                    [active]: (current[active] ?? []).filter((item) => item.id !== id),
-                  }));
-                }}
+                onBack={handleBack}
+                onMenu={handleActiveMenu}
+                onOlder={handleOlder}
+                onSent={handleSent}
+                onDeleted={handleDeleted}
                 onToast={setToast}
-                onOpenChat={openInside}
+                onOpenChat={handleOpenChat}
                 focusId={focusId}
                 returnTo={trail && trail.key !== active ? trail : null}
-                onReturn={() => {
-                  if (!trail) return;
-                  const target = rows.find((item) => item.key === trail.key) ?? archived.find((item) => item.key === trail.key);
-                  const back = trail;
-                  if (!target) {
-                    setTrail(null);
-                    setToast("原來的對話不在列表裡。");
-                    return;
-                  }
-                  openInside(target, back.messageId);
-                }}
+                onReturn={handleReturn}
                 targets={rows}
               />
             ) : (
@@ -1016,7 +1091,7 @@ function Field({
   );
 }
 
-function ListPane(props: {
+const ListPane = memo(function ListPane(props: {
   me: string;
   mode: "inbox" | "archived";
   folder: Folder;
@@ -1051,6 +1126,15 @@ function ListPane(props: {
   const [scrollMargin, setScrollMargin] = useState(0);
   topAction.current = props.onNearTop;
   endAction.current = props.onNearEnd;
+  const tagTextByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!props.chatTags.tags.length) return map;
+    for (const key of Object.keys(props.chatTags.chats)) {
+      const names = tagNames(props.chatTags, key);
+      if (names.length) map.set(key, names.map((name) => `#${name}`).join(" "));
+    }
+    return map;
+  }, [props.chatTags]);
   const showSections = props.mode === "inbox" && !props.query.trim() && props.rows.some((row) => row.pinned);
   const entries = useMemo(() => props.rows.map((row, index) => {
     const prev = props.rows[index - 1];
@@ -1211,12 +1295,12 @@ function ListPane(props: {
                   {entry.label ? <p className="px-4 pt-3 pb-1 text-xs font-medium tracking-wide text-faint">{entry.label}</p> : null}
                   <DialogRow
                     row={entry.row}
-                    tags={tagNames(props.chatTags, entry.row.key)}
+                    tagText={tagTextByKey.get(entry.row.key) ?? ""}
                     active={props.active === entry.row.key}
                     compact={props.compact}
                     preview={props.showPreview ? entry.row.preview : "訊息"}
-                    onOpen={() => props.onOpen(entry.row.key)}
-                    onMenu={() => props.onMenu(entry.row.key)}
+                    onOpen={props.onOpen}
+                    onMenu={props.onMenu}
                   />
                 </div>
               );
@@ -1227,11 +1311,11 @@ function ListPane(props: {
       </div>
     </div>
   );
-}
+});
 
-function DialogRow({
+const DialogRow = memo(function DialogRow({
   row,
-  tags,
+  tagText,
   active,
   compact,
   preview,
@@ -1239,12 +1323,12 @@ function DialogRow({
   onMenu,
 }: {
   row: LiveRow;
-  tags: string[];
+  tagText: string;
   active: boolean;
   compact: boolean;
   preview: string;
-  onOpen: () => void;
-  onMenu: () => void;
+  onOpen: (key: string) => void;
+  onMenu: (key: string) => void;
 }) {
   const timer = useRef<number | null>(null);
   const held = useRef(false);
@@ -1263,12 +1347,12 @@ function DialogRow({
           held.current = false;
           return;
         }
-        onOpen();
+        onOpen(row.key);
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        onOpen();
-        onMenu();
+        onOpen(row.key);
+        onMenu(row.key);
       }}
       onPointerDown={(event) => {
         if (event.pointerType === "mouse" || event.button !== 0) return;
@@ -1276,8 +1360,8 @@ function DialogRow({
         clear();
         timer.current = window.setTimeout(() => {
           held.current = true;
-          onOpen();
-          onMenu();
+          onOpen(row.key);
+          onMenu(row.key);
         }, 460);
       }}
       onPointerUp={clear}
@@ -1297,7 +1381,7 @@ function DialogRow({
             {row.date ? listTime(row.date) : ""}
           </span>
         </span>
-        {tags.length ? <span className="mt-0.5 block truncate text-xs text-brass">{tags.map((name) => `#${name}`).join(" ")}</span> : null}
+        {tagText ? <span className="mt-0.5 block truncate text-xs text-brass">{tagText}</span> : null}
         <span className="mt-0.5 flex items-center justify-between gap-3">
           <span className="truncate text-sm text-muted">{preview}</span>
           {row.unread > 0 ? (
@@ -1314,11 +1398,401 @@ function DialogRow({
       </span>
     </button>
   );
-}
+});
 
 const EMPTY_THREAD: LiveMsg[] = [];
 
-function Conversation({
+type MessageEntry = {
+  key: string;
+  msg: LiveMsg;
+  album: LiveMsg[];
+  day: boolean;
+};
+
+type MessageBridge = {
+  togglePick: (ids: number[], point: { x: number; y: number } | null, openMenu?: boolean) => void;
+  replacePick: (ids: number[], point: { x: number; y: number } | null, openMenu?: boolean) => void;
+  jumpForward: (msg: LiveMsg) => void;
+  openPicture: (id: number) => void;
+  findTag: (name: string) => void;
+  onToast: (text: string) => void;
+  onOpenChat: (row: LiveRow, messageId?: number, back?: { key: string; title: string; messageId: number }) => void;
+  toggleThread: (msg: LiveMsg, album: LiveMsg[]) => void;
+};
+
+const MessageRow = memo(function MessageRow({
+  entry,
+  chatKey,
+  rowKind,
+  frame,
+  replyMsg,
+  allOn,
+  pickedAlbumKey,
+  threadOpen,
+  threadBusy,
+  threadMsgs,
+  bridge,
+}: {
+  entry: MessageEntry;
+  chatKey: string;
+  rowKind: LiveRow["kind"];
+  frame: string;
+  replyMsg: LiveMsg | undefined;
+  allOn: boolean;
+  pickedAlbumKey: string;
+  threadOpen: boolean;
+  threadBusy: boolean;
+  threadMsgs: LiveMsg[];
+  bridge: RefObject<MessageBridge | null>;
+}) {
+  const { msg, album, day } = entry;
+  const caption = album.map((item) => item.text).filter(Boolean).join("\n");
+  const stamp = album[album.length - 1] ?? msg;
+  const forwarded = msg.forward ?? album.find((item) => item.forward)?.forward;
+  const albumIds = album.map((item) => item.id);
+  const pickedLocal = pickedAlbumKey ? new Set(pickedAlbumKey.split(",").map(Number)) : null;
+  const actionButtons = album.flatMap((item) => (item.buttons ?? []).map((button, index) => ({ button, id: item.id, index })));
+  const hasComments = album.some((item) => item.comments >= 0);
+
+  return (
+    <>
+      {day && msg.date ? <p className="my-3 text-center text-xs text-faint">{dayLabel(msg.date)}</p> : null}
+      <div className={cn("mb-1.5 flex min-w-0", msg.out ? "justify-end" : "justify-start")}>
+        <div
+          role="button"
+          tabIndex={0}
+          data-mid={msg.id}
+          onMouseDown={(event) => {
+            if (event.button !== 0) return;
+            const node = event.currentTarget;
+            node.dataset.drag = "0";
+            const x = event.clientX;
+            const y = event.clientY;
+            const move = (ev: MouseEvent) => {
+              if (Math.abs(ev.clientX - x) > 4 || Math.abs(ev.clientY - y) > 4) node.dataset.drag = "1";
+            };
+            const up = () => {
+              window.removeEventListener("mousemove", move);
+              window.removeEventListener("mouseup", up);
+            };
+            window.addEventListener("mousemove", move);
+            window.addEventListener("mouseup", up);
+          }}
+          onClick={(event) => {
+            const target = event.target as HTMLElement;
+            if (target.closest("button, a, video, input, textarea")) return;
+            if (event.currentTarget.dataset.drag === "1") return;
+            const selection = window.getSelection();
+            if (selection && !selection.isCollapsed && selection.toString().trim()) return;
+            const point = { x: event.clientX, y: event.clientY };
+            if (event.ctrlKey || event.metaKey) {
+              event.preventDefault();
+              bridge.current?.togglePick(albumIds, point, false);
+              return;
+            }
+            bridge.current?.replacePick(albumIds, point, false);
+          }}
+          onContextMenu={(event) => {
+            const target = event.target as HTMLElement;
+            if (target.closest("[data-media]")) return;
+            event.preventDefault();
+            const point = { x: event.clientX, y: event.clientY };
+            if (event.ctrlKey || event.metaKey) bridge.current?.togglePick(albumIds, point, true);
+            else bridge.current?.replacePick(albumIds, point, true);
+          }}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            bridge.current?.replacePick(albumIds, { x: rect.left, y: rect.bottom });
+          }}
+          className={cn(
+            "msg-bubble select-text min-w-0 max-w-full rounded-3xl text-left break-words outline-none",
+            album.length > 1 || msg.visual ? "w-full p-1" : "w-fit px-3.5 py-2",
+            msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them text-ivory",
+            allOn && "ring-2 ring-mint",
+          )}
+          style={{ maxWidth: frame === "sm" ? "min(18rem, 100%)" : frame === "lg" ? "min(48rem, 100%)" : "min(36rem, 100%)" }}
+        >
+          {!msg.out && rowKind === "group" && msg.from ? (
+            <span className={cn("mb-0.5 block text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>{msg.from}</span>
+          ) : null}
+          {forwarded ? (
+            forwarded.chatKey ? (
+              <button
+                type="button"
+                className={cn("mb-1 block max-w-full truncate text-left text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  bridge.current?.jumpForward({ ...msg, forward: forwarded });
+                }}
+              >
+                轉發自 {forwarded.name}
+              </button>
+            ) : (
+              <span className={cn("mb-1 block max-w-full truncate text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>轉發自 {forwarded.name}</span>
+            )
+          ) : null}
+          {replyMsg ? (
+            <span className={cn("mb-1 block truncate rounded-xl bg-soft px-2 py-1 text-xs text-muted", msg.visual && "mx-1.5")}>
+              {bodyOf(replyMsg)}
+            </span>
+          ) : null}
+          {album.length > 1 ? (
+            <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
+              {album.map((item) => (
+                <MediaFrame
+                  key={item.id}
+                  chatKey={chatKey}
+                  msg={item}
+                  album
+                  picked={Boolean(pickedLocal?.has(item.id)) && !allOn}
+                  onOpen={() => bridge.current?.openPicture(item.id)}
+                  onSelect={(point, additive) => (additive ? bridge.current?.togglePick([item.id], point, true) : bridge.current?.replacePick([item.id], point, true))}
+                />
+              ))}
+            </div>
+          ) : msg.visual ? (
+            <MediaFrame
+              chatKey={chatKey}
+              msg={msg}
+              picked={Boolean(pickedLocal?.has(msg.id)) && !allOn}
+              onOpen={() => bridge.current?.openPicture(msg.id)}
+              onSelect={(point, additive) => (additive ? bridge.current?.togglePick([msg.id], point, true) : bridge.current?.replacePick([msg.id], point, true))}
+            />
+          ) : null}
+          {caption ? (
+            <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
+              <MessageText
+                text={album.length === 1 ? msg.text : caption}
+                links={album.length === 1 ? msg.links : []}
+                onTag={(name) => bridge.current?.findTag(name)}
+                onMagnet={(url) => {
+                  if (!useShelf.getState().creds) {
+                    bridge.current?.onToast("請先在 Phoenix 登入 PikPak");
+                    return;
+                  }
+                  useMagnetQueue.getState().push(url);
+                }}
+                onShare={(url) => useMagnetQueue.getState().pushShare(url)}
+                onLink={(url) => {
+                  const b = bridge.current;
+                  if (b) openLink(url, b.onToast, b.onOpenChat);
+                }}
+              />
+            </span>
+          ) : null}
+          {actionButtons.length ? (
+            <span className="mt-2 flex flex-col gap-1">
+              {actionButtons.map(({ button, id, index }) => (
+                <button
+                  key={`${id}-${index}`}
+                  type="button"
+                  className="rounded-lg border border-line bg-panel px-2.5 py-1.5 text-left text-sm text-ivory"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const b = bridge.current;
+                    if (button.url) {
+                      if (b) openLink(button.url, b.onToast, b.onOpenChat);
+                      return;
+                    }
+                    void pressButton(chatKey, id, button.data)
+                      .then((result) => {
+                        const live = bridge.current;
+                        if (!live) return;
+                        if (result.url) openLink(result.url, live.onToast, live.onOpenChat);
+                        else live.onToast(result.message || "已送出");
+                      })
+                      .catch((err) => bridge.current?.onToast(humanize(err)));
+                  }}
+                >
+                  {button.text}
+                </button>
+              ))}
+            </span>
+          ) : null}
+          {album.length === 1 && !msg.visual && (msg.media === "Torrent" || /\.torrent$/i.test(msg.fileName || "")) ? (
+            <button
+              type="button"
+              className="magnet-link mt-1 block max-w-full truncate text-left text-sm"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!useShelf.getState().creds) {
+                  bridge.current?.onToast("請先在 Phoenix 登入 PikPak");
+                  return;
+                }
+                useMagnetQueue.getState().pushTorrent(chatKey, msg.id, msg.fileName || "file.torrent");
+              }}
+            >
+              {msg.fileName || "Torrent"}
+            </button>
+          ) : album.length === 1 && !msg.visual && msg.fileName ? (
+            <span className="mt-1 flex min-w-0 items-center gap-2 rounded-xl bg-panel px-2 py-1.5 text-sm text-ivory">
+              <Paperclip className="size-4 shrink-0 text-brass" />
+              <span className="min-w-0 flex-1 truncate">{msg.fileName}</span>
+              {msg.fileSize ? <span className="shrink-0 text-xs text-muted">{msg.fileSize}</span> : null}
+            </span>
+          ) : album.length === 1 && !msg.visual && msg.page ? (
+            <PageCard
+              page={msg.page}
+              onOpen={() => {
+                const url = msg.page?.url || "";
+                if (/mypikpak\.(?:com|net)\/s\//i.test(url)) {
+                  useMagnetQueue.getState().pushShare(url);
+                  return;
+                }
+                if (url.startsWith("magnet:")) {
+                  if (!useShelf.getState().creds) {
+                    bridge.current?.onToast("請先在 Phoenix 登入 PikPak");
+                    return;
+                  }
+                  useMagnetQueue.getState().push(url);
+                  return;
+                }
+                const b = bridge.current;
+                if (url && b) openLink(url, b.onToast, b.onOpenChat);
+              }}
+            />
+          ) : album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
+          <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", (album.length > 1 || msg.visual) && "px-2.5 pb-1")}>
+            {stamp.date ? clock(stamp.date) : ""}
+          </span>
+          {hasComments ? (
+            <CommentThread
+              chatKey={chatKey}
+              open={threadOpen}
+              count={Math.max(...album.map((item) => item.comments))}
+              busy={threadBusy}
+              items={threadMsgs}
+              onToggle={() => bridge.current?.toggleThread(msg, album)}
+              onLink={(url) => {
+                const b = bridge.current;
+                if (b) openLink(url, b.onToast, b.onOpenChat);
+              }}
+              onTag={(name) => bridge.current?.findTag(name)}
+            />
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+});
+
+const ChatComposer = memo(function ChatComposer({
+  chatKey,
+  reply,
+  focusNonce,
+  onClearReply,
+  onSent,
+  onToast,
+}: {
+  chatKey: string;
+  reply: LiveMsg | null;
+  focusNonce: number;
+  onClearReply: () => void;
+  onSent: (msg: LiveMsg) => void;
+  onToast: (text: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (focusNonce > 0) inputRef.current?.focus();
+  }, [focusNonce]);
+
+  const submit = async () => {
+    const value = text.trim();
+    if (sending || (!value && !file)) return;
+    setSending(true);
+    const draft = text;
+    const attachment = file;
+    const replyId = reply?.id;
+    setText("");
+    setFile(null);
+    onClearReply();
+    try {
+      const sent = attachment ? await sendFile(chatKey, attachment, value) : await sendText(chatKey, value, replyId);
+      onSent(sent);
+    } catch (err) {
+      setText(draft);
+      setFile(attachment);
+      onToast(humanize(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <footer className="pb-safe border-t border-line bg-panel px-3 pt-2">
+      {reply ? (
+        <div className="mb-2 flex items-center gap-2 rounded-2xl bg-soft px-3 py-2 text-sm">
+          <Reply className="size-4 shrink-0 text-mint" />
+          <span className="min-w-0 flex-1 truncate text-muted">{bodyOf(reply)}</span>
+          <button type="button" aria-label="取消回覆" onClick={onClearReply}>
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      {file ? (
+        <div className="mb-2 flex items-center gap-2 rounded-2xl bg-mist px-3 py-2 text-sm">
+          <Paperclip className="size-4 shrink-0 text-mint" />
+          <span className="min-w-0 flex-1 truncate">{file.name}</span>
+          <button type="button" aria-label="移除檔案" onClick={() => setFile(null)}>
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      <div className="flex items-end gap-2">
+        <button type="button" className="grid size-11 shrink-0 place-items-center rounded-full" aria-label="附加檔案" onClick={() => fileRef.current?.click()}>
+          <Paperclip className="size-5" />
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          className="hidden"
+          onChange={(event) => {
+            const next = event.target.files?.[0] ?? null;
+            setFile(next);
+            event.target.value = "";
+          }}
+        />
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          placeholder="訊息"
+          aria-label="訊息"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (window.matchMedia("(pointer: coarse)").matches) return;
+            event.preventDefault();
+            void submit();
+          }}
+          className="max-h-32 min-h-12 flex-1 resize-none rounded-3xl bg-mist px-4 py-3 text-base outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
+        />
+        <button
+          type="button"
+          aria-label="傳送"
+          disabled={sending || (!text.trim() && !file)}
+          onClick={() => void submit()}
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-mint text-on-mint disabled:opacity-40"
+        >
+          <Send className="size-5" />
+        </button>
+      </div>
+    </footer>
+  );
+});
+
+const Conversation = memo(function Conversation({
   row,
   messages,
   olderDone,
@@ -1360,15 +1834,13 @@ function Conversation({
   const adjust = useRef<{ height: number; top: number; token: number } | null>(null);
   const anchorToken = useRef(0);
   const seenKey = useRef(row.key);
-  const [text, setText] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [reply, setReply] = useState<LiveMsg | null>(null);
+  const [focusNonce, setFocusNonce] = useState(0);
   const [pickedIds, setPickedIds] = useState<number[]>([]);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [forwardIds, setForwardIds] = useState<number[] | null>(null);
   const [savingPik, setSavingPik] = useState(false);
-  const [sending, setSending] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [tagQuery, setTagQuery] = useState("");
   const [tagHits, setTagHits] = useState<LiveMsg[] | null>(null);
@@ -1379,8 +1851,6 @@ function Conversation({
   const [threadMsgs, setThreadMsgs] = useState<LiveMsg[]>([]);
   const [threadBusy, setThreadBusy] = useState(false);
   const loadingRef = useRef(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
   const pictureRef = useRef(pictureId);
   const threadRef = useRef(threadId);
   const forwardRef = useRef(forwardIds);
@@ -1484,44 +1954,43 @@ function Conversation({
     }
   };
 
-  const submit = async () => {
-    const value = text.trim();
-    if (sending || (!value && !file)) return;
-    setSending(true);
-    const draft = text;
-    const attachment = file;
-    const replyId = reply?.id;
-    setText("");
-    setFile(null);
-    setReply(null);
-    try {
-      const sent = attachment ? await sendFile(row.key, attachment, value) : await sendText(row.key, value, replyId);
-      onSent(sent);
-      stick.current = true;
-    } catch (err) {
-      setText(draft);
-      setFile(attachment);
-      onToast(humanize(err));
-    } finally {
-      setSending(false);
-    }
-  };
+  const handleSent = useCallback((sent: LiveMsg) => {
+    stick.current = true;
+    onSent(sent);
+  }, [onSent]);
+
+  const clearReply = useCallback(() => setReply(null), []);
 
   const shown = tagQuery ? tagHits ?? EMPTY_THREAD : messages;
+  const msgById = useMemo(() => {
+    const map = new Map<number, LiveMsg>();
+    for (const item of messages) map.set(item.id, item);
+    return map;
+  }, [messages]);
   const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
-  const pickedMsgs = useMemo(() => shown.filter((item) => pickedSet.has(item.id)), [shown, pickedSet]);
+  const pickedMsgs = useMemo(() => (pickedSet.size ? shown.filter((item) => pickedSet.has(item.id)) : EMPTY_THREAD), [shown, pickedSet]);
   const chosen = pickedMsgs.at(-1) ?? null;
   const shownRef = useRef(shown);
   const pickedRef = useRef(pickedIds);
   shownRef.current = shown;
   pickedRef.current = pickedIds;
   const entries = useMemo(() => {
-    const list: Array<{ key: string; msg: LiveMsg; album: LiveMsg[]; day: boolean }> = [];
+    const groups = new Map<string, LiveMsg[]>();
+    for (const item of shown) {
+      if (!item.group) continue;
+      let bucket = groups.get(item.group);
+      if (!bucket) {
+        bucket = [];
+        groups.set(item.group, bucket);
+      }
+      bucket.push(item);
+    }
+    const list: MessageEntry[] = [];
     for (let index = 0; index < shown.length; index += 1) {
       const msg = shown[index];
       const prev = shown[index - 1];
       if (msg.group && prev?.group === msg.group) continue;
-      const album = msg.group ? shown.filter((item) => item.group === msg.group) : [msg];
+      const album = msg.group ? groups.get(msg.group) ?? [msg] : [msg];
       list.push({
         key: String(msg.id),
         msg,
@@ -1643,6 +2112,34 @@ function Conversation({
       .catch((err) => onToast(humanize(err)));
   };
 
+  const toggleThread = (msg: LiveMsg, album: LiveMsg[]) => {
+    const target = album.find((item) => item.comments >= 0);
+    if (!target) return;
+    if (threadRef.current === msg.id) {
+      setThreadId(null);
+      return;
+    }
+    setThreadId(msg.id);
+    setThreadMsgs([]);
+    setThreadBusy(true);
+    void loadComments(row.key, target.id)
+      .then((list) => setThreadMsgs(list))
+      .catch((err) => onToast(humanize(err)))
+      .finally(() => setThreadBusy(false));
+  };
+
+  const msgBridge = useRef<MessageBridge | null>(null);
+  msgBridge.current = {
+    togglePick,
+    replacePick,
+    jumpForward,
+    openPicture: setPictureId,
+    findTag,
+    onToast,
+    onOpenChat,
+    toggleThread,
+  };
+
   useEffect(() => {
     const down = (event: PointerEvent) => {
       if (!pickedRef.current.length) return;
@@ -1740,13 +2237,20 @@ function Conversation({
           {virtualizer.getVirtualItems().map((item) => {
             const entry = entries[item.index];
             if (!entry) return null;
-            const { msg, album, day } = entry;
-            const caption = album.map((item) => item.text).filter(Boolean).join("\n");
-            const stamp = album[album.length - 1] ?? msg;
-            const replyMsg = msg.replyId ? messages.find((item) => item.id === msg.replyId) : undefined;
-            const forwarded = msg.forward ?? album.find((item) => item.forward)?.forward;
-            const albumIds = album.map((item) => item.id);
-            const allOn = albumIds.length > 0 && albumIds.every((id) => pickedSet.has(id));
+            const { msg, album } = entry;
+            const replyMsg = msg.replyId ? msgById.get(msg.replyId) : undefined;
+            let pickedCount = 0;
+            let pickedAlbumKey = "";
+            if (pickedSet.size > 0) {
+              const hits: number[] = [];
+              for (const part of album) {
+                if (pickedSet.has(part.id)) hits.push(part.id);
+              }
+              pickedCount = hits.length;
+              if (pickedCount > 0 && pickedCount < album.length) pickedAlbumKey = hits.join(",");
+            }
+            const allOn = album.length > 0 && pickedCount === album.length;
+            const isThreadOpen = threadId === msg.id;
             return (
               <div
                 key={item.key}
@@ -1755,221 +2259,22 @@ function Conversation({
                 className="absolute top-0 left-0 w-full"
                 style={{ transform: `translateY(${item.start}px)` }}
               >
-              {day && msg.date ? <p className="my-3 text-center text-xs text-faint">{dayLabel(msg.date)}</p> : null}
-              <div className={cn("mb-1.5 flex min-w-0", msg.out ? "justify-end" : "justify-start")}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  data-mid={msg.id}
-                  onMouseDown={(event) => {
-                    if (event.button !== 0) return;
-                    const node = event.currentTarget;
-                    node.dataset.drag = "0";
-                    const x = event.clientX;
-                    const y = event.clientY;
-                    const move = (ev: MouseEvent) => {
-                      if (Math.abs(ev.clientX - x) > 4 || Math.abs(ev.clientY - y) > 4) node.dataset.drag = "1";
-                    };
-                    const up = () => {
-                      window.removeEventListener("mousemove", move);
-                      window.removeEventListener("mouseup", up);
-                    };
-                    window.addEventListener("mousemove", move);
-                    window.addEventListener("mouseup", up);
-                  }}
-                  onClick={(event) => {
-                    const target = event.target as HTMLElement;
-                    if (target.closest("button, a, video, input, textarea")) return;
-                    if (event.currentTarget.dataset.drag === "1") return;
-                    const selection = window.getSelection();
-                    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-                    const point = { x: event.clientX, y: event.clientY };
-                    if (event.ctrlKey || event.metaKey) {
-                      event.preventDefault();
-                      togglePick(albumIds, point, false);
-                      return;
-                    }
-                    replacePick(albumIds, point, false);
-                  }}
-                  onContextMenu={(event) => {
-                    const target = event.target as HTMLElement;
-                    if (target.closest("[data-media]")) return;
-                    event.preventDefault();
-                    const point = { x: event.clientX, y: event.clientY };
-                    if (event.ctrlKey || event.metaKey) togglePick(albumIds, point, true);
-                    else replacePick(albumIds, point, true);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    replacePick(albumIds, { x: rect.left, y: rect.bottom });
-                  }}
-                  className={cn(
-                    "msg-bubble select-text min-w-0 max-w-full rounded-3xl text-left break-words outline-none",
-                    album.length > 1 || msg.visual ? "w-full p-1" : "w-fit px-3.5 py-2",
-                    msg.out ? "rounded-br-md bg-bubble text-bubble-ink" : "rounded-bl-md bg-them text-ivory",
-                    allOn && "ring-2 ring-mint",
-                  )}
-                  style={{ maxWidth: frame === "sm" ? "min(18rem, 100%)" : frame === "lg" ? "min(48rem, 100%)" : "min(36rem, 100%)" }}
-                >
-                  {!msg.out && row.kind === "group" && msg.from ? (
-                    <span className={cn("mb-0.5 block text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>{msg.from}</span>
-                  ) : null}
-                  {forwarded ? (
-                    forwarded.chatKey ? (
-                      <button
-                        type="button"
-                        className={cn("mb-1 block max-w-full truncate text-left text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          jumpForward({ ...msg, forward: forwarded });
-                        }}
-                      >
-                        轉發自 {forwarded.name}
-                      </button>
-                    ) : (
-                      <span className={cn("mb-1 block max-w-full truncate text-xs font-medium text-mint", msg.visual && "px-2.5 pt-1")}>轉發自 {forwarded.name}</span>
-                    )
-                  ) : null}
-                  {replyMsg ? (
-                    <span className={cn("mb-1 block truncate rounded-xl bg-soft px-2 py-1 text-xs text-muted", msg.visual && "mx-1.5")}>
-                      {bodyOf(replyMsg)}
-                    </span>
-                  ) : null}
-                  {album.length > 1 ? (
-                    <div className={cn("grid gap-0.5 overflow-hidden rounded-2xl", album.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
-                      {album.map((item) => (
-                        <MediaFrame key={item.id} chatKey={row.key} msg={item} album picked={pickedSet.has(item.id) && !allOn} onOpen={() => setPictureId(item.id)} onSelect={(point, additive) => (additive ? togglePick([item.id], point, true) : replacePick([item.id], point, true))} />
-                      ))}
-                    </div>
-                  ) : msg.visual ? (
-                    <MediaFrame chatKey={row.key} msg={msg} picked={pickedSet.has(msg.id) && !allOn} onOpen={() => setPictureId(msg.id)} onSelect={(point, additive) => (additive ? togglePick([msg.id], point, true) : replacePick([msg.id], point, true))} />
-                  ) : null}
-                  {caption ? (
-                    <span className={cn("text-[15px] leading-relaxed break-words whitespace-pre-wrap", (album.length > 1 || msg.visual) && "block px-2.5 pt-1.5")}>
-                      <MessageText
-                        text={album.length === 1 ? msg.text : caption}
-                        links={album.length === 1 ? msg.links : []}
-                        onTag={findTag}
-                        onMagnet={(url) => {
-                          if (!useShelf.getState().creds) {
-                            onToast("請先在 Phoenix 登入 PikPak");
-                            return;
-                          }
-                          useMagnetQueue.getState().push(url);
-                        }}
-                        onShare={(url) => useMagnetQueue.getState().pushShare(url)}
-                        onLink={(url) => openLink(url, onToast, onOpenChat)}
-                      />
-                    </span>
-                  ) : null}
-                  {album.flatMap((item) => (item.buttons ?? []).map((button, index) => ({ ...button, id: item.id, index }))).length ? (
-                    <span className="mt-2 flex flex-col gap-1">
-                      {album.flatMap((item) => (item.buttons ?? []).map((button, index) => (
-                        <button
-                          key={`${item.id}-${index}`}
-                          type="button"
-                          className="rounded-lg border border-line bg-panel px-2.5 py-1.5 text-left text-sm text-ivory"
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            if (button.url) {
-                              openLink(button.url, onToast, onOpenChat);
-                              return;
-                            }
-                            void pressButton(row.key, item.id, button.data)
-                              .then((result) => {
-                                if (result.url) openLink(result.url, onToast, onOpenChat);
-                                else onToast(result.message || "已送出");
-                              })
-                              .catch((err) => onToast(humanize(err)));
-                          }}
-                        >
-                          {button.text}
-                        </button>
-                      )))}
-                    </span>
-                  ) : null}
-                  {album.length === 1 && !msg.visual && (msg.media === "Torrent" || /\.torrent$/i.test(msg.fileName || "")) ? (
-                    <button
-                      type="button"
-                      className="magnet-link mt-1 block max-w-full truncate text-left text-sm"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (!useShelf.getState().creds) {
-                          onToast("請先在 Phoenix 登入 PikPak");
-                          return;
-                        }
-                        useMagnetQueue.getState().pushTorrent(row.key, msg.id, msg.fileName || "file.torrent");
-                      }}
-                    >
-                      {msg.fileName || "Torrent"}
-                    </button>
-                  ) : album.length === 1 && !msg.visual && msg.fileName ? (
-                    <span className="mt-1 flex min-w-0 items-center gap-2 rounded-xl bg-panel px-2 py-1.5 text-sm text-ivory">
-                      <Paperclip className="size-4 shrink-0 text-brass" />
-                      <span className="min-w-0 flex-1 truncate">{msg.fileName}</span>
-                      {msg.fileSize ? <span className="shrink-0 text-xs text-muted">{msg.fileSize}</span> : null}
-                    </span>
-                  ) : album.length === 1 && !msg.visual && msg.page ? (
-                    <PageCard
-                      page={msg.page}
-                      onOpen={() => {
-                        const url = msg.page?.url || "";
-                        if (/mypikpak\.(?:com|net)\/s\//i.test(url)) {
-                          useMagnetQueue.getState().pushShare(url);
-                          return;
-                        }
-                        if (url.startsWith("magnet:")) {
-                          if (!useShelf.getState().creds) {
-                            onToast("請先在 Phoenix 登入 PikPak");
-                            return;
-                          }
-                          useMagnetQueue.getState().push(url);
-                          return;
-                        }
-                        if (url) openLink(url, onToast, onOpenChat);
-                      }}
-                    />
-                  ) : album.length === 1 && !msg.visual && msg.media ? <span className={cn("block text-sm", msg.text && "mt-1 text-muted")}>{msg.media}</span> : null}
-                  <span className={cn("mt-1 block text-right text-[11px] tabular-nums text-faint", (album.length > 1 || msg.visual) && "px-2.5 pb-1")}>
-                    {stamp.date ? clock(stamp.date) : ""}
-                  </span>
-                  {album.some((item) => item.comments >= 0) ? (
-                    <CommentThread
-                      chatKey={row.key}
-                      open={threadId === msg.id}
-                      count={Math.max(...album.map((item) => item.comments))}
-                      busy={threadBusy && threadId === msg.id}
-                      items={threadId === msg.id ? threadMsgs : []}
-                      onToggle={() => {
-                        const target = album.find((item) => item.comments >= 0);
-                        if (!target) return;
-                        if (threadId === msg.id) {
-                          setThreadId(null);
-                          return;
-                        }
-                        setThreadId(msg.id);
-                        setThreadMsgs([]);
-                        setThreadBusy(true);
-                        void loadComments(row.key, target.id)
-                          .then((list) => setThreadMsgs(list))
-                          .catch((err) => onToast(humanize(err)))
-                          .finally(() => setThreadBusy(false));
-                      }}
-                      onLink={(url) => openLink(url, onToast, onOpenChat)}
-                      onTag={findTag}
-                    />
-                  ) : null}
-                </div>
+                <MessageRow
+                  entry={entry}
+                  chatKey={row.key}
+                  rowKind={row.kind}
+                  frame={frame}
+                  replyMsg={replyMsg}
+                  allOn={allOn}
+                  pickedAlbumKey={pickedAlbumKey}
+                  threadOpen={isThreadOpen}
+                  threadBusy={isThreadOpen && threadBusy}
+                  threadMsgs={isThreadOpen ? threadMsgs : EMPTY_THREAD}
+                  bridge={msgBridge}
+                />
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
         </div>
       </div>
       {pickedIds.length > 0 && chosen && menuAt ? (
@@ -1986,7 +2291,7 @@ function Conversation({
               onClick={() => {
                 setReply(chosen);
                 closeMenu();
-                inputRef.current?.focus();
+                setFocusNonce((n) => n + 1);
               }}
             />
           ) : null}
@@ -2063,65 +2368,14 @@ function Conversation({
           <span className="min-w-0 flex-1 truncate">返回 {returnTo.title}</span>
         </button>
       ) : null}
-      <footer className="pb-safe border-t border-line bg-panel px-3 pt-2">
-        {reply ? (
-          <div className="mb-2 flex items-center gap-2 rounded-2xl bg-soft px-3 py-2 text-sm">
-            <Reply className="size-4 shrink-0 text-mint" />
-            <span className="min-w-0 flex-1 truncate text-muted">{bodyOf(reply)}</span>
-            <button type="button" aria-label="取消回覆" onClick={() => setReply(null)}>
-              <X className="size-4" />
-            </button>
-          </div>
-        ) : null}
-        {file ? (
-          <div className="mb-2 flex items-center gap-2 rounded-2xl bg-mist px-3 py-2 text-sm">
-            <Paperclip className="size-4 shrink-0 text-mint" />
-            <span className="min-w-0 flex-1 truncate">{file.name}</span>
-            <button type="button" aria-label="移除檔案" onClick={() => setFile(null)}>
-              <X className="size-4" />
-            </button>
-          </div>
-        ) : null}
-        <div className="flex items-end gap-2">
-          <button type="button" className="grid size-11 shrink-0 place-items-center rounded-full" aria-label="附加檔案" onClick={() => fileRef.current?.click()}>
-            <Paperclip className="size-5" />
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            className="hidden"
-            onChange={(event) => {
-              const next = event.target.files?.[0] ?? null;
-              setFile(next);
-              event.target.value = "";
-            }}
-          />
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={text}
-            placeholder="訊息"
-            aria-label="訊息"
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              if (window.matchMedia("(pointer: coarse)").matches) return;
-              event.preventDefault();
-              void submit();
-            }}
-            className="max-h-32 min-h-12 flex-1 resize-none rounded-3xl bg-mist px-4 py-3 text-base outline-none placeholder:text-faint focus:ring-2 focus:ring-mint"
-          />
-          <button
-            type="button"
-            aria-label="傳送"
-            disabled={sending || (!text.trim() && !file)}
-            onClick={() => void submit()}
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-mint text-on-mint disabled:opacity-40"
-          >
-            <Send className="size-5" />
-          </button>
-        </div>
-      </footer>
+      <ChatComposer
+        chatKey={row.key}
+        reply={reply}
+        focusNonce={focusNonce}
+        onClearReply={clearReply}
+        onSent={handleSent}
+        onToast={onToast}
+      />
       {forwardIds != null ? (
         <BottomSheet title="轉發到" onClose={() => { setForwardIds(null); setPickedIds([]); }}>
           <div className="max-h-80 overflow-y-auto">
@@ -2158,7 +2412,7 @@ function Conversation({
       ) : null}
     </div>
   );
-}
+});
 
 function Tiny({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
@@ -2199,7 +2453,7 @@ function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; 
   );
 }
 
-function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: (point: { x: number; y: number }, additive: boolean) => void }) {
+const MediaFrame = memo(function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSelect }: { chatKey: string; msg: LiveMsg; album?: boolean; picked?: boolean; onOpen?: () => void; onSelect?: (point: { x: number; y: number }, additive: boolean) => void }) {
   const [visible, setVisible] = useState(false);
   const [image, setImage] = useState("");
   const [clip, setClip] = useState("");
@@ -2412,7 +2666,7 @@ function MediaFrame({ chatKey, msg, album = false, picked = false, onOpen, onSel
       {picked ? <span className={cn("pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-mint", album ? "" : "rounded-2xl")} /> : null}
     </div>
   );
-}
+});
 
 function PicturePage({
   chatKey,

@@ -583,16 +583,30 @@ function installBrowser(win, readHome) {
   function switchPage(from, to, attach) {
     const token = ++fadeToken;
     const ready = Boolean(to && !to.isDestroyed() && !to.isLoading());
-    const pre = ready ? to.executeJavaScript(PREHIDE).catch(() => undefined) : Promise.resolve();
-    return pre.then(() => new Promise((resolve) => {
+    const pre = ready
+      ? new Promise((done) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(guard);
+            done();
+          };
+          const guard = setTimeout(finish, 230);
+          to.executeJavaScript(PREHIDE).then(finish, finish);
+        })
+      : Promise.resolve();
+    return new Promise((resolve) => {
       let applied = false;
-      const once = () => {
+      let timer = null;
+      const commit = () => {
         if (applied) return;
         if (token !== fadeToken) {
           resolve(false);
           return;
         }
         applied = true;
+        if (timer) clearTimeout(timer);
         attach();
         if (to && !to.isDestroyed()) {
           if (to.isLoading()) fadeArmed.set(to, true);
@@ -600,13 +614,16 @@ function installBrowser(win, readHome) {
         }
         resolve(true);
       };
+      const once = () => {
+        void pre.then(commit, commit);
+      };
       if (!from || from.isDestroyed() || from === to) {
         once();
         return;
       }
-      from.executeJavaScript(FADE_OUT).then(once).catch(once);
-      setTimeout(once, 230);
-    }));
+      from.executeJavaScript(FADE_OUT).then(once, once);
+      timer = setTimeout(once, 230);
+    });
   }
 
   function contentBounds() {

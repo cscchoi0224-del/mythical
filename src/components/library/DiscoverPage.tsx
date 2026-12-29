@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Captions, Search, SlidersHorizontal, Star } from "lucide-react";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
@@ -98,14 +98,225 @@ function withSelected(list: CatalogChip[], selected: CatalogChip | null) {
   return [selected, ...list];
 }
 
-export function DiscoverPage({
+type CatalogItem = CatalogPage["items"][number];
+
+const DiscoverCard = memo(function DiscoverCard({
+  item,
+  mark,
+  onPick,
+}: {
+  item: CatalogItem;
+  mark: string;
+  onPick: (item: CatalogItem) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="min-w-0 text-left"
+      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
+      onClick={() => onPick(item)}
+    >
+      <span className="relative block overflow-hidden rounded-xl border border-line bg-ink">
+        {item.cover ? <img src={thumb(item.cover)} alt="" loading="lazy" decoding="async" fetchPriority="low" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
+        {mark ? <span className="absolute left-1.5 top-1.5 rounded-full border border-line bg-ink/80 px-2 py-0.5 text-[10px] text-ivory">{mark}</span> : null}
+      </span>
+      <span className="mt-1 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>
+      <span className="block truncate text-sm text-ivory">{item.title || "沒有標題"}</span>
+      <span className="block truncate text-[11px] text-mist">{[item.maker, item.date].filter(Boolean).join(" · ")}</span>
+    </button>
+  );
+});
+
+const DiscoverSearchBar = memo(function DiscoverSearchBar({
+  sync,
+  filtering,
+  hasReset,
+  onSubmit,
+  onOpenFilters,
+  onReset,
+}: {
+  sync: { text: string; open?: boolean; nonce: number };
+  filtering: boolean;
+  hasReset: boolean;
+  onSubmit: (value: string) => void;
+  onOpenFilters: () => void;
+  onReset: () => void;
+}) {
+  const [text, setText] = useState(sync.text);
+  const [seekOpen, setSeekOpen] = useState(Boolean(sync.open));
+
+  useEffect(() => {
+    if (!sync.nonce) return;
+    setText(sync.text);
+    if (sync.open !== undefined) setSeekOpen(sync.open);
+  }, [sync]);
+
+  return (
+    <form
+      className="discover-tools flex gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(text);
+      }}
+    >
+      <button
+        type="button"
+        className="grid size-11 shrink-0 place-items-center rounded-full border border-line text-ivory"
+        aria-label="查找"
+        title="查找"
+        onClick={() => setSeekOpen((open) => !open)}
+      >
+        <Search className="size-4" />
+      </button>
+      {seekOpen ? (
+        <input
+          autoFocus
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="女優、片商、標籤或番號"
+          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
+        />
+      ) : null}
+      <button
+        type="button"
+        className={`grid size-11 shrink-0 place-items-center rounded-full border ${filtering ? "glass-select" : "border-line text-ivory"}`}
+        aria-label="篩選"
+        title="篩選"
+        onClick={onOpenFilters}
+      >
+        <SlidersHorizontal className="size-4" />
+      </button>
+      {seekOpen ? (
+        <button type="submit" className="glass-select h-11 shrink-0 rounded-full px-4 text-sm font-semibold">
+          查找
+        </button>
+      ) : null}
+      {hasReset ? (
+        <button type="button" className="h-11 shrink-0 rounded-full border border-line px-4 text-sm text-ivory" onClick={onReset}>返回</button>
+      ) : null}
+    </form>
+  );
+});
+
+const DiscoverFilterModal = memo(function DiscoverFilterModal({
+  catalog,
+  release,
+  actress,
+  maker,
+  genre,
+  onRelease,
+  onPickActress,
+  onPickMaker,
+  onPickGenre,
+  onClose,
+}: {
+  catalog: CatalogPage | null;
+  release: CatalogRelease;
+  actress: CatalogChip | null;
+  maker: CatalogChip | null;
+  genre: CatalogChip | null;
+  onRelease: (value: CatalogRelease) => void;
+  onPickActress: (item: CatalogChip) => void;
+  onPickMaker: (item: CatalogChip) => void;
+  onPickGenre: (item: CatalogChip) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
+  const actresses = useMemo(() => withSelected(catalog?.actresses ?? [], actress), [catalog?.actresses, actress]);
+  const makers = useMemo(() => withSelected(catalog?.makers ?? [], maker), [catalog?.makers, maker]);
+  const genres = useMemo(() => withSelected(catalog?.genres ?? [], genre), [catalog?.genres, genre]);
+
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="篩選" onMouseDown={onClose}>
+      <div className="rise-in max-h-full w-full max-w-[min(72rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-end border-b border-line bg-panel px-4 py-3">
+          <button type="button" className="grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
+        </div>
+        <div className="grid gap-4 p-4">
+          <div
+            className="home-lanes shrink-0"
+            data-lane={releaseIndex}
+            style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}
+            onMouseLeave={(event) => { event.currentTarget.style.removeProperty("--lane"); }}
+          >
+            <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)" }} />
+            {RELEASES.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`home-lane ${release === item.id ? "is-on" : ""}`}
+                aria-pressed={release === item.id}
+                onMouseEnter={(event) => { event.currentTarget.parentElement?.style.setProperty("--lane", String(idx)); }}
+                onClick={() => onRelease(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {actresses.length ? (
+            <div className="flex flex-wrap gap-3">
+              {actresses.map((item) => {
+                const on = actress?.id === item.id;
+                return (
+                  <button key={item.id} type="button" className="flex w-16 shrink-0 flex-col items-center gap-1" aria-pressed={on} onClick={() => onPickActress(item)}>
+                    <span className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full border bg-ink text-sm text-ivory ${on ? "border-brass" : "border-line"}`}>
+                      {item.image ? <img src={thumb(item.image)} alt="" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
+                    </span>
+                    <span className={`w-full truncate text-center text-[11px] ${on ? "text-brass" : "text-mist"}`}>{item.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {makers.length ? (
+            <div className="flex flex-wrap gap-2">
+              {makers.map((item) => {
+                const on = maker?.id === item.id;
+                return (
+                  <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => onPickMaker(item)}>
+                    {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
+                    <span className="max-w-40 truncate">{item.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {genres.length ? (
+            <div className="flex flex-wrap gap-2">
+              {genres.map((item) => {
+                const on = genre?.id === item.id;
+                return (
+                  <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => onPickGenre(item)}>
+                    {item.name}{item.count ? ` ${item.count}` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+});
+
+export const DiscoverPage = memo(function DiscoverPage({
   ownedNames,
   onOpenLibrary,
 }: {
   ownedNames: string[];
   onOpenLibrary: (code: string) => void;
 }) {
-  const [text, setText] = useState("");
+  const [searchSync, setSearchSync] = useState<{ text: string; open?: boolean; nonce: number }>({ text: "", open: false, nonce: 0 });
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [release, setRelease] = useState<CatalogRelease>("all");
@@ -117,9 +328,8 @@ export function DiscoverPage({
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [seekOpen, setSeekOpen] = useState(false);
   const [sheetCode, setSheetCode] = useState("");
-  const [want, setWant] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
+  const [want] = useState<string[]>(() => (typeof localStorage === "undefined" ? [] : readJson(WANT_KEY, [])));
   const [byTaste, setByTaste] = useState(true);
   const ownedIndex = useMemo(() => {
     const codes = new Set<string>();
@@ -202,21 +412,53 @@ export function DiscoverPage({
     return () => { cancel = true; };
   }, [query, page, actress, maker, genre, release]);
 
-  function run(queryText: string) {
+  const run = useCallback((queryText: string) => {
     const textValue = queryText.trim();
     if (!textValue) return;
     const classified = classifyCode(textValue);
     setSheetCode(classified.code || textValue);
     setSheet(true);
     setNote("");
-  }
+  }, []);
 
-  function pick<T extends CatalogChip>(current: T | null, item: T, set: (value: T | null) => void) {
-    set(current?.id === item.id ? null : item);
+  const handlePickCard = useCallback((item: CatalogItem) => {
+    if (item.code) run(item.code);
+    else setNote("這部沒有番號，沒辦法走來源鏈。");
+  }, [run]);
+
+  const handleSubmitSearch = useCallback((raw: string) => {
+    const next = raw.trim();
+    setQuery(next);
     setPage(1);
-  }
+    const classified = classifyCode(next);
+    if (classified.kind !== "search" && classified.query) run(classified.code);
+  }, [run]);
 
-  function searchName(name: string) {
+  const handleOpenFilters = useCallback(() => setFiltersOpen(true), []);
+  const handleCloseFilters = useCallback(() => setFiltersOpen(false), []);
+  const handleCloseSheet = useCallback(() => setSheet(false), []);
+
+  const handleRelease = useCallback((next: CatalogRelease) => {
+    setRelease(next);
+    setPage(1);
+  }, []);
+
+  const handlePickActress = useCallback((item: CatalogChip) => {
+    setActress((current) => (current?.id === item.id ? null : item));
+    setPage(1);
+  }, []);
+
+  const handlePickMaker = useCallback((item: CatalogChip) => {
+    setMaker((current) => (current?.id === item.id ? null : item));
+    setPage(1);
+  }, []);
+
+  const handlePickGenre = useCallback((item: CatalogChip) => {
+    setGenre((current) => (current?.id === item.id ? null : item));
+    setPage(1);
+  }, []);
+
+  const searchName = useCallback((name: string) => {
     const next = name.trim();
     if (!next) return;
     setSheet(false);
@@ -224,14 +466,13 @@ export function DiscoverPage({
     setActress(null);
     setMaker(null);
     setGenre(null);
-    setText(next);
-    setSeekOpen(true);
+    setSearchSync((cur) => ({ text: next, open: true, nonce: cur.nonce + 1 }));
     setQuery(next);
     setPage(1);
-  }
+  }, []);
 
-  function resetExplore() {
-    setText("");
+  const resetExplore = useCallback(() => {
+    setSearchSync((cur) => ({ text: "", nonce: cur.nonce + 1 }));
     setQuery("");
     setPage(1);
     setRelease("all");
@@ -240,22 +481,15 @@ export function DiscoverPage({
     setGenre(null);
     setSheet(false);
     setFiltersOpen(false);
-  }
+  }, []);
 
-  useEffect(() => {
-    if (!filtersOpen) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setFiltersOpen(false);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [filtersOpen]);
+  const handleSheetOpenLibrary = useCallback((code: string) => {
+    setSheet(false);
+    onOpenLibrary(code);
+  }, [onOpenLibrary]);
 
   const filtering = Boolean(actress || maker || genre || release !== "all");
-  const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
-  const actresses = withSelected(catalog?.actresses ?? [], actress);
-  const makers = withSelected(catalog?.makers ?? [], maker);
-  const genres = withSelected(catalog?.genres ?? [], genre);
+  const hasReset = Boolean(query || filtering);
   const totalLabel = (catalog?.total ?? 0).toLocaleString("zh-Hant");
 
   useEffect(() => {
@@ -269,53 +503,14 @@ export function DiscoverPage({
 
   return (
     <div className="discover-page">
-      <form
-        className="discover-tools flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = text.trim();
-          setQuery(next);
-          setPage(1);
-          const classified = classifyCode(next);
-          if (classified.kind !== "search" && classified.query) void run(classified.code);
-        }}
-      >
-        <button
-          type="button"
-          className="grid size-11 shrink-0 place-items-center rounded-full border border-line text-ivory"
-          aria-label="查找"
-          title="查找"
-          onClick={() => setSeekOpen((open) => !open)}
-        >
-          <Search className="size-4" />
-        </button>
-        {seekOpen ? (
-          <input
-            autoFocus
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder="女優、片商、標籤或番號"
-            className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
-          />
-        ) : null}
-        <button
-          type="button"
-          className={`grid size-11 shrink-0 place-items-center rounded-full border ${filtering ? "glass-select" : "border-line text-ivory"}`}
-          aria-label="篩選"
-          title="篩選"
-          onClick={() => setFiltersOpen(true)}
-        >
-          <SlidersHorizontal className="size-4" />
-        </button>
-        {seekOpen ? (
-          <button type="submit" className="glass-select h-11 shrink-0 rounded-full px-4 text-sm font-semibold">
-            查找
-          </button>
-        ) : null}
-        {query || actress || maker || genre || release !== "all" ? (
-          <button type="button" className="h-11 shrink-0 rounded-full border border-line px-4 text-sm text-ivory" onClick={resetExplore}>返回</button>
-        ) : null}
-      </form>
+      <DiscoverSearchBar
+        sync={searchSync}
+        filtering={filtering}
+        hasReset={hasReset}
+        onSubmit={handleSubmitSearch}
+        onOpenFilters={handleOpenFilters}
+        onReset={resetExplore}
+      />
       <div className="discover-body flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 text-sm text-mist">
         <span>本頁 {shown.length} 部 · DMM 共 {totalLabel} 部</span>
@@ -325,26 +520,9 @@ export function DiscoverPage({
       </div>
       {shown.length ? (
         <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
-          {shown.map((item) => {
-            const mark = statusMap.get(item.id) || "";
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="min-w-0 text-left"
-                style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
-                onClick={() => { if (item.code) void run(item.code); else setNote("這部沒有番號，沒辦法走來源鏈。"); }}
-              >
-                <span className="relative block overflow-hidden rounded-xl border border-line bg-ink">
-                  {item.cover ? <img src={thumb(item.cover)} alt="" loading="lazy" decoding="async" fetchPriority="low" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
-                  {mark ? <span className="absolute left-1.5 top-1.5 rounded-full border border-line bg-ink/80 px-2 py-0.5 text-[10px] text-ivory">{mark}</span> : null}
-                </span>
-                <span className="mt-1 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>
-                <span className="block truncate text-sm text-ivory">{item.title || "沒有標題"}</span>
-                <span className="block truncate text-[11px] text-mist">{[item.maker, item.date].filter(Boolean).join(" · ")}</span>
-              </button>
-            );
-          })}
+          {shown.map((item) => (
+            <DiscoverCard key={item.id} item={item} mark={statusMap.get(item.id) || ""} onPick={handlePickCard} />
+          ))}
         </div>
       ) : busy ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -358,94 +536,33 @@ export function DiscoverPage({
         <button type="button" disabled={!catalog?.hasNext || busy} className="h-10 rounded-lg border border-line px-3 text-sm text-ivory disabled:opacity-40" onClick={() => setPage((current) => current + 1)}>下一頁</button>
       </div>
       </div>
-      {filtersOpen && typeof document !== "undefined" ? createPortal(
-        <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="篩選" onMouseDown={() => setFiltersOpen(false)}>
-          <div className="rise-in max-h-full w-full max-w-[min(72rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="sticky top-0 z-10 flex items-center justify-end border-b border-line bg-panel px-4 py-3">
-              <button type="button" className="grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={() => setFiltersOpen(false)}>×</button>
-            </div>
-            <div className="grid gap-4 p-4">
-              <div
-                className="home-lanes shrink-0"
-                data-lane={releaseIndex}
-                style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: "min(100%, 16rem)" }}
-                onMouseLeave={(event) => { event.currentTarget.style.removeProperty("--lane"); }}
-              >
-                <span className="home-lane-glider" style={{ width: "calc((100% - 0.4rem) / 3)" }} />
-                {RELEASES.map((item, idx) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`home-lane ${release === item.id ? "is-on" : ""}`}
-                    aria-pressed={release === item.id}
-                    onMouseEnter={(event) => { event.currentTarget.parentElement?.style.setProperty("--lane", String(idx)); }}
-                    onClick={() => { setRelease(item.id); setPage(1); }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-              {actresses.length ? (
-                <div className="flex flex-wrap gap-3">
-                  {actresses.map((item) => {
-                    const on = actress?.id === item.id;
-                    return (
-                      <button key={item.id} type="button" className="flex w-16 shrink-0 flex-col items-center gap-1" aria-pressed={on} onClick={() => pick(actress, item, setActress)}>
-                        <span className={`grid h-12 w-12 place-items-center overflow-hidden rounded-full border bg-ink text-sm text-ivory ${on ? "border-brass" : "border-line"}`}>
-                          {item.image ? <img src={thumb(item.image)} alt="" className="h-full w-full object-cover" /> : item.name.slice(0, 1)}
-                        </span>
-                        <span className={`w-full truncate text-center text-[11px] ${on ? "text-brass" : "text-mist"}`}>{item.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {makers.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {makers.map((item) => {
-                    const on = maker?.id === item.id;
-                    return (
-                      <button key={item.id} type="button" className={`flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(maker, item, setMaker)}>
-                        {item.image ? <img src={thumb(item.image)} alt="" className="h-5 w-5 rounded-full bg-ink object-contain" /> : null}
-                        <span className="max-w-40 truncate">{item.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {genres.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {genres.map((item) => {
-                    const on = genre?.id === item.id;
-                    return (
-                      <button key={item.id} type="button" className={`h-8 rounded-full border px-3 text-xs ${on ? "glass-select" : "border-line text-ivory"}`} aria-pressed={on} onClick={() => pick(genre, item, setGenre)}>
-                        {item.name}{item.count ? ` ${item.count}` : ""}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </div>,
-        document.body,
+      {filtersOpen ? (
+        <DiscoverFilterModal
+          catalog={catalog}
+          release={release}
+          actress={actress}
+          maker={maker}
+          genre={genre}
+          onRelease={handleRelease}
+          onPickActress={handlePickActress}
+          onPickMaker={handlePickMaker}
+          onPickGenre={handlePickGenre}
+          onClose={handleCloseFilters}
+        />
       ) : null}
       {sheet ? (
         <WorkLookupSheet
           query={sheetCode}
           owned={ownedOf(sheetCode)}
           status={statusOf(sheetCode) || "未追蹤"}
-          onClose={() => setSheet(false)}
+          onClose={handleCloseSheet}
           onSearch={searchName}
-          onOpenLibrary={(code) => {
-            setSheet(false);
-            onOpenLibrary(code);
-          }}
+          onOpenLibrary={handleSheetOpenLibrary}
         />
       ) : null}
     </div>
   );
-}
+});
 
 type SheetFile = {
   id?: string;
