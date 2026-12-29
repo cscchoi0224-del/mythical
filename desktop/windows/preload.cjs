@@ -46,7 +46,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   browserSave: () => ipcRenderer.invoke("browser:save"),
   browserSaveMagnet: (url) => ipcRenderer.invoke("browser:saveMagnet", url),
   browserDismissMagnet: (url) => ipcRenderer.invoke("browser:dismissMagnet", url),
-  browserSettings: () => ipcRenderer.invoke("browser:settings"),
+  browserSettings: (tab) => ipcRenderer.invoke("browser:settings", tab),
   browserExtensions: () => ipcRenderer.invoke("browser:extensions"),
   browserExtensionsOpen: () => ipcRenderer.invoke("browser:extensionsOpen"),
   browserExtensionSet: (id, enabled) => ipcRenderer.invoke("browser:extensionSet", id, enabled),

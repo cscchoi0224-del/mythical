@@ -1,14 +1,28 @@
 import { useEffect, useState } from "react";
-import { KeyRound } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound } from "lucide-react";
 import { desktopBridge } from "@/lib/desktop";
 import { mcpClose, mcpOpen } from "@/lib/mcp/fns";
 import { useShelf } from "@/lib/shelf";
 
-export function GrokLink() {
-  const [open, setOpen] = useState(false);
+export function GrokLink({
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+  hideTrigger?: boolean;
+} = {}) {
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : innerOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
+  };
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState<"" | "url" | "token" | "both">("");
   const [tunnelOrigin, setTunnelOrigin] = useState("");
   const [tunnelNote, setTunnelNote] = useState("");
   const host = typeof window === "undefined" ? "" : window.location.hostname;
@@ -36,6 +50,13 @@ export function GrokLink() {
     };
   }, [open, loopback]);
 
+  function copyValue(text: string, kind: "url" | "token" | "both") {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(kind);
+      window.setTimeout(() => setCopied((cur) => (cur === kind ? "" : cur)), 1600);
+    }).catch(() => undefined);
+  }
+
   async function make() {
     const creds = useShelf.getState().creds;
     if (!creds) {
@@ -56,43 +77,83 @@ export function GrokLink() {
   }
 
   return (
-    <div className="space-y-3 pt-2">
-      <button
-        type="button"
-        className="h-11 rounded-lg glass-select px-4 font-semibold text-brass"
-        onClick={() => setOpen((value) => !value)}
-      >
-        連接 Grok
-      </button>
+    <div className={hideTrigger ? "space-y-3" : "space-y-3 pt-2"}>
+      {hideTrigger ? null : (
+        <button
+          type="button"
+          className="h-10 rounded-xl glass-select px-4 text-xs font-semibold text-brass"
+          onClick={() => setOpen(!open)}
+        >
+          連接 Grok
+        </button>
+      )}
       {open ? (
-        <div className="space-y-3 text-sm text-mist">
-          <a href="https://grok.com" target="_blank" rel="noreferrer" className="inline-flex h-11 items-center rounded-lg glass-select px-4 font-semibold text-brass">
-            打開 Grok
-          </a>
+        <div className="space-y-3 rounded-xl border border-line/70 bg-ink/50 p-3.5 text-xs text-mist">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium text-ivory">Grok MCP 連接</p>
+            <a
+              href="https://grok.com"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 font-medium text-brass"
+            >
+              打開 Grok
+              <ExternalLink className="size-3.5" />
+            </a>
+          </div>
           {tunnelNote ? <p className="text-ivory">{tunnelNote}</p> : null}
-          {mcpUrl ? <p className="text-ivory">MCP 網址</p> : null}
-          {mcpUrl ? <code className="block break-all rounded-lg bg-ink p-3 text-ivory">{mcpUrl}</code> : null}
           {mcpUrl ? (
-            <button type="button" className="h-10 text-brass" onClick={() => void navigator.clipboard.writeText(mcpUrl)}>
-              複製網址
-            </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-mist">MCP 網址</span>
+                <button
+                  type="button"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-brass"
+                  onClick={() => copyValue(mcpUrl, "url")}
+                >
+                  {copied === "url" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  {copied === "url" ? "已複製" : "複製網址"}
+                </button>
+              </div>
+              <code className="block break-all rounded-lg border border-line/60 bg-panel px-3 py-2 font-mono text-[11px] text-ivory">
+                {mcpUrl}
+              </code>
+            </div>
           ) : null}
           {error ? <p className="text-danger">{error}</p> : null}
           {token ? (
-            <>
-              <p className="text-ivory">通行碼</p>
-              <code className="block break-all rounded-lg bg-ink p-3 text-ivory">{token}</code>
-              <code className="block break-all rounded-lg bg-ink p-3 text-ivory">{withToken}</code>
-              <div className="flex flex-wrap gap-3">
-                <button type="button" className="h-10 text-brass" onClick={() => void navigator.clipboard.writeText(token)}>
-                  複製通行碼
-                </button>
-                <button type="button" className="h-10 text-brass" onClick={() => void navigator.clipboard.writeText(withToken)}>
-                  複製含通行碼的網址
-                </button>
+            <div className="space-y-2">
+              <span className="block text-mist">通行碼與連結</span>
+              <code className="block break-all rounded-lg border border-line/60 bg-panel px-3 py-2 font-mono text-[11px] text-ivory">
+                {token}
+              </code>
+              {withToken ? (
+                <code className="block break-all rounded-lg border border-line/60 bg-panel px-3 py-2 font-mono text-[11px] text-ivory">
+                  {withToken}
+                </code>
+              ) : null}
+              <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  className="h-10"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel px-3 text-brass"
+                  onClick={() => copyValue(token, "token")}
+                >
+                  {copied === "token" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  {copied === "token" ? "已複製" : "複製通行碼"}
+                </button>
+                {withToken ? (
+                  <button
+                    type="button"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel px-3 text-brass"
+                    onClick={() => copyValue(withToken, "both")}
+                  >
+                    {copied === "both" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                    {copied === "both" ? "已複製" : "複製含通行碼網址"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-ivory hover:text-danger"
                   onClick={() => {
                     void mcpClose({ data: { token } });
                     setToken("");
@@ -101,16 +162,16 @@ export function GrokLink() {
                   停用
                 </button>
               </div>
-            </>
+            </div>
           ) : (
             <button
               type="button"
               disabled={busy}
               onClick={() => void make()}
-              className="inline-flex h-11 items-center gap-2 rounded-lg glass-select px-4 font-semibold text-brass"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg glass-select px-3.5 font-semibold text-brass"
             >
-              <KeyRound className="size-4" />
-              {busy ? "正在產生" : "產生通行碼"}
+              <KeyRound className="size-3.5" />
+              {busy ? "正在產生…" : "產生通行碼"}
             </button>
           )}
         </div>

@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.41.zip"
-BASE_ASSET = "Mythical-Windows-8.40.zip"
-TAG = "v8.41"
-BASE_TAG = "v8.40"
+ASSET = "Mythical-Windows-8.42.zip"
+BASE_ASSET = "Mythical-Windows-8.41.zip"
+TAG = "v8.42"
+BASE_TAG = "v8.41"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.41\n新增設定頁「畫質」專區並完整支援 SVP + NVIDIA HDR 一同啟動：\n1. 設定頁新增「畫質」摺疊區塊：提供「啟用畫質設定」總開關、一鍵快速預設（超分 + HDR／標準超分／純淨原畫）、NVIDIA 超分（RTX VSR）、NVIDIA HDR（RTX Video HDR）、去色帶、銳化與強度、降噪與強度、GLSL 畫質著色器（ArtCNN／Anime4K）與縮放演算法。\n2. 修復 SVP 模式下的 NVIDIA HDR 輸出：補齊 --target-colorspace-hint=yes 與自動色彩空間同步，開啟 NVIDIA HDR 時播放自動連動開啟 Windows HDR，並可與 NVIDIA 超分及 SVP 4 補幀同時啟動。\n3. 解耦 NVIDIA 超分與 HDR 旗標並加入容錯退回：超分與 HDR 可獨立開關；若本機 SVP MPV 版本或顯卡不支援 nvidia-true-hdr=yes，phoenix-sr.lua 會自動恢復標準色彩空間、提示 OSD 並保留 NVIDIA 超分。\n4. SVP 模式動態著色器控制：不再寫死載入著色器，改為依畫質設定動態套用且在影片切換時自動略過無變動的著色器重編譯。\n",
+                "8.42\n重新優化 Phoenix 設定排版與「依來源分頁預設開啟對應設定頁」：\n1. 依來源自動定位設定分頁：從 Phoenix 分頁點齒輪或側邊欄「設定」會直接進入 Phoenix Setting；從 Chimera 分頁開啟會直接進入 Chimera Setting；從瀏覽器分頁開啟會直接進入瀏覽器設定（同步支援 ?settings=phoenix / chimera / browser / app 與開啟時即時同步本機狀態）。\n2. 全新 Phoenix 設定雙欄毛玻璃排版：設定頁置中收斂至 max-w-5xl，上方為整合式帳戶／雲端空間（自動讀取 PikPak 空間進度條）／連接 Grok／登出列；左側為畫質增強卡片（總開關、三段預設、NVIDIA 硬體強化與雙欄後處理網格），右側為播放與引擎＋片庫與資料夾卡片。\n3. 行動端與深淺主題一致性：設定殼層在窄螢幕自動切換為頂部橫向導覽列，並統一全部四個設定分頁的淺色／深色語意色盤。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.41", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.42", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

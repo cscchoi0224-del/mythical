@@ -1580,12 +1580,21 @@ function installBrowser(win, readHome) {
         void phoenix.view.webContents.executeJavaScript(`window.__mythicalCancel && window.__mythicalCancel(${cardId})`).catch(() => undefined);
         return { ok: true };
       },
-      async settings() {
+      async settings(_event, requestedTab) {
         const home = appUrl("phoenix");
         if (!home) return { ok: false, message: "還沒有 Mythical 網址。" };
         const epoch = ++shellEpoch;
+        const active = tabs.get(activeId);
+        const inferred =
+          active?.kind === "phoenix" ? "phoenix"
+          : active?.kind === "chimera" ? "chimera"
+          : "browser";
+        const initialTab =
+          requestedTab === "phoenix" || requestedTab === "chimera" || requestedTab === "browser" || requestedTab === "app"
+            ? requestedTab
+            : inferred;
         const target = new URL(home);
-        target.searchParams.set("settings", "browser");
+        target.searchParams.set("settings", initialTab);
         if (!settingsView || settingsView.webContents.isDestroyed()) {
           settingsView = new BrowserView({
             webPreferences: {
@@ -1627,7 +1636,7 @@ function installBrowser(win, readHome) {
         if (epoch !== shellEpoch) return { ok: true };
         if (!ready) return { ok: false, message: "設定沒有打開。" };
         try {
-          await settingsView.webContents.executeJavaScript('window.__mythicalOpenSettings("browser")');
+          await settingsView.webContents.executeJavaScript(`window.__mythicalOpenSettings(${JSON.stringify(initialTab)})`);
           return { ok: true };
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : "設定沒有打開。" };

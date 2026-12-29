@@ -212,23 +212,33 @@ export function AiSubtitleSheet({
 
 export function AiSubtitleSetting() {
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(false);
   const [label, setLabel] = useState("關閉");
   useEffect(() => {
     const sync = () => {
       const pref = readAiPref();
-      setLabel(pref.mode === "off" ? "關閉" : pref.mode === "detect" ? "自動偵測語言" : `自動翻譯 → ${languageLabel(pref.target)}`);
+      setActive(pref.mode !== "off");
+      setLabel(pref.mode === "off" ? "關閉" : pref.mode === "detect" ? "自動偵測語言" : `自動翻譯 · ${languageLabel(pref.target)}`);
     };
     sync();
     window.addEventListener(AI_PREF_KEY, sync);
     return () => window.removeEventListener(AI_PREF_KEY, sync);
   }, [open]);
   return (
-    <div>
-      <button type="button" className="flex h-11 w-full items-center justify-between text-left text-ivory" onClick={() => setOpen(true)}>
-        <span>AI 字幕</span>
-        <span className="text-mist">{label}</span>
+    <div className="py-2.5">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 rounded-lg py-0.5 text-left text-ivory"
+        onClick={() => setOpen(true)}
+      >
+        <span className="min-w-0">
+          <span className="block font-medium text-ivory">AI 字幕</span>
+          <span className="mt-0.5 block text-xs text-mist">PikPak 即時聽寫與翻譯，字幕直接疊於畫面</span>
+        </span>
+        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${active ? "glass-select text-brass" : "border-line bg-ink/50 text-mist"}`}>
+          {label}
+        </span>
       </button>
-      <p className="pb-1 text-xs text-mist">PikPak 即時聽寫與翻譯。播放時把聲音送給 PikPak，字幕直接疊在畫面上。</p>
       <AiSubtitleSheet open={open} onClose={() => setOpen(false)} />
     </div>
   );

@@ -1,27 +1,54 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { APP_BUILD, APP_VERSION, desktopBridge, desktopUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
+import { useRealm } from "@/lib/realm";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
 const WINDOWS_PAGE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/Mythical-Windows-${APP_VERSION}.zip`;
 
-type Tab = "phoenix" | "chimera" | "browser" | "app";
+export type SettingsTab = "phoenix" | "chimera" | "browser" | "app";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "phoenix", label: "Phoenix Setting" },
-  { id: "chimera", label: "Chimera Setting" },
-  { id: "browser", label: "瀏覽器設定" },
-  { id: "app", label: "應用程式設定" },
+export function parseSettingsTab(value: string | null | undefined): SettingsTab | null {
+  return value === "phoenix" || value === "chimera" || value === "browser" || value === "app" ? value : null;
+}
+
+function defaultRealmTab(): SettingsTab {
+  return useRealm.getState().realm === "chimera" ? "chimera" : "phoenix";
+}
+
+const TABS: { id: SettingsTab; label: string; shortLabel: string }[] = [
+  { id: "phoenix", label: "Phoenix Setting", shortLabel: "Phoenix" },
+  { id: "chimera", label: "Chimera Setting", shortLabel: "Chimera" },
+  { id: "browser", label: "瀏覽器設定", shortLabel: "瀏覽器" },
+  { id: "app", label: "應用程式設定", shortLabel: "應用程式" },
 ];
 
-export function SettingsHub({ shell = false, initial = null, defaultOpen = shell }: { shell?: boolean; initial?: "browser" | "app" | null; defaultOpen?: boolean }) {
+export function SettingsHub({
+  shell = false,
+  initial = null,
+  defaultOpen = shell,
+}: {
+  shell?: boolean;
+  initial?: SettingsTab | null;
+  defaultOpen?: boolean;
+}) {
+  const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(defaultOpen);
   const [on, setOn] = useState(shell);
-  const [tab, setTab] = useState<Tab>(initial === "app" ? "app" : "browser");
+  const [tab, setTab] = useState<SettingsTab>(() => initial ?? defaultRealmTab());
   const [ready, setReady] = useState(() => Boolean(useShelf.persist?.hasHydrated() && useMist.persist?.hasHydrated()));
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (initial) setTab(initial);
+  }, [initial]);
 
   useEffect(() => {
     if (ready) return;
@@ -47,17 +74,18 @@ export function SettingsHub({ shell = false, initial = null, defaultOpen = shell
       setOpen(false);
     };
     const openOverlay = (next?: string) => {
-      if (next === "phoenix" || next === "chimera") {
-        closeOverlay();
-        return;
-      }
-      if (next === "browser" || next === "app") setTab(next);
+      const target = parseSettingsTab(next) ?? defaultRealmTab();
+      setTab(target);
       setOpen(true);
+      void Promise.all([
+        useShelf.persist?.rehydrate() ?? Promise.resolve(),
+        useMist.persist?.rehydrate() ?? Promise.resolve(),
+      ]);
     };
     page.__mythicalOpenSettings = openOverlay;
     page.__mythicalCloseSettings = closeOverlay;
-    const requested = new URLSearchParams(window.location.search).get("settings");
-    if (requested === "browser" || requested === "app") openOverlay(requested);
+    const requested = parseSettingsTab(new URLSearchParams(window.location.search).get("settings"));
+    if (requested) openOverlay(requested);
     return () => {
       if (page.__mythicalOpenSettings === openOverlay) delete page.__mythicalOpenSettings;
       if (page.__mythicalCloseSettings === closeOverlay) delete page.__mythicalCloseSettings;
@@ -65,13 +93,13 @@ export function SettingsHub({ shell = false, initial = null, defaultOpen = shell
   }, []);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !mounted) {
       setOn(false);
       return;
     }
     const id = requestAnimationFrame(() => setOn(true));
     return () => cancelAnimationFrame(id);
-  }, [open]);
+  }, [open, mounted]);
 
   const shut = () => {
     const dedicated = new URLSearchParams(window.location.search).has("settings");
@@ -94,53 +122,92 @@ export function SettingsHub({ shell = false, initial = null, defaultOpen = shell
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (!open || typeof document === "undefined") return null;
+  if (!open || !mounted || typeof document === "undefined") return null;
   const tabIndex = Math.max(0, TABS.findIndex((item) => item.id === tab));
   return createPortal(
-    <div className="settings-shell fixed inset-0 z-[200] flex bg-ink text-ivory" style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}>
-      <style>{"@keyframes mythical-settings-in{from{opacity:0}to{opacity:1}}"}</style>
-      <aside className="shelf-rail is-open h-full">
-        <div className="shelf-rail-panel">
-          <div className="shelf-rail-head">
-            <p className="shelf-rail-label text-sm text-mist">設定</p>
+    <div
+      className="settings-shell fixed inset-0 z-[200] flex flex-col bg-ink text-ivory md:flex-row"
+      style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}
+    >
+      <style>{"@keyframes mythical-settings-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}"}</style>
+
+      {/* Mobile top navigation bar */}
+      <header className="flex shrink-0 items-center gap-2 border-b border-line/70 bg-panel/85 px-3 py-2.5 backdrop-blur-md md:hidden">
+        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="設定">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={cn(
+                "h-9 shrink-0 rounded-lg px-3 text-xs font-medium whitespace-nowrap",
+                tab === item.id ? "glass-select font-semibold text-brass" : "text-mist hover:text-ivory",
+              )}
+            >
+              {item.shortLabel}
+            </button>
+          ))}
+        </nav>
+        <button
+          type="button"
+          onClick={shut}
+          aria-label="關閉設定"
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-line text-mist hover:text-ivory"
+        >
+          <X className="size-4" />
+        </button>
+      </header>
+
+      {/* Desktop left rail */}
+      <div className="hidden h-full shrink-0 md:flex">
+        <aside className="shelf-rail is-open h-full">
+          <div className="shelf-rail-panel">
+            <div className="shelf-rail-head">
+              <p className="shelf-rail-label text-sm text-mist">設定</p>
+            </div>
+            <nav
+              className="shelf-rail-nav"
+              aria-label="設定"
+              data-lane={tabIndex}
+              onMouseLeave={(event) => {
+                event.currentTarget.style.removeProperty("--lane");
+                event.currentTarget.classList.remove("is-hover");
+              }}
+            >
+              <span className="shelf-rail-glider" aria-hidden />
+              {TABS.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseEnter={(event) => {
+                    const nav = event.currentTarget.parentElement;
+                    if (nav) {
+                      nav.style.setProperty("--lane", String(idx));
+                      nav.classList.add("is-hover");
+                    }
+                  }}
+                  onClick={() => setTab(item.id)}
+                  className={cn("shelf-rail-item", tab === item.id && "is-on")}
+                >
+                  <span className="shelf-rail-label">{item.label}</span>
+                </button>
+              ))}
+            </nav>
+            <button type="button" onClick={shut} className="shelf-rail-item mt-auto text-mist">
+              <span className="shelf-rail-label">關閉</span>
+            </button>
           </div>
-          <nav
-            className="shelf-rail-nav"
-            aria-label="設定"
-            data-lane={tabIndex}
-            onMouseLeave={(event) => {
-              event.currentTarget.style.removeProperty("--lane");
-              event.currentTarget.classList.remove("is-hover");
-            }}
-          >
-            <span className="shelf-rail-glider" aria-hidden />
-            {TABS.map((item, idx) => (
-              <button
-                key={item.id}
-                type="button"
-                onMouseEnter={(event) => {
-                  const nav = event.currentTarget.parentElement;
-                  if (nav) {
-                    nav.style.setProperty("--lane", String(idx));
-                    nav.classList.add("is-hover");
-                  }
-                }}
-                onClick={() => setTab(item.id)}
-                className={cn("shelf-rail-item", tab === item.id && "is-on")}
-              >
-                <span className="shelf-rail-label">{item.label}</span>
-              </button>
-            ))}
-          </nav>
-          <button type="button" onClick={shut} className="shelf-rail-item mt-auto text-mist">
-            <span className="shelf-rail-label">關閉</span>
-          </button>
-        </div>
-      </aside>
-      <div key={tab} className="min-w-0 flex-1 overflow-y-auto p-6" style={{ animation: "mythical-settings-in 200ms ease" }}>
-        {!ready ? <p className="text-sm text-[#b7ab9d]">正在讀取本機設定…</p> : null}
+        </aside>
+      </div>
+
+      <div
+        key={tab}
+        className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-7 lg:px-10"
+        style={{ animation: "mythical-settings-in 200ms ease" }}
+      >
+        {!ready ? <p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p> : null}
         {ready && tab === "phoenix" ? (
-          <Suspense fallback={<p className="text-sm text-[#b7ab9d]">正在讀取本機設定…</p>}>
+          <Suspense fallback={<p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p>}>
             <PhoenixSettings quota={null} startOpen onLogout={shut} />
           </Suspense>
         ) : null}
@@ -171,40 +238,52 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
     onLogout();
   };
   return (
-    <div className="mx-auto max-w-lg space-y-4 text-sm">
-      <p className="text-xs text-[#b7ab9d]">外觀</p>
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => paint("light")} className={cn("h-11 rounded-lg", theme === "light" ? "glass-select font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>淺色</button>
-        <button type="button" onClick={() => paint("dark")} className={cn("h-11 rounded-lg", theme === "dark" ? "glass-select font-semibold text-[#d4a15a]" : "bg-[#26201b] text-[#f6f1e8]")}>深色</button>
-      </div>
-      <Switch label="緊湊列表" on={compact} onToggle={() => setCompact(!compact)} />
-      <Switch label="訊息預覽" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
-      <div className="flex items-center justify-between gap-3 border-b border-[#3c342c] py-3">
-        <span>對話框</span>
-        <span className="flex rounded-full bg-[#26201b] p-1">
-          {(["sm", "md", "lg"] as const).map((size) => (
-            <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "glass-select font-semibold text-[#d4a15a]" : "text-[#b7ab9d]")}>
-              {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
-            </button>
-          ))}
-        </span>
-      </div>
-      <button type="button" onClick={() => leave(false)} className="h-11 rounded-lg border border-[#3c342c] px-4">
-        登出
-      </button>
-      <button type="button" onClick={() => leave(true)} className="h-11 rounded-lg border border-[#3c342c] px-4">
-        登出並清除金鑰
-      </button>
+    <div className="mx-auto max-w-xl space-y-5 text-sm">
+      <header>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">Chimera 設定</h1>
+        <p className="mt-1 text-xs text-mist">外觀主題、對話列表密度與登入狀態</p>
+      </header>
+      <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-mist">外觀</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => paint("light")} className={cn("h-10 rounded-xl text-xs", theme === "light" ? "glass-select font-semibold text-brass" : "border border-line bg-ink/60 text-ivory")}>淺色</button>
+            <button type="button" onClick={() => paint("dark")} className={cn("h-10 rounded-xl text-xs", theme === "dark" ? "glass-select font-semibold text-brass" : "border border-line bg-ink/60 text-ivory")}>深色</button>
+          </div>
+        </div>
+        <div className="divide-y divide-line/50">
+          <Switch label="緊湊列表" on={compact} onToggle={() => setCompact(!compact)} />
+          <Switch label="訊息預覽" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
+          <div className="flex items-center justify-between gap-3 py-3">
+            <span className="font-medium text-ivory">對話框</span>
+            <span className="flex rounded-full border border-line/70 bg-ink/60 p-1">
+              {(["sm", "md", "lg"] as const).map((size) => (
+                <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "glass-select font-semibold text-brass" : "text-mist")}>
+                  {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
+                </button>
+              ))}
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 border-t border-line/60 pt-4">
+          <button type="button" onClick={() => leave(false)} className="h-10 rounded-xl border border-line bg-ink/60 px-4 text-xs font-medium text-ivory">
+            登出
+          </button>
+          <button type="button" onClick={() => leave(true)} className="h-10 rounded-xl border border-line bg-ink/60 px-4 text-xs font-medium text-ivory hover:text-danger">
+            登出並清除金鑰
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
 
 function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
   return (
-    <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 border-b border-[#3c342c] py-3 text-left">
-      <span>{label}</span>
-      <span className={cn("h-6 w-11 rounded-full border p-0.5", on ? "glass-select" : "border-transparent bg-[#26201b]")}>
-        <span className={cn("block size-5 rounded-full bg-[#f6f1e8]", on && "translate-x-5")} />
+    <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 py-3 text-left">
+      <span className="font-medium text-ivory">{label}</span>
+      <span className={cn("flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors", on ? "glass-select" : "border-line bg-line/45")}>
+        <span className={cn("block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15 transition-transform duration-200", on ? "translate-x-5" : "translate-x-0")} />
       </span>
     </button>
   );
@@ -218,22 +297,28 @@ function BrowserSetting() {
     });
   }, []);
   return (
-    <div className="mx-auto max-w-lg space-y-4 text-sm">
-      <label className="block text-[#b7ab9d]">
-        搜尋引擎
-        <select
-          value={engine}
-          onChange={(event) => {
-            const next = event.target.value === "google" ? "google" : "bing";
-            setEngine(next);
-            void desktopBridge()?.setSearch?.(next);
-          }}
-          className="mt-1 h-11 w-full rounded-lg border border-[#3c342c] bg-[#110e0b] px-3 text-[#f6f1e8]"
-        >
-          <option value="bing">Bing</option>
-          <option value="google">Google</option>
-        </select>
-      </label>
+    <div className="mx-auto max-w-xl space-y-5 text-sm">
+      <header>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">瀏覽器設定</h1>
+        <p className="mt-1 text-xs text-mist">內建分頁列搜尋引擎偏好</p>
+      </header>
+      <section className="rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+        <label className="block space-y-1.5 text-xs text-mist">
+          <span className="block font-medium">搜尋引擎</span>
+          <select
+            value={engine}
+            onChange={(event) => {
+              const next = event.target.value === "google" ? "google" : "bing";
+              setEngine(next);
+              void desktopBridge()?.setSearch?.(next);
+            }}
+            className="h-11 w-full rounded-xl border border-line/80 bg-ink/70 px-3 text-sm text-ivory"
+          >
+            <option value="bing">Bing</option>
+            <option value="google">Google</option>
+          </select>
+        </label>
+      </section>
     </div>
   );
 }
@@ -260,60 +345,71 @@ function AppSetting() {
     ? `v${versionInfo.web}（殼 v${versionInfo.shell}）${versionInfo.build ? ` · build ${versionInfo.build}` : ""}`
     : `v${versionInfo.web || versionInfo.shell}${versionInfo.build ? ` · build ${versionInfo.build}` : ""}`;
   return (
-    <div className="mx-auto max-w-lg space-y-4 text-sm">
-      <label className="block text-[#b7ab9d]">
-        網址
-        <input value={homeUrl} onChange={(event) => setHomeUrl(event.target.value)} placeholder="https://" className="mt-1 h-11 w-full rounded-lg border border-[#3c342c] bg-[#110e0b] px-3 text-[#f6f1e8]" />
-      </label>
-      {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
-      <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-11 items-center rounded-lg glass-select px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download={`Mythical-Windows-${APP_VERSION}.zip`}>下載 Windows 版</a>
-        <button
-          type="button"
-          className="h-11 rounded-lg border border-[#3c342c] px-4"
-          onClick={() => {
-            setNote("正在啟動本機服務…");
-            const useLocal = desktopBridge()?.useLocal;
-            if (!useLocal) {
-              setNote("本機服務只在 Windows 版裡。");
-              return;
-            }
-            void useLocal().then((result) => setNote(result?.ok ? "已改回本機。" : result?.message || "本機服務沒有起來。"));
-          }}
-        >
-          使用本機
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-lg border border-[#3c342c] px-4"
-          onClick={() => {
-            setNote("正在更新…");
-            void desktopUpdate().then((result) => setNote(result.message));
-          }}
-        >
-          更新
-        </button>
-        <button
-          type="button"
-          className="h-11 rounded-lg border border-[#3c342c] px-4"
-          onClick={() => {
-            const next = homeUrl.trim();
-            if (!/^https?:\/\//i.test(next)) {
-              setNote("請貼上 http 或 https 網址。檔案路徑不行。");
-              return;
-            }
-            const setHome = desktopBridge()?.setHome;
-            if (!setHome) {
-              setNote("更換網址只在 Windows 版裡生效。");
-              return;
-            }
-            void setHome(next).then((result) => setNote(result?.ok ? (result.mode === "local" ? "已改用本機。" : "已改用遠端。") : result?.message || "沒有更換。"));
-          }}
-        >
-          更換網址
-        </button>
-      </div>
-      <p className="fixed right-6 bottom-5 z-10 select-text font-mono text-xs tracking-wide text-[#b7ab9d]/75">
+    <div className="mx-auto max-w-xl space-y-5 text-sm">
+      <header>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">應用程式設定</h1>
+        <p className="mt-1 text-xs text-mist">連線網址、本機服務與 Windows 版本更新</p>
+      </header>
+      <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+        <label className="block space-y-1.5 text-xs text-mist">
+          <span className="block font-medium">網址</span>
+          <input
+            value={homeUrl}
+            onChange={(event) => setHomeUrl(event.target.value)}
+            placeholder="https://"
+            className="h-11 w-full rounded-xl border border-line/80 bg-ink/70 px-3 text-sm text-ivory"
+          />
+        </label>
+        {note ? <p className="text-xs text-brass">{note}</p> : null}
+        <div className="flex flex-wrap gap-2">
+          <a className="inline-flex h-10 items-center rounded-xl glass-select px-4 text-xs font-semibold text-brass" href={WINDOWS_PAGE} download={`Mythical-Windows-${APP_VERSION}.zip`}>下載 Windows 版</a>
+          <button
+            type="button"
+            className="h-10 rounded-xl border border-line bg-ink/60 px-4 text-xs font-medium text-ivory"
+            onClick={() => {
+              setNote("正在啟動本機服務…");
+              const useLocal = desktopBridge()?.useLocal;
+              if (!useLocal) {
+                setNote("本機服務只在 Windows 版裡。");
+                return;
+              }
+              void useLocal().then((result) => setNote(result?.ok ? "已改回本機。" : result?.message || "本機服務沒有起來。"));
+            }}
+          >
+            使用本機
+          </button>
+          <button
+            type="button"
+            className="h-10 rounded-xl border border-line bg-ink/60 px-4 text-xs font-medium text-ivory"
+            onClick={() => {
+              setNote("正在更新…");
+              void desktopUpdate().then((result) => setNote(result.message));
+            }}
+          >
+            更新
+          </button>
+          <button
+            type="button"
+            className="h-10 rounded-xl border border-line bg-ink/60 px-4 text-xs font-medium text-ivory"
+            onClick={() => {
+              const next = homeUrl.trim();
+              if (!/^https?:\/\//i.test(next)) {
+                setNote("請貼上 http 或 https 網址。檔案路徑不行。");
+                return;
+              }
+              const setHome = desktopBridge()?.setHome;
+              if (!setHome) {
+                setNote("更換網址只在 Windows 版裡生效。");
+                return;
+              }
+              void setHome(next).then((result) => setNote(result?.ok ? (result.mode === "local" ? "已改用本機。" : "已改用遠端。") : result?.message || "沒有更換。"));
+            }}
+          >
+            更換網址
+          </button>
+        </div>
+      </section>
+      <p className="select-text text-right font-mono text-xs tracking-wide text-mist/75">
         Mythical {versionLabel}
       </p>
     </div>

@@ -17,10 +17,20 @@ const MistRoot = lazy(() => loadMistRoot().then((mod) => ({ default: mod.MistRoo
 const SettingsHub = lazy(() => loadSettingsHub().then((mod) => ({ default: mod.SettingsHub })));
 const MagnetDock = lazy(() => loadMagnetDock().then((mod) => ({ default: mod.MagnetDock })));
 
+type SettingsTab = "phoenix" | "chimera" | "browser" | "app";
+
+function parseSettingsTab(value: string | null | undefined): SettingsTab | null {
+  return value === "phoenix" || value === "chimera" || value === "browser" || value === "app" ? value : null;
+}
+
+function defaultRealmTab(): SettingsTab {
+  return useRealm.getState().realm === "chimera" ? "chimera" : "phoenix";
+}
+
 if (typeof window !== "undefined") {
   const params = new URLSearchParams(window.location.search);
-  const settings = params.get("settings");
-  if (settings === "browser" || settings === "app") {
+  const settings = parseSettingsTab(params.get("settings"));
+  if (settings) {
     void loadSettingsHub();
   } else {
     const requested = params.get("realm");
@@ -36,10 +46,9 @@ if (typeof window !== "undefined") {
 
 export const Route = createFileRoute("/")({ component: MythicalApp });
 
-function settingsMode(href: string) {
+function settingsMode(href: string): SettingsTab | null {
   try {
-    const value = new URL(href, "http://mythical.local").searchParams.get("settings");
-    return value === "browser" || value === "app" ? value : null;
+    return parseSettingsTab(new URL(href, "http://mythical.local").searchParams.get("settings"));
   } catch {
     return null;
   }
@@ -105,9 +114,9 @@ function MagnetDockHost() {
   );
 }
 
-function SettingsHost({ shell, initial }: { shell: boolean; initial: "browser" | "app" | null }) {
+function SettingsHost({ shell, initial }: { shell: boolean; initial: SettingsTab | null }) {
   const [loaded, setLoaded] = useState(shell);
-  const [req, setReq] = useState<{ open: boolean; tab: "browser" | "app" | null }>({ open: shell, tab: initial });
+  const [req, setReq] = useState<{ open: boolean; tab: SettingsTab | null }>({ open: shell, tab: initial });
 
   useEffect(() => {
     if (shell) return;
@@ -116,12 +125,8 @@ function SettingsHost({ shell, initial }: { shell: boolean; initial: "browser" |
       __mythicalCloseSettings?: () => void;
     };
     const hostOpen = (next?: string) => {
-      if (next === "phoenix" || next === "chimera") {
-        setReq((cur) => ({ ...cur, open: false }));
-        return;
-      }
-      const tab = next === "app" ? "app" : next === "browser" ? "browser" : null;
-      setReq((cur) => ({ open: true, tab: tab ?? cur.tab }));
+      const tab = parseSettingsTab(next) ?? defaultRealmTab();
+      setReq({ open: true, tab });
       setLoaded(true);
     };
     const hostClose = () => {
@@ -129,8 +134,8 @@ function SettingsHost({ shell, initial }: { shell: boolean; initial: "browser" |
     };
     if (!page.__mythicalOpenSettings) page.__mythicalOpenSettings = hostOpen;
     if (!page.__mythicalCloseSettings) page.__mythicalCloseSettings = hostClose;
-    const requested = new URLSearchParams(window.location.search).get("settings");
-    if (requested === "browser" || requested === "app") hostOpen(requested);
+    const requested = parseSettingsTab(new URLSearchParams(window.location.search).get("settings"));
+    if (requested) hostOpen(requested);
     return () => {
       if (page.__mythicalOpenSettings === hostOpen) delete page.__mythicalOpenSettings;
       if (page.__mythicalCloseSettings === hostClose) delete page.__mythicalCloseSettings;

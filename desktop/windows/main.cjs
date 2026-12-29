@@ -209,7 +209,7 @@ function createWindow() {
     return win;
   }
   const fromShell = (event) => event.sender.id === win.webContents.id || browser.isExtensions?.(event.sender);
-  const fromPage = new Set(["settingsClose", "search", "searchGet"]);
+  const fromPage = new Set(["settings", "settingsClose", "search", "searchGet"]);
   const fromDock = (event, name) => browser.isDock?.(event.sender) && (name === "chrome" || name === "cancelDock" || name === "saveMagnet" || name === "dismissMagnet");
   for (const [name, handler] of Object.entries(browser.handlers)) {
     ipcMain.handle(`browser:${name}`, (event, ...args) => {

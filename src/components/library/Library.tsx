@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { lazy, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
+import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Settings as SettingsIcon, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 
 const noteListeners = new Set();
 let noteValue = "";
@@ -4487,22 +4487,46 @@ export function Library() {
 								}, id))
 							]
 						}),
-						/* @__PURE__ */ jsxs("button", {
-							type: "button",
-							title: "初始化",
-							"aria-label": "初始化",
-							"aria-current": view === "init" ? "page" : undefined,
-							className: `shelf-rail-item ${view === "init" ? "is-on" : ""}`,
-							onMouseEnter: () => { void loadInitPage(); },
-							onClick: () => {
-								showPanel("");
-								setView("init");
-								setQuery("");
-								if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
-							},
+						/* @__PURE__ */ jsxs("div", {
+							className: "mt-auto space-y-1 pt-2",
 							children: [
-								/* @__PURE__ */ jsx(Database, { className: "size-5 shrink-0" }),
-								/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "初始化" })
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "初始化",
+									"aria-label": "初始化",
+									"aria-current": view === "init" ? "page" : undefined,
+									className: `shelf-rail-item ${view === "init" ? "is-on" : ""}`,
+									onMouseEnter: () => { void loadInitPage(); },
+									onClick: () => {
+										showPanel("");
+										setView("init");
+										setQuery("");
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+									},
+									children: [
+										/* @__PURE__ */ jsx(Database, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "初始化" })
+									]
+								}),
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "Phoenix 設定",
+									"aria-label": "Phoenix 設定",
+									className: "shelf-rail-item",
+									onClick: () => {
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+										const openDesktop = desktopBridge()?.browserSettings;
+										if (openDesktop) {
+											void openDesktop("phoenix");
+											return;
+										}
+										window.__mythicalOpenSettings?.("phoenix");
+									},
+									children: [
+										/* @__PURE__ */ jsx(SettingsIcon, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "設定" })
+									]
+								})
 							]
 						})
 					]
