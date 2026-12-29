@@ -199,3 +199,18 @@ test("mpv processKey and runtimeSignature stay stable for identical settings and
   );
 });
 
+test("mpv svpPlayArgs and svpIdleArgs emit low-latency SVP4-compatible hwdec, vd-lavc-dr, and framedrop flags", () => {
+  const body = { pictureRev: 2, interpolate: true, superResolution: true, fullscreen: true, autoplay: true, theme: "dark" };
+  const playArgs: string[] = mpv.svpPlayArgs(body, "/tmp/test.m3u");
+  const idleArgs: string[] = mpv.svpIdleArgs(body);
+  for (const args of [playArgs, idleArgs]) {
+    assert.ok(args.includes("--hwdec=d3d11va-copy"), "SVP must use d3d11va-copy so VapourSynth doesn't stall or fall back to CPU decode");
+    assert.ok(args.includes("--vd-lavc-dr=no"), "SVP must disable vd-lavc-dr for VapourSynth compatibility");
+    assert.ok(args.includes("--framedrop=vo"), "SVP must allow VO framedrop so UI/controls never wedge on frame spikes");
+    assert.ok(args.includes("--gpu-shader-cache=yes"));
+  }
+  const nonSvpArgs: string[] = mpv.buildArgs({ ...body, interpolate: false }, "/tmp/test.m3u", false);
+  assert.ok(nonSvpArgs.includes("--hwdec=d3d11va"));
+  assert.ok(nonSvpArgs.includes("--vd-lavc-dr=yes"));
+});
+

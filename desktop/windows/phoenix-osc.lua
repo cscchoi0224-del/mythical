@@ -3,24 +3,41 @@ local options = require("mp.options")
 
 local o = { theme = "dark", fullscreen = "" }
 options.read_options(o, "phoenix-osc")
-mp.register_script_message("phoenix-theme", function(theme)
-  o.theme = theme == "light" and "light" or "dark"
-  if visible then render() end
-end)
 
-local osd = mp.create_osd_overlay("ass-events")
 local zones = {}
 local bar = { x = 0, w = 1 }
 local visible = false
 local dragging = false
 local wheel_preview = nil
+local drag_preview = nil
+local drag_clear_timer = nil
 local ui = { panel = nil, list = nil, close = nil, full = nil, subs = nil, subs_panel = nil }
 local subs_open = false
 local closing = false
+local user_window_acted = false
 local open_fs = nil
 if o.fullscreen == "yes" then open_fs = true
 elseif o.fullscreen == "no" then open_fs = false
 end
+
+-- Local reactive cache of MPV properties populated via observe_property so mouse moves,
+-- rendering, and button clicks never block on MPV's core lock while SVP4 is active.
+local st = {
+  w = 0,
+  h = 0,
+  duration = 0,
+  time_pos = 0,
+  paused = false,
+  fullscreen = open_fs == true,
+  minimized = false,
+  playlist_pos = 0,
+  media_title = "影片",
+  volume = 100,
+  mute = false,
+  idle = true,
+  mouse_x = nil,
+  mouse_y = nil,
+}
 
 local function later(cmd, done)
   if mp.command_native_async then
@@ -31,42 +48,122 @@ local function later(cmd, done)
   if done then done() end
 end
 
+-- Non-blocking coalesced OSD overlay (at most 1 async osd-overlay IPC in flight;
+-- skips identical frames so hover/tick never clogs MPV's core thread under SVP4).
+local function make_overlay(id)
+  local fallback = not mp.command_native_async and mp.create_osd_overlay("ass-events") or nil
+  local ov = {
+    busy = false,
+    dirty = false,
+    want = nil,
+    sent_sig = nil,
+  }
+  local function flush()
+    if ov.busy or not ov.dirty or not ov.want then return end
+    local req = ov.want
+    local sig = req.format .. "|" .. tostring(req.res_x or 0) .. "x" .. tostring(req.res_y or 0) .. "|" .. (req.data or "")
+    ov.dirty = false
+    if sig == ov.sent_sig then return end
+    ov.sent_sig = sig
+    if fallback then
+      if req.format == "none" then
+        fallback:remove()
+      else
+        fallback.res_x = req.res_x
+        fallback.res_y = req.res_y
+        fallback.data = req.data
+        fallback:update()
+      end
+      return
+    end
+    ov.busy = true
+    mp.command_native_async({
+      name = "osd-overlay",
+      id = id,
+      format = req.format,
+      res_x = req.res_x or 0,
+      res_y = req.res_y or 0,
+      data = req.data or "",
+    }, function()
+      ov.busy = false
+      if ov.dirty then flush() end
+    end)
+  end
+  function ov:update(w, h, data)
+    self.want = { format = "ass-events", res_x = w, res_y = h, data = data or "" }
+    self.dirty = true
+    flush()
+  end
+  function ov:remove()
+    self.want = { format = "none", res_x = 0, res_y = 0, data = "" }
+    self.dirty = true
+    flush()
+  end
+  return ov
+end
+
+local osd = make_overlay(61)
+local ai_cap = make_overlay(62)
+
+local render
+
+mp.register_script_message("phoenix-theme", function(theme)
+  o.theme = theme == "light" and "light" or "dark"
+  if visible and render then render() end
+end)
+
 local last_toggle = 0
 local function toggle_pause()
   local now = mp.get_time()
-  if now - last_toggle < 0.18 then return end
+  if now - last_toggle < 0.14 then return end
   last_toggle = now
-  local paused = mp.get_property_bool("pause")
-  later({ "set", "pause", paused and "no" or "yes" })
+  st.paused = not st.paused
+  later({ "cycle", "pause" })
+end
+
+local function toggle_fullscreen()
+  user_window_acted = true
+  st.fullscreen = not st.fullscreen
+  later({ "cycle", "fullscreen" })
 end
 
 local clear_ai_caption = nil
 local function close_player()
   if closing then return end
   closing = true
+  user_window_acted = true
   subs_open = false
   visible = false
+  dragging = false
+  drag_preview = nil
   osd:remove()
   if clear_ai_caption then clear_ai_caption() end
+  -- Tell phoenix-sr.lua to ignore resize/vf mutations during teardown, hide window immediately,
+  -- and stop playback in parallel without waiting for fullscreen exit or live vf clr.
+  later({ "script-message", "phoenix-closing", "yes" })
   later({ "set", "ontop", "no" })
-  later({ "set", "pause", "yes" })
   later({ "set", "window-minimized", "yes" })
-  later({ "set", "fullscreen", "no" }, function()
+  later({ "set", "fullscreen", "no" })
+  later({ "stop" }, function()
     later({ "vf", "clr", "" })
-    later({ "stop" }, function() closing = false end)
+    closing = false
   end)
   mp.add_timeout(0.6, function() closing = false end)
 end
 
 local function present()
-  if closing then return end
+  if closing or user_window_acted then return end
   later({ "set", "window-minimized", "no" })
   later({ "set", "ontop", "yes" })
   if open_fs ~= nil then later({ "set", "fullscreen", open_fs and "yes" or "no" }) end
 end
 
 mp.register_script_message("phoenix-open", function(fs)
+  closing = false
+  user_window_acted = false
   open_fs = fs == "yes"
+  st.fullscreen = open_fs
+  later({ "script-message", "phoenix-closing", "no" })
   present()
 end)
 
@@ -121,9 +218,14 @@ local function round_rect(w, h, r)
   }, " ")
 end
 
+local circle_cache = {}
 local function circle_box(size)
+  local hit = circle_cache[size]
+  if hit then return hit end
   local r = size / 2
-  return arc(r, r, r - 0.6, 0, math.pi * 2, 28, true)
+  hit = arc(r, r, r - 0.6, 0, math.pi * 2, 24, true)
+  circle_cache[size] = hit
+  return hit
 end
 
 local function capsule(x0, y0, x1, y1, r)
@@ -134,28 +236,65 @@ local function capsule(x0, y0, x1, y1, r)
   local px, py = -dy * r, dx * r
   local a = math.atan2(py, px)
   return table.concat({
-    arc(x1, y1, r, a, a - math.pi, 10, true),
-    arc(x0, y0, r, a - math.pi, a - math.pi * 2, 10, false),
+    arc(x1, y1, r, a, a - math.pi, 8, true),
+    arc(x0, y0, r, a - math.pi, a - math.pi * 2, 8, false),
   }, " ")
 end
 
-local playlist_cache = nil
+local playlist_cache = {}
 local function playlist_now()
-  if not playlist_cache then playlist_cache = mp.get_property_native("playlist") or {} end
   return playlist_cache
 end
 
 local volbar = { x = 0, w = 1 }
-local function set_volume_at(x)
+local vol_timer = nil
+local vol_pending = nil
+local function dispatch_volume(level, unmute)
+  later({ "set", "volume", tostring(level) })
+  if unmute then later({ "set", "mute", "no" }) end
+end
+
+local function set_volume_at(x, immediate)
   if volbar.w <= 0 then return end
   local ratio = math.min(1, math.max(0, (x - volbar.x) / volbar.w))
   local level = math.floor(ratio * 130 + 0.5)
-  mp.set_property_number("volume", level)
-  if level > 0 and mp.get_property_bool("mute") then mp.set_property_bool("mute", false) end
+  local unmute = level > 0 and st.mute
+  st.volume = level
+  if unmute then st.mute = false end
+  if immediate then
+    if vol_timer then vol_timer:kill(); vol_timer = nil end
+    vol_pending = nil
+    dispatch_volume(level, unmute)
+    return
+  end
+  vol_pending = { level = level, unmute = unmute }
+  if vol_timer then return end
+  vol_timer = mp.add_timeout(0.05, function()
+    vol_timer = nil
+    local job = vol_pending
+    vol_pending = nil
+    if job then dispatch_volume(job.level, job.unmute) end
+  end)
 end
 
 local function pointer()
-  return mp.get_mouse_pos()
+  if st.mouse_x ~= nil and st.mouse_y ~= nil then
+    return st.mouse_x, st.mouse_y
+  end
+  local x, y = mp.get_mouse_pos()
+  if x and y then
+    st.mouse_x, st.mouse_y = x, y
+  end
+  return x, y
+end
+
+local function osd_size()
+  if st.w >= 80 and st.h >= 80 then return st.w, st.h end
+  local w, h = mp.get_osd_size()
+  if w and w >= 80 and h and h >= 80 then
+    st.w, st.h = w, h
+  end
+  return w, h
 end
 
 local function draw(path, x, y, color, alpha)
@@ -210,13 +349,21 @@ local function ai_target_name()
   return "繁體中文"
 end
 
-local function want_path()
+local function temp_file(name)
   local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
-  return temp .. "\\phoenix-ai-want.txt"
+  return temp .. "\\" .. name
 end
 
-local render
+local function want_path()
+  return temp_file("phoenix-ai-want.txt")
+end
+
+local function status_path()
+  return temp_file("phoenix-ai-status.txt")
+end
+
 local reset_ai_cues = nil
+local pull_caption = nil
 local function choose_ai(mode, target)
   ai_mode = mode
   if target and target ~= "" then ai_target = target end
@@ -236,24 +383,22 @@ local function choose_ai(mode, target)
   if visible and render then render() end
 end
 
-local function status_path()
-  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
-  return temp .. "\\phoenix-ai-status.txt"
-end
-
 local function pull_status()
   local file = io.open(status_path(), "rb")
   if not file then return end
   local text = file:read("*a") or ""
   file:close()
   local mode, status = text:match("^([^\t]+)\t([^\r\n]+)")
-  if not status or status == "" or status == ai_status then return end
-  ai_status = status
+  if not status or status == "" then return end
+  local prev_mode = ai_mode
   if mode == "off" or mode == "detect" or mode == "translate" then ai_mode = mode end
+  local changed = status ~= ai_status or ai_mode ~= prev_mode
+  if not changed then return end
+  ai_status = status
+  if ai_mode ~= "off" and prev_mode == "off" and pull_caption then pull_caption() end
   if visible and render then render() end
 end
 
-local ai_cap = mp.create_osd_overlay("ass-events")
 local ai_caption = ""
 local ai_caption_drawn = nil
 local ai_caption_vis = nil
@@ -262,16 +407,17 @@ local ai_caption_h = nil
 local ai_cues = {}
 local ai_cues_raw = nil
 local ai_state_seq = 0
+local last_state_write = 0
 
-local function temp_file(name)
-  local temp = os.getenv("TEMP") or os.getenv("TMP") or "."
-  return temp .. "\\" .. name
-end
-
-local function write_ai_state(force_idle)
-  local idle = force_idle or mp.get_property_bool("idle-active", false)
-  local paused = force_idle or mp.get_property_bool("pause", false)
-  local pos = force_idle and 0 or (mp.get_property_number("time-pos", 0) or 0)
+local function write_ai_state(force_idle, immediate)
+  local now = mp.get_time()
+  if not immediate and not force_idle and ai_mode == "off" and (now - last_state_write) < 1.0 then
+    return
+  end
+  last_state_write = now
+  local idle = force_idle or st.idle
+  local paused = force_idle or st.paused
+  local pos = force_idle and 0 or (st.time_pos or 0)
   if pos < 0 then pos = 0 end
   local pos_ms = math.floor(pos * 1000 + 0.5)
   ai_state_seq = ai_state_seq + 1
@@ -345,12 +491,11 @@ local function render_caption(force)
       ai_caption_vis = visible
       ai_caption_w = nil
       ai_caption_h = nil
-      ai_cap.data = ""
       ai_cap:remove()
     end
     return
   end
-  local w, h = mp.get_osd_size()
+  local w, h = osd_size()
   if not w or w < 80 or not h or h < 80 then
     w, h = 1280, 720
   end
@@ -364,9 +509,7 @@ local function render_caption(force)
   local cx = math.floor(w / 2 + 0.5)
   local bottom_pad = visible and 136 or math.max(28, math.floor(h * 0.048))
   local y = math.max(fs + 16, h - bottom_pad)
-  ai_cap.res_x = w
-  ai_cap.res_y = h
-  ai_cap.data = string.format(
+  local data = string.format(
     "{\\an2\\pos(%d,%d)\\fnMicrosoft YaHei\\fs%d\\bord%.1f\\shad1.5\\1c&HFFFFFF&\\1a&H00&\\3c&H000000&\\3a&H00&\\4c&H000000&\\4a&H80&}%s",
     cx,
     y,
@@ -378,7 +521,7 @@ local function render_caption(force)
   ai_caption_vis = visible
   ai_caption_w = w
   ai_caption_h = h
-  ai_cap:update()
+  ai_cap:update(w, h, data)
 end
 
 local function set_ai_caption(text)
@@ -402,19 +545,18 @@ local function ai_cue_at(now_ms)
   end
   local idx = lo - 1
   if idx < 1 then return "" end
-  local hit = ai_cues[idx]
+  local hit_cue = ai_cues[idx]
   local nxt = ai_cues[idx + 1]
-  local max_end = nxt and math.min(hit.e + 400, nxt.s) or (hit.e + 700)
-  if now_ms >= hit.s - 150 and now_ms <= max_end then
-    return hit.t
+  local max_end = nxt and math.min(hit_cue.e + 400, nxt.s) or (hit_cue.e + 700)
+  if now_ms >= hit_cue.s - 150 and now_ms <= max_end then
+    return hit_cue.t
   end
   return ""
 end
 
 local function sync_ai_caption(pos_sec)
   if #ai_cues == 0 then return end
-  local t = tonumber(pos_sec)
-  if not t then t = mp.get_property_number("time-pos", 0) or 0 end
+  local t = tonumber(pos_sec) or st.time_pos or 0
   set_ai_caption(ai_cue_at(t * 1000))
 end
 
@@ -422,14 +564,14 @@ reset_ai_cues = function()
   ai_cues = {}
   ai_cues_raw = nil
   set_ai_caption("")
-  write_ai_state(false)
+  write_ai_state(false, true)
 end
 
 clear_ai_caption = function()
   ai_cues = {}
   ai_cues_raw = nil
   set_ai_caption("")
-  write_ai_state(true)
+  write_ai_state(true, true)
 end
 
 local function pull_cues()
@@ -469,8 +611,9 @@ local function pull_cues()
   return true
 end
 
-local function pull_caption()
-  write_ai_state(false)
+pull_caption = function()
+  write_ai_state(false, false)
+  if ai_mode == "off" and #ai_cues == 0 and ai_caption == "" then return end
   if pull_cues() then return end
   local file = io.open(temp_file("phoenix-ai-caption.txt"), "rb")
   if not file then return end
@@ -490,23 +633,80 @@ mp.register_script_message("phoenix-ai-status", function(status, mode)
   if visible and render then render() end
 end)
 
-mp.observe_property("idle-active", "bool", function(_, idle)
-  if idle then
-    ai_cues = {}
-    ai_cues_raw = nil
-    set_ai_caption("")
+-- Precomputed static icons so render() does not redo trig + formatting every frame.
+local function stem(cx, y0, y1)
+  return capsule(cx, y0, cx, y1, 2.3)
+end
+local prev_icon = { stem(11, 9, 27), "m 27 8 l 16 18 l 27 28" }
+local next_icon = { "m 9 8 l 20 18 l 9 28", stem(25, 9, 27) }
+local play_icon = "m 13 8 l 27 18 l 13 28"
+local pause_icon = { stem(14.5, 8, 28), stem(21.5, 8, 28) }
+local caption_icon_paths = (function()
+  local x, y, wdt, hgt, thick = 16, 22, 40, 26, 1.7
+  return {
+    capsule(x, y, x + wdt, y, thick),
+    capsule(x + wdt, y, x + wdt, y + hgt, thick),
+    capsule(x + wdt, y + hgt, x, y + hgt, thick),
+    capsule(x, y + hgt, x, y, thick),
+    capsule(x + 8, y + 9, x + wdt - 8, y + 9, 1.4),
+    capsule(x + 8, y + 17, x + wdt - 16, y + 17, 1.4),
+  }
+end)()
+local function build_corner_marks(outward)
+  local r = 2.6
+  local arm = 14
+  local marks = {}
+  local function elbow(x, y, sx, sy)
+    marks[#marks + 1] = capsule(x, y, x + sx * arm, y, r)
+    marks[#marks + 1] = capsule(x, y, x, y + sy * arm, r)
   end
-  write_ai_state(idle == true)
-end)
+  if outward then
+    elbow(20, 20, 1, 1)
+    elbow(52, 20, -1, 1)
+    elbow(20, 52, 1, -1)
+    elbow(52, 52, -1, -1)
+  else
+    elbow(30, 30, -1, -1)
+    elbow(42, 30, 1, -1)
+    elbow(30, 42, -1, 1)
+    elbow(42, 42, 1, 1)
+  end
+  return marks
+end
+local corner_out = build_corner_marks(true)
+local corner_in = build_corner_marks(false)
+local close_icon_paths = (function()
+  local mid = 36
+  local arm = 13
+  local stroke = 2.8
+  return {
+    capsule(mid - arm, mid - arm, mid + arm, mid + arm, stroke),
+    capsule(mid + arm, mid - arm, mid - arm, mid + arm, stroke),
+  }
+end)()
+local function wave(cx, cy, r, thick)
+  local a0, a1, n = -0.85, 0.85, 7
+  local pts = {}
+  for i = 0, n do
+    local a = a0 + (a1 - a0) * (i / n)
+    pts[#pts + 1] = string.format("%s %.1f %.1f", i == 0 and "m" or "l", cx + math.cos(a) * (r + thick), cy + math.sin(a) * (r + thick))
+  end
+  for i = n, 0, -1 do
+    local a = a0 + (a1 - a0) * (i / n)
+    pts[#pts + 1] = string.format("l %.1f %.1f", cx + math.cos(a) * math.max(0.6, r - thick), cy + math.sin(a) * math.max(0.6, r - thick))
+  end
+  return table.concat(pts, " ")
+end
+local speaker_body = "m 16 4.5 l 9 10.5 l 7.2 10.5 l 3.2 12.2 l 3.2 23.8 l 7.2 25.5 l 9 25.5 l 16 31.5"
+local speaker_muted = { speaker_body, capsule(22, 10, 33, 26, 1.6), capsule(33, 10, 22, 26, 1.6) }
+local speaker_on = { speaker_body, wave(16, 18, 7.2, 1.15), wave(16, 18, 12.2, 1.15) }
 
-mp.observe_property("osd-dimensions", "native", function()
-  if ai_caption ~= "" then render_caption(false) end
-end)
+mp.add_periodic_timer(0.5, pull_status)
+mp.add_periodic_timer(0.2, pull_caption)
 
-mp.add_periodic_timer(0.4, pull_status)
-mp.add_periodic_timer(0.15, pull_caption)
 local embedded = false
 local sized = { w = 0, h = 0 }
+
 function render()
   if not visible then
     osd:remove()
@@ -514,18 +714,18 @@ function render()
     return
   end
   render_caption(false)
-  local w, h = mp.get_osd_size()
+  local w, h = osd_size()
   if not w or w < 80 or not h or h < 80 then
     return
   end
   sized.w, sized.h = w, h
   local c = colors()
-  local duration = mp.get_property_number("duration", 0) or 0
-  local position = wheel_preview or mp.get_property_number("time-pos", 0) or 0
-  local paused = mp.get_property_bool("pause")
-  local full = mp.get_property_bool("fullscreen")
+  local duration = st.duration or 0
+  local position = drag_preview or wheel_preview or st.time_pos or 0
+  local paused = st.paused
+  local full = st.fullscreen
   local list = playlist_now()
-  local current = mp.get_property_number("playlist-pos", 0) or 0
+  local current = st.playlist_pos or 0
   local row_h = 34
   local max_rows = math.max(4, math.min(12, math.floor((h - 200) / row_h)))
   local rows = {}
@@ -537,7 +737,7 @@ function render()
       rows[#rows + 1] = { index = i, text = title_of(list[i + 1] or {}, i), on = i == current }
     end
   end
-  if #rows == 0 then rows[1] = { index = -1, text = mp.get_property("media-title") or "影片", on = true } end
+  if #rows == 0 then rows[1] = { index = -1, text = st.media_title or "影片", on = true } end
 
   local margin = 28
   local panel_h = 86
@@ -563,9 +763,13 @@ function render()
     local y = list_y + 44 + (i - 1) * row_h
     parts[#parts + 1] = label((row.on and "● " or "    ") .. clip(row.text, max_chars), list_x + 18, y, 22, row.on and c.brass or c.text, 7)
     if row.index >= 0 then
+      local target_idx = row.index
       zones[#zones + 1] = {
         x = list_x + 8, y = y - 2, w = list_w - 16, h = row_h,
-        fn = function() mp.set_property_number("playlist-pos", row.index) end,
+        fn = function()
+          st.playlist_pos = target_idx
+          later({ "set", "playlist-pos", tostring(target_idx) })
+        end,
       }
     end
   end
@@ -586,13 +790,6 @@ function render()
     paint(icon, x, controls_y, glyph)
     zones[#zones + 1] = { x = x - 14, y = controls_y - 14, w = btn + 28, h = btn + 28, fn = fn }
   end
-  local function stem(cx, y0, y1)
-    return capsule(cx, y0, cx, y1, 2.3)
-  end
-  local prev_icon = { stem(11, 9, 27), "m 27 8 l 16 18 l 27 28" }
-  local next_icon = { "m 9 8 l 20 18 l 9 28", stem(25, 9, 27) }
-  local play_icon = "m 13 8 l 27 18 l 13 28"
-  local pause_icon = { stem(14.5, 8, 28), stem(21.5, 8, 28) }
   local x0 = panel_x + 18
   button(x0, prev_icon, function() later({ "playlist-prev" }) end)
   button(x0 + 46, paused and play_icon or pause_icon, toggle_pause)
@@ -604,27 +801,6 @@ function render()
   local full_x = full and (close_x - gap - size) or close_x
   local sub_x = full_x - gap - size
   local top_y = edge
-  local function corner_marks(outward)
-    local r = 2.6
-    local arm = 14
-    local marks = {}
-    local function elbow(x, y, sx, sy)
-      marks[#marks + 1] = capsule(x, y, x + sx * arm, y, r)
-      marks[#marks + 1] = capsule(x, y, x, y + sy * arm, r)
-    end
-    if outward then
-      elbow(20, 20, 1, 1)
-      elbow(52, 20, -1, 1)
-      elbow(20, 52, 1, -1)
-      elbow(52, 52, -1, -1)
-    else
-      elbow(30, 30, -1, -1)
-      elbow(42, 30, 1, -1)
-      elbow(30, 42, -1, 1)
-      elbow(42, 42, 1, 1)
-    end
-    return marks
-  end
   local function chrome_button(x, paths, fn)
     parts[#parts + 1] = draw(circle_box(size), x, top_y, c.panel, "5C")
     for _, path in ipairs(paths) do
@@ -632,36 +808,19 @@ function render()
     end
     zones[#zones + 1] = { x = x - 10, y = top_y - 10, w = size + 20, h = size + 20, fn = fn }
   end
-  local function caption_icon()
-    local x, y, wdt, hgt, thick = 16, 22, 40, 26, 1.7
-    return {
-      capsule(x, y, x + wdt, y, thick),
-      capsule(x + wdt, y, x + wdt, y + hgt, thick),
-      capsule(x + wdt, y + hgt, x, y + hgt, thick),
-      capsule(x, y + hgt, x, y, thick),
-      capsule(x + 8, y + 9, x + wdt - 8, y + 9, 1.4),
-      capsule(x + 8, y + 17, x + wdt - 16, y + 17, 1.4),
-    }
-  end
   if ai_mode ~= "off" then
     parts[#parts + 1] = draw(circle_box(size + 6), sub_x - 3, top_y - 3, c.brass, "66")
   end
   chrome_button(sub_x, {}, function() subs_open = not subs_open end)
   local ink = (subs_open or ai_mode ~= "off") and c.brass or c.text
-  for _, path in ipairs(caption_icon()) do
+  for _, path in ipairs(caption_icon_paths) do
     parts[#parts + 1] = draw(path, sub_x, top_y, ink, "00")
   end
   ui.subs = { x = sub_x, y = top_y, w = size, h = size }
-  chrome_button(full_x, corner_marks(not full), function() mp.command("cycle fullscreen") end)
+  chrome_button(full_x, full and corner_in or corner_out, toggle_fullscreen)
   ui.full = { x = full_x, y = top_y, w = size, h = size }
   if full then
-    local mid = size / 2
-    local arm = 13
-    local stroke = 2.8
-    chrome_button(close_x, {
-      capsule(mid - arm, mid - arm, mid + arm, mid + arm, stroke),
-      capsule(mid + arm, mid - arm, mid - arm, mid + arm, stroke),
-    }, close_player)
+    chrome_button(close_x, close_icon_paths, close_player)
     ui.close = { x = close_x, y = top_y, w = size, h = size }
   else
     ui.close = nil
@@ -725,35 +884,18 @@ function render()
   local seek_h = math.max(96, h - seek_top)
   zones[#zones + 1] = { x = bar_x - 12, y = seek_top, w = bar_w + 24, h = seek_h, kind = "seek" }
 
-  local volume = mp.get_property_number("volume", 100) or 100
-  local muted = mp.get_property_bool("mute")
+  local volume = st.volume or 100
+  local muted = st.mute
   volbar.x, volbar.w = vol_x, vol_w
   local vol_ratio = muted and 0 or math.min(1, math.max(0, volume / 130))
   local icon_x = vol_x - 44
-  local function wave(cx, cy, r, thick)
-    local a0, a1, n = -0.85, 0.85, 7
-    local pts = {}
-    for i = 0, n do
-      local a = a0 + (a1 - a0) * (i / n)
-      pts[#pts + 1] = string.format("%s %.1f %.1f", i == 0 and "m" or "l", cx + math.cos(a) * (r + thick), cy + math.sin(a) * (r + thick))
-    end
-    for i = n, 0, -1 do
-      local a = a0 + (a1 - a0) * (i / n)
-      pts[#pts + 1] = string.format("l %.1f %.1f", cx + math.cos(a) * math.max(0.6, r - thick), cy + math.sin(a) * math.max(0.6, r - thick))
-    end
-    return table.concat(pts, " ")
-  end
-  local function speaker(quiet)
-    local body = "m 16 4.5 l 9 10.5 l 7.2 10.5 l 3.2 12.2 l 3.2 23.8 l 7.2 25.5 l 9 25.5 l 16 31.5"
-    if quiet then
-      return { body, capsule(22, 10, 33, 26, 1.6), capsule(33, 10, 22, 26, 1.6) }
-    end
-    return { body, wave(16, 18, 7.2, 1.15), wave(16, 18, 12.2, 1.15) }
-  end
-  paint(speaker(muted), icon_x, controls_y - 2, muted and c.dim or c.text)
+  paint(muted and speaker_muted or speaker_on, icon_x, controls_y - 2, muted and c.dim or c.text)
   zones[#zones + 1] = {
     x = icon_x - 10, y = panel_y + 6, w = 52, h = panel_h - 12,
-    fn = function() mp.commandv("cycle", "mute") end,
+    fn = function()
+      st.mute = not st.mute
+      later({ "cycle", "mute" })
+    end,
   }
   local track_h = 14
   local track_y = bar_y - 5
@@ -764,15 +906,12 @@ function render()
   parts[#parts + 1] = draw(circle_box(18), vtip - 5, track_y - 2, glyph, "00")
   zones[#zones + 1] = { x = vol_x - 12, y = panel_y + 4, w = vol_w + 28, h = panel_h - 8, kind = "volume" }
 
-  osd.res_x = w
-  osd.res_y = h
-  osd.data = table.concat(parts, "\n")
-  osd:update()
+  osd:update(w, h, table.concat(parts, "\n"))
 end
 
 local function cursor_over_chrome()
   local x, y = pointer()
-  local w, h = mp.get_osd_size()
+  local w, h = osd_size()
   if not x or not w or w < 80 or not h or h < 80 then return false end
   if y >= h - 36 or x >= w - 28 then return true end
   if y <= 130 and x >= w - 310 then return true end
@@ -793,7 +932,8 @@ end
 
 local size_tries = 0
 local function wait_size()
-  local w, h = mp.get_osd_size()
+  if closing then return end
+  local w, h = osd_size()
   if w and w >= 80 and h and h >= 80 then
     size_tries = 0
     if embedded then visible = true end
@@ -809,8 +949,12 @@ local function wait_size()
 end
 
 local dim_wait = false
-mp.observe_property("osd-dimensions", "native", function()
-  local w, h = mp.get_osd_size()
+mp.observe_property("osd-dimensions", "native", function(_, dim)
+  if type(dim) == "table" and dim.w and dim.h and dim.w >= 80 and dim.h >= 80 then
+    st.w, st.h = dim.w, dim.h
+  end
+  if ai_caption ~= "" then render_caption(false) end
+  local w, h = st.w, st.h
   if not w or w < 80 or not h or h < 80 then return end
   if #zones > 0 and math.abs(w - sized.w) < 2 and math.abs(h - sized.h) < 2 then return end
   if dim_wait then return end
@@ -850,14 +994,56 @@ local function sync()
   end
   local was = visible
   visible = true
-  if not was then render() else render_soon() end
+  if not was then render() end
 end
 
-local function seek_at(x)
-  local duration = mp.get_property_number("duration", 0) or 0
-  if duration <= 0 or bar.w <= 0 then return end
+-- Coalesced non-blocking seek: at most 1 async seek in flight so timeline clicks/drags
+-- never flood SVP4's VapourSynth pipeline with stacked synchronous flushes.
+local seek_busy = false
+local seek_pending = nil
+local seek_timer = nil
+
+local function dispatch_seek()
+  if seek_busy or seek_pending == nil then return end
+  local target = seek_pending
+  seek_pending = nil
+  seek_busy = true
+  later({ "seek", string.format("%.3f", target), "absolute", "keyframes" }, function()
+    seek_busy = false
+    if seek_pending ~= nil then dispatch_seek() end
+  end)
+end
+
+local function queue_seek(target_sec, throttle_ms)
+  seek_pending = target_sec
+  if not throttle_ms or throttle_ms <= 0 then
+    if seek_timer then seek_timer:kill(); seek_timer = nil end
+    dispatch_seek()
+    return
+  end
+  if seek_timer then return end
+  seek_timer = mp.add_timeout(throttle_ms / 1000, function()
+    seek_timer = nil
+    dispatch_seek()
+  end)
+end
+
+local function clear_drag_preview_soon()
+  if drag_clear_timer then drag_clear_timer:kill() end
+  drag_clear_timer = mp.add_timeout(0.35, function()
+    drag_clear_timer = nil
+    if not dragging then
+      drag_preview = nil
+      if visible then render() end
+    end
+  end)
+end
+
+local function target_time_at(x)
+  local duration = st.duration or 0
+  if duration <= 0 or bar.w <= 0 then return nil end
   local ratio = math.min(1, math.max(0, (x - bar.x) / bar.w))
-  mp.commandv("seek", tostring(ratio * duration), "absolute", "keyframes")
+  return ratio * duration
 end
 
 local redraw_at = nil
@@ -869,16 +1055,9 @@ local function redraw()
   end)
 end
 
-local acted = 0
-local function act(fn)
-  local now = mp.get_time()
-  if now - acted < 0.18 then return end
-  acted = now
-  fn()
-end
-
 local clicked = false
 local press_x, press_y = nil, nil
+local last_seek_x = nil
 local picture_toggle = false
 local function on_picture(y)
   return ui.panel and y and y < ui.panel.y - 6
@@ -891,6 +1070,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
   local zone = hit(x, y)
   if kind == "down" then
     press_x, press_y = x, y
+    last_seek_x = nil
     clicked = false
     dragging = false
     picture_toggle = false
@@ -904,11 +1084,16 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
       redraw()
     elseif zone and zone.kind == "volume" then
       dragging = "volume"
-      set_volume_at(x)
+      set_volume_at(x, true)
       redraw()
     elseif zone and zone.kind == "seek" then
       dragging = "seek"
-      seek_at(x)
+      local t = target_time_at(x)
+      if t ~= nil then
+        drag_preview = t
+        last_seek_x = x
+        queue_seek(t, 0)
+      end
       redraw()
     else
       picture_toggle = true
@@ -932,61 +1117,138 @@ mp.add_forced_key_binding("MBTN_LEFT", "phoenix-click", function(event)
     picture_toggle = false
     return
   end
-  if was == "seek" then seek_at(x) end
-  if was == "volume" or was == "seek" then redraw() end
+  if was == "seek" then
+    -- Only issue a release seek if the pointer actually dragged away from the down position
+    -- (prevents double-seeking and double VapourSynth flushes on every single click).
+    if x and (last_seek_x == nil or math.abs(x - last_seek_x) >= 2) then
+      local t = target_time_at(x)
+      if t ~= nil then
+        drag_preview = t
+        queue_seek(t, 0)
+      end
+    end
+    last_seek_x = nil
+    clear_drag_preview_soon()
+    redraw()
+  elseif was == "volume" then
+    if x then set_volume_at(x, true) end
+    redraw()
+  end
 end, { complex = true })
 
-mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
+local move_timer = nil
+local function handle_move()
   if dragging == "seek" then
     local x = pointer()
-    if x then seek_at(x) end
+    if x then
+      local t = target_time_at(x)
+      if t ~= nil then
+        drag_preview = t
+        last_seek_x = x
+        queue_seek(t, 140)
+      end
+    end
     redraw()
     return
   end
   if dragging == "volume" then
     local x = pointer()
-    if x then set_volume_at(x) end
+    if x then set_volume_at(x, false) end
     redraw()
     return
   end
   sync()
+end
+
+mp.add_forced_key_binding("MOUSE_MOVE", "phoenix-move", function()
+  if move_timer then return end
+  move_timer = mp.add_timeout(0.025, function()
+    move_timer = nil
+    handle_move()
+  end)
 end)
 
 mp.add_forced_key_binding("MOUSE_LEAVE", "phoenix-leave", function()
   if embedded or subs_open then return end
-  if dragging then mp.commandv("script-message", "phoenix-scrub", "end") end
+  if move_timer then move_timer:kill(); move_timer = nil end
   dragging = false
+  drag_preview = nil
   visible = false
   osd:remove()
   render_caption(false)
 end)
 
+-- Reactive property observers populate local cache with zero blocking reads.
+mp.observe_property("mouse-pos", "native", function(_, pos)
+  if type(pos) == "table" and pos.x ~= nil and pos.y ~= nil then
+    st.mouse_x = pos.x
+    st.mouse_y = pos.y
+  end
+end)
+mp.observe_property("duration", "number", function(_, value)
+  st.duration = tonumber(value) or 0
+  if visible then render_soon() end
+end)
 mp.observe_property("time-pos", "number", function(_, value)
-  sync_ai_caption(value)
+  local pos = tonumber(value) or 0
+  st.time_pos = pos
+  sync_ai_caption(pos)
   if not visible or dragging then return end
-  local second = math.floor(tonumber(value) or 0)
+  local second = math.floor(pos)
   if second == drawn_second then return end
   drawn_second = second
   render_soon()
 end)
-mp.observe_property("pause", "bool", function()
-  write_ai_state(false)
+mp.observe_property("pause", "bool", function(_, value)
+  st.paused = value == true
+  write_ai_state(false, true)
   if visible then render() end
 end)
-mp.observe_property("fullscreen", "bool", function()
+mp.observe_property("fullscreen", "bool", function(_, value)
+  st.fullscreen = value == true
   if visible then render() end
+end)
+mp.observe_property("window-minimized", "bool", function(_, value)
+  st.minimized = value == true
+  if st.minimized then user_window_acted = true end
+end)
+mp.observe_property("playlist-pos", "number", function(_, value)
+  st.playlist_pos = tonumber(value) or 0
+  if visible then render_soon() end
+end)
+mp.observe_property("media-title", "string", function(_, value)
+  st.media_title = (value and value ~= "") and value or "影片"
+  if visible then render_soon() end
+end)
+mp.observe_property("volume", "number", function(_, value)
+  st.volume = tonumber(value) or 100
+  if visible and dragging ~= "volume" then render_soon() end
+end)
+mp.observe_property("mute", "bool", function(_, value)
+  st.mute = value == true
+  if visible then render_soon() end
+end)
+mp.observe_property("idle-active", "bool", function(_, idle)
+  st.idle = idle == true
+  if idle then
+    ai_cues = {}
+    ai_cues_raw = nil
+    set_ai_caption("")
+  end
+  write_ai_state(idle == true, true)
 end)
 mp.observe_property("playlist", "native", function(_, value)
   playlist_cache = value or {}
   if visible then render_soon() end
 end)
+
 mp.add_forced_key_binding("CLOSE_WIN", "phoenix-close-win", close_player)
 mp.add_forced_key_binding("q", "phoenix-stop", close_player)
 mp.add_forced_key_binding("Q", "phoenix-stop-shift", close_player)
 
 local function jump_playlist(delta)
-  local list = mp.get_property_native("playlist") or {}
-  local current = mp.get_property_number("playlist-pos", 0) or 0
+  local list = playlist_cache
+  local current = st.playlist_pos or 0
   local target = current + delta
   if #list == 0 or target < 0 or target >= #list then
     mp.osd_message(delta < 0 and "已經是第一部" or "已經是最後一部", 1)
@@ -1017,8 +1279,8 @@ end
 
 local function clamp_time(value)
   if value < 0 then value = 0 end
-  local duration = mp.get_property_number("duration")
-  if duration and duration > 0 and value > duration then value = math.max(0, duration - 0.05) end
+  local duration = st.duration or 0
+  if duration > 0 and value > duration then value = math.max(0, duration - 0.05) end
   return value
 end
 
@@ -1041,7 +1303,7 @@ local function flush_wheel()
     render_soon()
     return
   end
-  mp.commandv("seek", string.format("%.3f", clamp_time(origin + delta)), "absolute", "keyframes")
+  queue_seek(clamp_time(origin + delta), 0)
   reveal_bar()
 end
 
@@ -1053,10 +1315,11 @@ local function wheel_seek(sign)
       local scale = 1
       if type(event) == "table" and tonumber(event.scale) then scale = math.abs(tonumber(event.scale)) end
       if scale < 0.05 then return end
-      local level = mp.get_property_number("volume", 100) or 100
-      level = math.max(0, math.min(130, level - sign * 5 * scale))
-      mp.set_property_number("volume", level)
-      if level > 0 and mp.get_property_bool("mute") then mp.set_property_bool("mute", false) end
+      local level = math.max(0, math.min(130, math.floor((st.volume or 100) - sign * 5 * scale + 0.5)))
+      local unmute = level > 0 and st.mute
+      st.volume = level
+      if unmute then st.mute = false end
+      dispatch_volume(level, unmute)
       visible = true
       render()
       return
@@ -1067,7 +1330,7 @@ local function wheel_seek(sign)
     end
     if scale < 0.05 then return end
     if not wheel_origin then
-      wheel_origin = mp.get_property_number("time-pos") or 0
+      wheel_origin = st.time_pos or 0
       wheel_delta = 0
     end
     wheel_delta = wheel_delta + sign * 5 * scale
@@ -1084,12 +1347,15 @@ mp.add_forced_key_binding("MBTN_BACK", "phoenix-prev-video", function() jump_pla
 mp.add_forced_key_binding("MBTN_FORWARD", "phoenix-next-video", function() jump_playlist(1) end)
 
 mp.register_event("start-file", function()
+  closing = false
+  user_window_acted = false
+  drag_preview = nil
   reset_wheel()
   reset_ai_cues()
   present()
 end)
 mp.register_event("file-loaded", function()
-  write_ai_state(false)
+  write_ai_state(false, true)
   present()
   size_tries = 0
   visible = true
@@ -1104,7 +1370,8 @@ mp.register_event("file-loaded", function()
   end)
 end)
 mp.register_event("seek", function()
-  write_ai_state(false)
+  if not dragging then drag_preview = nil end
+  write_ai_state(false, true)
   sync_ai_caption(nil)
-  sync()
+  if visible then render_soon() end
 end)

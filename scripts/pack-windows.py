@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.38.zip"
-BASE_ASSET = "Mythical-Windows-8.37.zip"
-TAG = "v8.38"
-BASE_TAG = "v8.37"
+ASSET = "Mythical-Windows-8.39.zip"
+BASE_ASSET = "Mythical-Windows-8.38.zip"
+TAG = "v8.39"
+BASE_TAG = "v8.38"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.38\n不影響使用習慣的影片秒開全鏈路優化：\n1. 修復背景預熱 MPV processKey 失配：啟動時按實際畫質設定持久化精準預熱常駐 MPV、預套初始 runtime 並啟用 --gpu-shader-cache=yes，徹底消除首部片冷重啟。\n2. 縮短雙擊等待並即時預取：維持單擊播片／雙擊詳情頁習慣，雙擊視窗由 500ms 縮為 220ms 且第一下點擊當下立刻背景預取直鏈；滑鼠懸停影片卡 200ms 自動單飛預取並快取直鏈（3～5 分鐘 TTL）。\n3. 常駐 Win32 輔助行程取代冷啟 PowerShell：HDR 切換與視窗置頂改由啟動時編譯一次的常駐 win-helper 執行（< 5ms），消除播片前 0.8～2.5 秒卡頓與重複搶 CPU。\n4. MPV IPC 單連線管線化＋畫質差異化跳過：設定未變時略過重複 runtime／Shader 清空重載，單條 pipe 連線批次送出開播指令；SVP 合併為單次指令寫入且輪詢由 50ms 縮為 15ms；冷啟動 launch 偵測到 IPC 即刻就緒不再硬睡 1600ms。\n5. AI 字幕節點非阻塞＋清單首部即開：開著 AI 字幕點片直接開播由背景掛載節點；順序／隨機播放拿到第 1 部直鏈即刻開播，其餘背景追加（補齊 preload playMore／warm／setVolume 並支援 SVP 追加）。\n6. 媒體代理、線上片與 Telegram 加速：媒體代理加上 TLS Keep-Alive 與 302 轉址快取；線上片優先輕量 HTTP 解析並移除封面阻塞；Telegram 影片改原生 Uint8Array 非同步寫入並復用常駐 MPV。\n",
+                "8.39\n修復開啟 SVP 4 時 MPV 播放器按鈕高延遲（時間線跳轉、暫停、關閉、縮小／全螢幕切換）：\n1. phoenix-osc.lua 全面無鎖化與非同步疊加層：改由 observe_property 快取所有播放狀態與滑鼠座標，移動滑鼠與渲染 OSC 零同步鎖呼叫；以非同步單飛 osd-overlay 取代同步 osd:update()，相同畫面自動跳過，並合併 MOUSE_MOVE 事件，徹底消除 SVP 4 下 Lua 事件佇列堆積。\n2. 修復時間線雙重跳轉與拖曳卡死：點一下時間條僅送出 1 次非同步 keyframes seek（不再 down＋up 連跳 2 次）；拖曳時游標即時 60fps 跟手，實際 seek 合併限流為最多 1 筆進行中，鬆手精準落點。\n3. 暫停／全螢幕縮小／關閉全非同步零阻塞：暫停改原子非同步 cycle pause、縮小／全螢幕改非同步 cycle fullscreen；關閉時立刻並行通知 phoenix-sr 停止重裝濾鏡、隱藏縮小並 stop，待 idle 後才清 vf（不再在播放中重建 VapourSynth）。\n4. phoenix-sr.lua 防抖與避讓：縮放／視窗化／最小化時防抖 400ms 且最小化／關閉中直接略過，避免一按縮小或關閉就同步抽換 @phoenix-nv 造成 VapourSynth 整條重刷；方向鍵單按跳轉不再拆裝 SVP，長按才暫卸。\n5. 修正 SVP 4 解碼與緩衝參數：SVP 模式改用官方建議的 --hwdec=d3d11va-copy、--vd-lavc-dr=no 與 --framedrop=vo（非 SVP 維持 d3d11va 零拷貝），消除解碼器與 VapourSynth 爭搶鎖造成的操作卡頓。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.38", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.39", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

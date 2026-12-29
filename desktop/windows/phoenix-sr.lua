@@ -253,6 +253,11 @@ local function hold_up()
   applying = false
 end
 
+local closing = false
+local minimized = false
+local resize_timer = nil
+local vf_timer = nil
+
 local function bind_seek(key, name, amount, exact)
   mp.add_forced_key_binding(key, name, function(event)
     local kind = event and event.event or "down"
@@ -261,16 +266,41 @@ local function bind_seek(key, name, amount, exact)
       return
     end
     if kind ~= "down" and kind ~= "repeat" then return end
-    if kind == "down" then hold_down() end
-    if exact then
-      mp.commandv("seek", amount, "relative", "exact")
+    -- Only drop/restore SVP when continuously holding a seek key; single taps seek asynchronously without rebuilding VapourSynth.
+    if kind == "repeat" and not scrubbing then hold_down() end
+    local mode = exact and "exact" or "keyframes"
+    if mp.command_native_async then
+      mp.command_native_async({ "seek", amount, "relative", mode }, function() end)
     else
-      mp.commandv("seek", amount, "relative", "keyframes")
+      mp.commandv("seek", amount, "relative", mode)
     end
   end, { complex = true })
 end
 
+local function cancel_timers()
+  if resize_timer then resize_timer:kill(); resize_timer = nil end
+  if vf_timer then vf_timer:kill(); vf_timer = nil end
+end
+
+local function schedule_resize_refresh()
+  if closing or minimized or scrubbing then return end
+  if resize_timer then resize_timer:kill() end
+  resize_timer = mp.add_timeout(0.4, function()
+    resize_timer = nil
+    if applying or closing or minimized or scrubbing then return end
+    local ow = mp.get_property_number("osd-width") or 0
+    if ow < 120 then return end
+    refresh_nvidia()
+  end)
+end
+
+mp.register_script_message("phoenix-closing", function(state)
+  closing = state == "yes"
+  if closing then cancel_timers() end
+end)
+
 mp.register_script_message("phoenix-sr", function(on, hdr)
+  closing = false
   o.on = on == "yes" and "yes" or "no"
   o.hdr = hdr == "yes" and "yes" or "no"
   if o.hdr == "yes" then o.hold = "yes" end
@@ -287,6 +317,7 @@ mp.register_script_message("phoenix-sr", function(on, hdr)
 end)
 
 mp.register_script_message("phoenix-picture", function(raw)
+  closing = false
   local data = utils.parse_json(raw or "") or {}
   shaders = type(data.shaders) == "table" and data.shaders or {}
   sharp = type(data.sharp) == "string" and data.sharp or ""
@@ -299,26 +330,43 @@ mp.register_script_message("phoenix-picture", function(raw)
   schedule()
 end)
 
+mp.observe_property("window-minimized", "bool", function(_, value)
+  minimized = value == true
+  if minimized then cancel_timers() end
+end)
+
 mp.observe_property("vf", "string", function()
-  if applying then return end
+  if applying or closing or minimized then return end
   if scrubbing then
     drop_svp()
     return
   end
-  apply()
+  if vf_timer then vf_timer:kill() end
+  vf_timer = mp.add_timeout(0.15, function()
+    vf_timer = nil
+    if applying or closing or minimized or scrubbing then return end
+    apply()
+  end)
 end)
 
-mp.observe_property("osd-width", "number", function()
-  if applying then return end
-  refresh_nvidia()
+mp.observe_property("osd-width", "number", function(_, value)
+  if applying or closing or minimized then return end
+  if not value or value < 120 then return end
+  schedule_resize_refresh()
 end)
 
-mp.observe_property("video-out-params/w", "number", function()
-  if applying then return end
-  refresh_nvidia()
+mp.observe_property("video-out-params/w", "number", function(_, value)
+  if applying or closing or minimized then return end
+  if not value or value < 64 then return end
+  schedule_resize_refresh()
+end)
+
+mp.register_event("start-file", function()
+  closing = false
 end)
 
 mp.register_event("file-loaded", function()
+  closing = false
   tries = 0
   holds = 0
   scrubbing = false
@@ -328,10 +376,12 @@ mp.register_event("file-loaded", function()
 end)
 
 mp.register_event("end-file", function()
+  cancel_timers()
   keep_hdr()
 end)
 
 mp.register_event("shutdown", function()
+  cancel_timers()
   keep_hdr()
 end)
 

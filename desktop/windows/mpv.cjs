@@ -171,8 +171,8 @@ function playerEnv() {
   };
 }
 
-function hwdecOf() {
-  return "d3d11va";
+function hwdecOf(svp = false) {
+  return svp ? "d3d11va-copy" : "d3d11va";
 }
 
 function gpuApiOf(body) {
@@ -207,14 +207,14 @@ function streamHeaders(body, playlistPath) {
   return args;
 }
 
-function bufferCmds() {
+function bufferCmds(svp = false) {
   return [
-    ["set", "hwdec", hwdecOf()],
-    ["set", "vd-lavc-dr", "yes"],
+    ["set", "hwdec", hwdecOf(svp)],
+    ["set", "vd-lavc-dr", svp ? "no" : "yes"],
     ["set", "cache", "yes"],
     ["set", "demuxer-max-bytes", "512MiB"],
     ["set", "demuxer-readahead-secs", "30"],
-    ["set", "framedrop", "no"],
+    ["set", "framedrop", svp ? "vo" : "no"],
     ["set", "video-sync", "audio"],
   ];
 }
@@ -519,15 +519,15 @@ function svpPlayArgs(body, playlistPath) {
   ];
   const args = [
     "--input-ipc-server=mpvpipe",
-    "--hwdec=" + hwdecOf(),
+    "--hwdec=" + hwdecOf(true),
     "--hwdec-codecs=all",
-    "--vd-lavc-dr=yes",
+    "--vd-lavc-dr=no",
     "--hr-seek-framedrop=no",
     "--no-resume-playback",
     "--cache=yes",
     "--demuxer-max-bytes=512MiB",
     "--demuxer-readahead-secs=30",
-    "--framedrop=no",
+    "--framedrop=vo",
     "--video-sync=audio",
     "--force-window=yes",
     "--focus-on=open",
@@ -556,15 +556,15 @@ function svpIdleArgs(body) {
     "--force-window=no",
     "--keep-open=yes",
     "--input-ipc-server=mpvpipe",
-    "--hwdec=" + hwdecOf(),
+    "--hwdec=" + hwdecOf(true),
     "--hwdec-codecs=all",
-    "--vd-lavc-dr=yes",
+    "--vd-lavc-dr=no",
     "--hr-seek-framedrop=no",
     "--no-resume-playback",
     "--cache=yes",
     "--demuxer-max-bytes=512MiB",
     "--demuxer-readahead-secs=30",
-    "--framedrop=no",
+    "--framedrop=vo",
     "--video-sync=audio",
     "--focus-on=open",
     "--no-terminal",
@@ -600,7 +600,7 @@ function idleArgs(body, pipeName) {
     "--idle=yes",
     "--force-window=no",
     "--keep-open=yes",
-    `--hwdec=${hwdecOf()}`,
+    `--hwdec=${hwdecOf(svp)}`,
     "--hwdec-codecs=all",
     `--vd-lavc-dr=${svp ? "no" : "yes"}`,
     `--gpu-api=${hdr || body?.superResolution || body?.dlss5 ? "d3d11" : gpuApi}`,
@@ -659,8 +659,9 @@ async function waitFile(file, proc) {
 }
 
 function runtimeList(body) {
-  const lead = bufferCmds().concat(headerCmds(body));
-  if (wantSvp(body)) {
+  const svp = wantSvp(body);
+  const lead = bufferCmds(svp).concat(headerCmds(body));
+  if (svp) {
     const list = lead.concat([
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
