@@ -172,7 +172,13 @@ function snapshot(file: NamedFile, tagIds: string[]): TaggedFilm {
   };
 }
 
-const bookIndex = new WeakMap<TagBook, { films: Map<string, TaggedFilm>; tags: Map<string, FilmTag>; types: Map<string, TagType> }>();
+const bookIndex = new WeakMap<TagBook, {
+  films: Map<string, TaggedFilm>;
+  tags: Map<string, FilmTag>;
+  types: Map<string, TagType>;
+  labels: Map<string, string>;
+  names: Map<string, string>;
+}>();
 
 function indexBook(book: TagBook) {
   const hit = bookIndex.get(book);
@@ -181,6 +187,8 @@ function indexBook(book: TagBook) {
     films: new Map(book.films.map((film) => [film.key, film])),
     tags: new Map(book.tags.map((tag) => [tag.id, tag])),
     types: new Map(book.types.map((type) => [type.id, type])),
+    labels: new Map<string, string>(),
+    names: new Map<string, string>(),
   };
   bookIndex.set(book, next);
   return next;
@@ -197,16 +205,27 @@ function namesFrom(book: TagBook, tagIds: string[]) {
 }
 
 export function labelFor(book: TagBook, file: NamedFile) {
-  const film = indexBook(book).films.get(filmKey(file));
-  if (!film) return "";
   const index = indexBook(book);
-  return film.tagIds.map((id) => index.tags.get(id)?.name || "").filter(Boolean).join(" · ");
+  const key = filmKey(file);
+  const cached = index.labels.get(key);
+  if (cached !== undefined) return cached;
+  const film = index.films.get(key);
+  if (!film) return "";
+  const label = film.tagIds.map((id) => index.tags.get(id)?.name || "").filter(Boolean).join(" · ");
+  index.labels.set(key, label);
+  return label;
 }
 
 export function namesFor(book: TagBook, file: NamedFile) {
-  const film = indexBook(book).films.get(filmKey(file));
+  const index = indexBook(book);
+  const key = filmKey(file);
+  const cached = index.names.get(key);
+  if (cached !== undefined) return cached;
+  const film = index.films.get(key);
   if (!film) return "";
-  return namesFrom(book, film.tagIds);
+  const names = namesFrom(book, film.tagIds);
+  index.names.set(key, names);
+  return names;
 }
 
 export function filmsAsFiles(book: TagBook, shelf = "") {

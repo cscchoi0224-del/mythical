@@ -29,7 +29,7 @@ const listSchema = z.object({
   order: z.enum(["modified_time desc", "name asc", "size desc"]).optional(),
   filesOnly: z.boolean().optional(),
   onlyFolders: z.boolean().optional(),
-  limit: z.number().int().min(1).max(100).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
   thumb: z.enum(["none", "small", "medium", "large"]).optional(),
   nameMatch: z.string().max(200).optional(),
   searchFilter: z.enum(["star", "image", "video", "folder", "pornhub", "share", "telegram", "upload"]).optional(),

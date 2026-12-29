@@ -79,8 +79,20 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
   );
 }
 
+let reducedMotion: boolean | null = null;
+function prefersReducedMotion() {
+  if (reducedMotion !== null) return reducedMotion;
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion = mq.matches;
+  mq.addEventListener?.("change", (event) => {
+    reducedMotion = event.matches;
+  });
+  return reducedMotion;
+}
+
 function liveCard(node: HTMLElement) {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (prefersReducedMotion()) return;
   node.classList.add("is-live");
 }
 

@@ -230,16 +230,23 @@ export const FileGrid = memo(function FileGrid({
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
   }, []);
-  const windowed = windowOf(frame.scrollTop, frame.height, stride, rows);
+  const totalHeight = Math.max(stride, rows * stride - COL_GAP);
+  const clampedTop = Math.min(Math.max(0, frame.scrollTop), Math.max(0, totalHeight - frame.height));
+  const windowed = windowOf(clampedTop, frame.height, stride, rows);
   const { start, end } = showAll ? { start: 0, end: rows } : windowed;
-  const viewStart = showAll || stride <= 0 ? 0 : Math.floor(frame.scrollTop / stride);
-  const viewEnd = showAll || stride <= 0 ? rows : Math.ceil((frame.scrollTop + frame.height) / stride);
+  const viewStart = showAll || stride <= 0 ? 0 : Math.floor(clampedTop / stride);
+  const viewEnd = showAll || stride <= 0 ? rows : Math.ceil((clampedTop + frame.height) / stride);
+  useEffect(() => {
+    const node = parentRef.current;
+    if (!node) return;
+    if (Math.abs(node.scrollTop - frameRef.current.scrollTop) >= 2) readFrame();
+  }, [totalHeight, readFrame]);
   useEffect(() => {
     const node = parentRef.current;
     if (!node || !files.length || paging) return;
-    if (node.scrollHeight - node.scrollTop - node.clientHeight > 700) return;
+    if (totalHeight - clampedTop - frame.height > 700) return;
     endRef.current?.();
-  }, [files.length, paging, end]);
+  }, [files.length, paging, end, totalHeight, clampedTop, frame.height]);
   useEffect(() => {
     if (deferThumbs || !files.length || stride <= 0) return;
     const from = Math.max(0, start - 2);
@@ -284,10 +291,10 @@ export const FileGrid = memo(function FileGrid({
           readFrame();
         }}
       >
-        <div className="relative w-full" style={{ height: Math.max(stride, rows * stride - COL_GAP) }}>
+        <div className="relative w-full" style={{ height: totalHeight }}>
           {indexes.map((index) => (
             <div
-              key={files[index * cols]?.id ?? `row-${index}`}
+              key={`row-${index}`}
               data-index={index}
               ref={index === start ? measureRow : undefined}
               className="shelf-grid absolute left-0 w-full"
@@ -295,6 +302,7 @@ export const FileGrid = memo(function FileGrid({
               style={{
                 ["--cols" as string]: String(cols),
                 top: index * stride,
+                contain: "layout style",
               }}
             >
               {files.slice(index * cols, index * cols + cols).map((file) => {

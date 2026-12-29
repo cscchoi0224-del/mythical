@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.31.zip"
-BASE_ASSET = "Mythical-Windows-8.30.zip"
-TAG = "v8.31"
-BASE_TAG = "v8.30"
+ASSET = "Mythical-Windows-8.32.zip"
+BASE_ASSET = "Mythical-Windows-8.31.zip"
+TAG = "v8.32"
+BASE_TAG = "v8.31"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.31\n第四批效能優化：將 Library 高頻狀態（上傳／GCID 提示 note 與拖曳框選 band）抽離至外部訂閱元件，消除整頁重繪；Google Fonts 改為 preconnect＋非阻塞載入加速首屏顯示；移除 13 條 :has(:hover) 選擇器（改由 CSS 變數驅動滑塊）與多選浮動列 backdrop-filter 模糊；桌面殼剪貼簿輪詢放寬至 1.5s 並跳過非純文字／超大內容。\n",
+                "8.32\n應用程式設定頁右下角新增版本號標注（同步顯示目前版本與 build，並同步 Windows 版下載連結）；全部／雲端／本地／資料夾／收藏／垃圾桶與搜尋全面改為免下拉自動背景載入全部檔案（直接顯示完整快取且同步時不回縮）；強化 FileGrid 虛擬化與大列表排序效能（快取 Intl.Collator、標籤名稱 O(1) 快取、保留卡片引用避免背景補頁重繪、捲動位置夾限與行級 layout/style containment）。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.31", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.32", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

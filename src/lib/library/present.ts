@@ -12,18 +12,22 @@ export function orderOf(sort: string) {
   return "modified_time desc";
 }
 
+const nameCollator = new Intl.Collator("zh-Hant", { numeric: true, sensitivity: "base" });
+
 function compareListed(sort: string) {
   if (sort === "keep") return () => 0;
   return (a: ListedFile, b: ListedFile) => {
     const folder = (a.kind === "drive#folder" ? 0 : 1) - (b.kind === "drive#folder" ? 0 : 1);
     if (folder) return folder;
-    if (sort === "name") return a.name.localeCompare(b.name, "zh-Hant", { numeric: true, sensitivity: "base" });
+    if (sort === "name") return nameCollator.compare(a.name, b.name);
     if (sort === "size") return b.size - a.size;
     if (sort === "score") {
       const rate = rated(b) - rated(a);
       if (rate) return rate;
     }
-    return String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || ""));
+    const bt = b.modifiedTime || "";
+    const at = a.modifiedTime || "";
+    return bt < at ? -1 : bt > at ? 1 : 0;
   };
 }
 
@@ -32,8 +36,14 @@ export function keepKind(file: ListedFile, fileKind: string) {
   return fileKind === "video" ? isVideo(file as never) : isImage(file as never);
 }
 
-function decorate<T extends ListedFile>(file: T, book: TagBook) {
-  return { ...file, tagLabel: labelFor(book, file), tagNames: namesFor(book, file) };
+function decorate<T extends ListedFile>(file: T, book: TagBook): T & { tagLabel: string; tagNames: string } {
+  const tagLabel = labelFor(book, file);
+  const tagNames = namesFor(book, file);
+  const existing = file as T & { tagLabel?: string; tagNames?: string };
+  if (typeof existing.tagLabel === "string" && typeof existing.tagNames === "string" && existing.tagLabel === tagLabel && existing.tagNames === tagNames) {
+    return existing as T & { tagLabel: string; tagNames: string };
+  }
+  return { ...file, tagLabel, tagNames };
 }
 
 
@@ -202,11 +212,7 @@ export function presentFiles<T extends ListedFile>(
   score: number | null = null,
 ): Array<T & { tagLabel: string; tagNames: string }> {
   const needle = query.trim().toLowerCase();
-  const decorated = list.map((file) => ({
-    ...file,
-    tagLabel: labelFor(book, file),
-    tagNames: namesFor(book, file),
-  }));
+  const decorated = list.map((file) => decorate(file, book));
   if (view !== "tags" && !(pickedTags || []).length && score == null) return sort === "taste" ? rankLibrary(decorated, book) : arrange(decorated, needle, sort);
   const index = tagIndex(book);
   const wanted = (pickedTags || []).filter((id) => book.tags.some((tag) => tag.id === id));

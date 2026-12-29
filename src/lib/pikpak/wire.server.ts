@@ -1276,7 +1276,7 @@ async function searchDeep(input) {
 	const mode = pagingMode(bucket, token);
 	const seqAfter = mode === "seq" ? readSeq(token) : 0;
 	const cursor = mode === "rank" ? readCursor(token) : null;
-	const limit = Math.min(100, Math.max(1, Number(input.limit) || 48));
+	const limit = Math.min(500, Math.max(1, Number(input.limit) || 48));
 	const take = () => mode === "seq" ? takeSeq(bucket, query, rootId, seqAfter, limit) : topHits(bucket, query, rootId, cursor, limit);
 	const filled = () => mode === "seq" ? enoughSeq(bucket, query, rootId, seqAfter, limit) : enoughHits(bucket, query, rootId, cursor, limit);
 	const pageTokenFor = (page) => {
@@ -1374,9 +1374,8 @@ async function listFiles(input) {
 		else if (pick === "folder") filters.kind = { eq: "drive#folder" };
 		else if (pick === "pornhub" || pick === "share" || pick === "telegram" || pick === "upload") filters.category = { in: pick.toUpperCase() };
 	}
-	const multi = input.scope === "star";
-	const limit = multi ? Math.min(100, Math.max(1, Number(input.limit) || 100)) : Math.min(50, Math.max(1, Number(input.limit) || 48));
-	const bursts = multi ? Math.min(4, Math.max(1, Number(input.pages) || 1)) : 1;
+	const limit = Math.min(100, Math.max(1, Number(input.limit) || (input.scope === "star" ? 100 : 48)));
+	const bursts = Math.min(4, Math.max(1, Number(input.pages) || 1));
 	let pageToken = input.pageToken ?? "";
 	let creds = input.creds;
 	if (!creds?.accessToken) return fail("auth", "登入已過期，請重新登入。");

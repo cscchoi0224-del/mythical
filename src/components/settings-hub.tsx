@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { desktopBridge, desktopUpdate } from "@/lib/desktop";
+import { APP_BUILD, APP_VERSION, desktopBridge, desktopUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
 const PhoenixSettings = lazy(() => import("@/components/library/settings-panel").then((mod) => ({ default: mod.Settings })));
-const WINDOWS_PAGE = "https://github.com/cscchoi0224-del/mythical/releases/download/v8.15/Mythical-Windows-8.15.zip";
+const WINDOWS_PAGE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/Mythical-Windows-${APP_VERSION}.zip`;
 
 type Tab = "phoenix" | "chimera" | "browser" | "app";
 
@@ -240,9 +240,24 @@ function BrowserSetting() {
 function AppSetting() {
   const [homeUrl, setHomeUrl] = useState("");
   const [note, setNote] = useState("");
+  const [versionInfo, setVersionInfo] = useState({ shell: "", web: APP_VERSION, build: APP_BUILD });
   useEffect(() => {
     setHomeUrl(window.location.href);
+    let dead = false;
+    void desktopBridge()?.link?.().then((info) => {
+      if (dead || !info) return;
+      const shell = String(info.shell || "");
+      const web = String(info.web || APP_VERSION);
+      const build = String(info.build || APP_BUILD);
+      if (shell || web || build) setVersionInfo({ shell, web, build });
+    }).catch(() => {});
+    return () => {
+      dead = true;
+    };
   }, []);
+  const versionLabel = versionInfo.shell && versionInfo.web && versionInfo.shell !== versionInfo.web
+    ? `v${versionInfo.web}（殼 v${versionInfo.shell}）${versionInfo.build ? ` · build ${versionInfo.build}` : ""}`
+    : `v${versionInfo.web || versionInfo.shell}${versionInfo.build ? ` · build ${versionInfo.build}` : ""}`;
   return (
     <div className="mx-auto max-w-lg space-y-4 text-sm">
       <label className="block text-[#b7ab9d]">
@@ -251,7 +266,7 @@ function AppSetting() {
       </label>
       {note ? <p className="text-[#f6f1e8]">{note}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-11 items-center rounded-lg glass-select px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download="Mythical-Windows-3.0-Beta.zip">下載 Windows 版</a>
+        <a className="inline-flex h-11 items-center rounded-lg glass-select px-4 font-semibold text-[#d4a15a]" href={WINDOWS_PAGE} download={`Mythical-Windows-${APP_VERSION}.zip`}>下載 Windows 版</a>
         <button
           type="button"
           className="h-11 rounded-lg border border-[#3c342c] px-4"
@@ -297,6 +312,9 @@ function AppSetting() {
           更換網址
         </button>
       </div>
+      <p className="fixed right-6 bottom-5 z-10 select-text font-mono text-xs tracking-wide text-[#b7ab9d]/75">
+        Mythical {versionLabel}
+      </p>
     </div>
   );
 }

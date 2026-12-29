@@ -124,8 +124,9 @@ import { arrange, isStarredFile, keepKind, mergeFiles, orderOf, presentFiles, pu
 import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
 
-const LOCAL_PAGE = 250;
-const LIST_LIMIT = 48;
+const LOCAL_PAGE = 400;
+const LIST_LIMIT = 100;
+const ALL_PAGE_LIMIT = 400;
 
 function loadDownloads() {
 	return import("@/lib/download-manager");
@@ -624,7 +625,7 @@ export function Library() {
 		const listDir = desktopBridge()?.listDir;
 		if (!page || page.done || page.busy || !listDir) return;
 		page.busy = true;
-		setLocalPaging(true);
+		let chained = false;
 		try {
 			const next = asLocalPage(await listDir({
 				directory: page.directory,
@@ -635,22 +636,47 @@ export function Library() {
 			}));
 			if (localPage.current !== page || page.id !== requestId.current) return;
 			const mapped = next.items.map((file) => localFileFrom(file, page.relative));
-			setFiles((current) => {
-				const seen = new Set(current.map((file) => file.id));
-				const files = current.concat(mapped.filter((file) => !seen.has(file.id)));
-				void writeLocalList(page.key, {
-					files,
-					total: next.total,
-					done: next.done || next.items.length === 0,
-					at: Date.now()
-				});
-				return files;
-			});
 			page.offset += next.items.length;
 			page.done = next.done || next.items.length === 0;
+			if (!page.fresh) page.fresh = [];
+			if (!page.freshIds) page.freshIds = new Set(page.fresh.map((f) => f.id));
+			for (const file of mapped) {
+				if (!page.freshIds.has(file.id)) {
+					page.freshIds.add(file.id);
+					page.fresh.push(file);
+				}
+			}
+			if (page.done) {
+				const finalFiles = page.fresh;
+				startTransition(() => {
+					setFiles(finalFiles);
+				});
+				void writeLocalList(page.key, {
+					files: finalFiles,
+					total: next.total || finalFiles.length,
+					done: true,
+					at: Date.now()
+				});
+			} else {
+				const added = !page.hadCache || mapped.some((file) => !page.shownIds?.has(file.id));
+				if (added) {
+					if (page.shownIds) for (const file of mapped) page.shownIds.add(file.id);
+					startTransition(() => {
+						setFiles((current) => {
+							const seen = new Set(current.map((file) => file.id));
+							return current.concat(mapped.filter((file) => !seen.has(file.id)));
+						});
+					});
+				}
+				chained = true;
+				page.busy = false;
+				window.setTimeout(() => {
+					if (localPage.current === page && page.id === requestId.current) void moreLocal();
+				}, 16);
+			}
 		} finally {
-			if (localPage.current === page) page.busy = false;
-			setLocalPaging(false);
+			if (!chained && localPage.current === page) page.busy = false;
+			if (!chained) setLocalPaging(false);
 		}
 	}, []);
 	const fillHomeLocal = useCallback(async (gen) => {
@@ -759,15 +785,17 @@ export function Library() {
 		}
 	}, []);
 	useEffect(() => {
-		if (view !== "home" || (homeLane !== "local" && homeLane !== "all")) return;
+		if (view !== "home") return;
 		const gen = ++homeGen.current;
-		setHomeLocal([]);
 		setHomeLocalDone(false);
 		void fillHomeLocal(gen);
 		return () => {
 			homeGen.current += 1;
 		};
-	}, [view, homeLane, fillHomeLocal]);
+	}, [view, fillHomeLocal]);
+	useEffect(() => {
+		if (view === "home") scrollerRef.current?.scrollTo({ top: 0 });
+	}, [view, homeLane]);
 	const fillHomeOnline = useCallback(async (gen) => {
 		const bridge = desktopBridge();
 		const stop = bridge?.onOnline?.((cards) => {
@@ -824,10 +852,9 @@ export function Library() {
 	}, [expire, setCreds]);
 	const moreCloud = useCallback(async () => {
 		if (searchLive.current) {
-		const hunt = searchPage.current;
-		if (!hunt?.token || hunt.busy) return;
+			const hunt = searchPage.current;
+			if (!hunt?.token || hunt.busy) return;
 			hunt.busy = true;
-			setLocalPaging(true);
 			let chained = false;
 			try {
 				const result = await pikpakList({
@@ -840,7 +867,7 @@ export function Library() {
 						nameMatch: hunt.word || void 0,
 						searchFilter: hunt.filter || void 0,
 						inFolder: hunt.inFolder,
-						limit: LIST_LIMIT,
+						limit: ALL_PAGE_LIMIT,
 						thumb: "medium"
 					},
 					signal: searchAbort.current?.signal
@@ -858,14 +885,30 @@ export function Library() {
 					if ((hunt.emptyRuns || 0) < 40) {
 						chained = true;
 						hunt.busy = false;
-						void moreCloud();
+						window.setTimeout(() => {
+							if (searchPage.current === hunt) void moreCloud();
+						}, 60);
 						return;
 					}
 				}
-				startTransition(() => {
-					setSearchHits((current) => mergeFiles(current, found));
-				});
-				if (!hunt.token) searchPage.current = null;
+				if (found.length) {
+					startTransition(() => {
+						setSearchHits((current) => mergeFiles(current, found));
+					});
+				}
+				if (!hunt.token) {
+					searchPage.current = null;
+				} else {
+					hunt.walks = (hunt.walks || 0) + 1;
+					if (hunt.walks < 40) {
+						chained = true;
+						hunt.busy = false;
+						window.setTimeout(() => {
+							if (searchPage.current === hunt) void moreCloud();
+						}, 60);
+						return;
+					}
+				}
 			} catch (error) {
 				if (searchAbort.current?.signal.aborted || error?.name === "AbortError") return;
 			} finally {
@@ -877,7 +920,6 @@ export function Library() {
 		const page = cloudPage.current;
 		if (!page || page.done || page.busy || page.hold || !page.token || page.id !== requestId.current) return;
 		page.busy = true;
-		setLocalPaging(true);
 		let chained = false;
 		try {
 			const result = await pikpakList({
@@ -885,25 +927,35 @@ export function Library() {
 					creds: page.creds,
 					parentId: page.parent,
 					scope: page.scope,
-					pages: 1,
+					pages: page.scope === "all" ? 1 : 2,
 					pageToken: page.token,
 					order: orderOf(page.sort),
-					limit: LIST_LIMIT,
+					limit: page.scope === "all" ? ALL_PAGE_LIMIT : LIST_LIMIT,
 					thumb: "medium"
 				},
 				signal: listAbort.current?.signal
 			});
 			if (cloudPage.current !== page || page.id !== requestId.current) return;
 			noteAuth(result);
-			if (!result.ok) return;
+			if (!result.ok) {
+				setCloudOpen(false);
+				return;
+			}
 			if (result.creds) page.creds = result.creds;
 			const found = result.files ?? [];
 			for (const file of found) rememberThumbName(file?.id, file?.name);
-			const seen = new Set(filesRef.current.map((file) => file.id));
-			const fresh = found.filter((file) => file?.id && !seen.has(file.id));
-			keepCloudThumbs(fresh.filter((file) => thumbRevived(file.id)));
+			if (!page.fresh) page.fresh = [];
+			if (!page.freshIds) page.freshIds = new Set(page.fresh.map((file) => file.id));
+			const newlyCrawled = [];
+			for (const file of found) {
+				if (!file?.id || page.freshIds.has(file.id)) continue;
+				page.freshIds.add(file.id);
+				page.fresh.push(file);
+				newlyCrawled.push(file);
+			}
+			keepCloudThumbs(newlyCrawled.filter((file) => thumbRevived(file.id)));
 			const token = result.nextPageToken || "";
-			if (!fresh.length && token.startsWith("walk:")) {
+			if (!newlyCrawled.length && token.startsWith("walk:")) {
 				if (token === page.token) page.emptyRuns = (page.emptyRuns || 0) + 1;
 				else page.emptyRuns = 0;
 				if (!page.hold && (page.emptyRuns || 0) < 48) {
@@ -911,36 +963,57 @@ export function Library() {
 					chained = true;
 					page.busy = false;
 					window.setTimeout(() => {
-						if (cloudPage.current === page) void moreCloud();
-					}, 120);
+						if (cloudPage.current === page && page.id === requestId.current) void moreCloud();
+					}, 100);
 					return;
 				}
 			}
 			page.emptyRuns = 0;
 			page.token = token;
 			page.done = !page.token;
-			startTransition(() => {
-				setFiles((current) => {
-					const next = mergeFiles(current, found);
-					publishList(listCache.current, page.navKey, next, page.done);
-					if (desktopBridge() && !page.navKey.startsWith("all:") && !page.navKey.startsWith("home:") && !page.navKey.startsWith("star:")) {
-						const shown = listCache.current.get(page.navKey);
-						if (shown) void writeCachedList(page.navKey, shown);
-					}
-					return next;
-				});
-			});
 			if (page.done) {
+				const finalFiles = page.fresh.length ? page.fresh : filesRef.current;
+				listCache.current.set(page.navKey, { files: finalFiles, done: true });
+				startTransition(() => {
+					setFiles(finalFiles);
+				});
 				cloudPage.current = null;
 				setCloudOpen(false);
-			} else if (!page.hold && token && page.scope === "all" && !String(page.navKey || "").startsWith("home:")) {
+				if (desktopBridge()) {
+					const navToSave = page.navKey;
+					onIdle(() => {
+						const shown = listCache.current.get(navToSave);
+						if (shown?.files?.length) void writeCachedList(navToSave, shown);
+					}, 500);
+				}
+			} else {
+				const hasNewOnScreen = !page.hadCache || found.some((file) => file?.id && !page.shownIds?.has(file.id));
+				if (hasNewOnScreen) {
+					if (page.shownIds) {
+						for (const file of found) if (file?.id) page.shownIds.add(file.id);
+					}
+					startTransition(() => {
+						setFiles((current) => {
+							const next = mergeFiles(current, found);
+							publishList(listCache.current, page.navKey, next, false);
+							return next;
+						});
+					});
+				}
 				page.walks = (page.walks || 0) + 1;
-				if (page.walks < 8000) {
+				if (desktopBridge() && !page.hadCache && page.walks % 5 === 0) {
+					const navToSave = page.navKey;
+					onIdle(() => {
+						const shown = listCache.current.get(navToSave);
+						if (shown?.files?.length) void writeCachedList(navToSave, shown);
+					}, 800);
+				}
+				if (!page.hold && token && page.walks < 8000) {
 					chained = true;
 					page.busy = false;
 					window.setTimeout(() => {
-						if (cloudPage.current === page) void moreCloud();
-					}, 60);
+						if (cloudPage.current === page && page.id === requestId.current) void moreCloud();
+					}, page.scope === "all" ? 30 : 70);
 					return;
 				}
 			}
@@ -992,7 +1065,7 @@ export function Library() {
 								nameMatch: word || void 0,
 								searchFilter: searchFilter || void 0,
 								inFolder,
-								limit: LIST_LIMIT,
+								limit: ALL_PAGE_LIMIT,
 								thumb: "medium"
 							},
 							signal: ctrl.signal
@@ -1021,8 +1094,10 @@ export function Library() {
 						word,
 						filter: searchFilter,
 						inFolder,
+						walks: 0,
 						busy: false
 					} : null;
+					if (searchPage.current) void moreCloud();
 					if (word) setSearchHistory((current) => {
 						const next = [word, ...current.filter((item) => item !== word)].slice(0, 12);
 						writeSearchHistory(next);
@@ -1092,8 +1167,10 @@ export function Library() {
 					}));
 					if (id !== requestId.current) return;
 					const mapped = page.items.map((file) => localFileFrom(file, relative));
+					const hadCache = !page.done && Boolean(cached?.files?.length && cached.files.length > mapped.length);
+					const shown = hadCache ? mergeFiles(mapped, cached.files) : mapped;
 					setLocalNeedsGrant(false);
-					setFiles(mapped);
+					setFiles(shown);
 					setSettled(true);
 					setReadyKey(navKey);
 					localPage.current = {
@@ -1105,17 +1182,25 @@ export function Library() {
 						offset: mapped.length,
 						done: page.done,
 						total: page.total,
+						fresh: mapped.slice(),
+						freshIds: new Set(mapped.map((file) => file.id)),
+						shownIds: new Set(shown.map((file) => file.id)),
+						hadCache,
 						busy: false
 					};
-					void writeLocalList(cacheKey, {
-						files: mapped,
-						total: page.total,
-						done: page.done,
-						at: Date.now()
-					});
+					if (page.done) {
+						void writeLocalList(cacheKey, {
+							files: mapped,
+							total: page.total,
+							done: true,
+							at: Date.now()
+						});
+					} else {
+						void moreLocal();
+					}
 					window.setTimeout(() => {
 						if (id !== requestId.current) return;
-						for (const file of mapped) {
+						for (const file of mapped.slice(0, 48)) {
 							if (isImage(file) || isVideo(file)) cardBridge.current?.onLocalThumb?.(file);
 						}
 					}, 80);
@@ -1211,8 +1296,10 @@ export function Library() {
 		}
 		setCloudOpen(true);
 		const cached = replace ? null : listCache.current.get(navKey) || prefetched.current.get(navKey);
+		let seedFiles = cached?.files?.length ? cached.files : null;
+		let liveArrived = false;
 		if (cached) {
-			setFiles(cached.files.slice(0, LIST_LIMIT));
+			setFiles(cached.files);
 			setSettled(true);
 			setReadyKey(navKey);
 		} else {
@@ -1221,17 +1308,23 @@ export function Library() {
 		}
 		const bulk = Boolean(desktopBridge());
 		if (bulk && !cached && !replace) {
-			readCachedListAhead(navKey, (head) => {
-				if (id !== requestId.current || listCache.current.has(navKey) || !head.length) return;
-				setFiles(head.slice(0, LIST_LIMIT));
+			const stopCache = readCachedListAhead(navKey, (head) => {
+				if (id !== requestId.current || liveArrived || !head.length) return;
+				if (!seedFiles) seedFiles = head;
+				setFiles(head);
 				setSettled(true);
 				setReadyKey(navKey);
 			}, (disk) => {
-				if (id !== requestId.current || listCache.current.has(navKey) || !disk?.files?.length) return;
-				setFiles(disk.files.slice(0, LIST_LIMIT));
+				if (id !== requestId.current || liveArrived || !disk?.files?.length) return;
+				seedFiles = disk.files;
+				listCache.current.set(navKey, disk);
+				startTransition(() => {
+					setFiles(disk.files);
+				});
 				setSettled(true);
 				setReadyKey(navKey);
-			}, view === "all" || view === "home" || view === "star");
+			}, false);
+			ctrl.signal.addEventListener("abort", stopCache, { once: true });
 		}
 		const parent = view === "folder" ? parentId : inPinsFolder ? pinAt : "";
 		const scope = view === "home" ? "all" : view === "all" || view === "star" || view === "trash" ? view : "folder";
@@ -1240,7 +1333,7 @@ export function Library() {
 		if (view === "home") setRecReady(false);
 		let current = creds;
 		let token = "";
-		const remember = (done) => {
+		const remember = (done, freshList = [], shownList = [], hadCache = false) => {
 			cloudPage.current = done ? null : {
 				id,
 				token,
@@ -1250,7 +1343,12 @@ export function Library() {
 				sort,
 				navKey,
 				done: false,
-				busy: false
+				busy: false,
+				walks: 0,
+				fresh: freshList.slice(),
+				freshIds: new Set(freshList.map((file) => file?.id).filter(Boolean)),
+				shownIds: new Set(shownList.map((file) => file?.id).filter(Boolean)),
+				hadCache
 			};
 			setCloudOpen(!done);
 		};
@@ -1262,12 +1360,13 @@ export function Library() {
 					scope,
 					pages: 1,
 					order: orderOf(sort),
-					limit: LIST_LIMIT,
+					limit: scope === "all" ? 200 : LIST_LIMIT,
 					thumb: "medium"
 				},
 				signal: ctrl.signal
 			});
 			if (id !== requestId.current || ctrl.signal.aborted) return;
+			liveArrived = true;
 			noteAuth(result);
 			if (!result.ok) {
 				const needsCaptcha = result.code === "captcha" && result.captchaUrl;
@@ -1296,24 +1395,27 @@ export function Library() {
 			}
 			listedKeyRef.current = folderKey;
 			if (!incoming.length) {
-				if (!listCache.current.get(navKey)?.files.length) setFiles([]);
+				const cachedNow = seedFiles || listCache.current.get(navKey)?.files || [];
+				if (!token || !cachedNow.length) setFiles([]);
 				setSettled(true);
 				setReadyKey(navKey);
-				remember(!token);
-				if (view === "all" && token) void moreCloud();
+				remember(!token, [], cachedNow, Boolean(token && cachedNow.length));
+				if (token) void moreCloud();
 				return;
 			}
-			listCache.current.set(navKey, { files: incoming, done: !token });
-			setFiles(incoming);
+			const hadCache = Boolean(token) && !replace && Boolean(seedFiles && seedFiles.length > incoming.length);
+			const shown = hadCache ? mergeFiles(incoming, seedFiles) : incoming;
+			listCache.current.set(navKey, { files: shown, done: !token });
+			setFiles(shown);
 			setSettled(true);
 			setReadyKey(navKey);
-			remember(!token);
-			if (view === "all" && token) void moreCloud();
-			if (bulk && id === requestId.current) {
-				const shown = listCache.current.get(navKey);
-				if (shown?.files.length) onIdle(() => {
+			remember(!token, incoming, shown, hadCache);
+			if (token) void moreCloud();
+			if (bulk && id === requestId.current && !token) {
+				const entry = listCache.current.get(navKey);
+				if (entry?.files.length) onIdle(() => {
 					if (id !== requestId.current) return;
-					void writeCachedList(navKey, shown);
+					void writeCachedList(navKey, entry);
 				}, 600);
 			}
 			if (id !== requestId.current || quotaRef.current) return;
@@ -1333,6 +1435,8 @@ export function Library() {
 		}
 	}, [
 		inPinsFolder,
+		moreCloud,
+		moreLocal,
 		navKey,
 		noteAuth,
 		parentId,
@@ -1710,7 +1814,8 @@ export function Library() {
 	const hideFolders = view === "all" || (view === "home" && (contentLane === "all" || contentLane === "cloud"));
 	const listing = showingRec ? [] : cloudSearch ? searchHits : shelfFiles;
 	const presentedFiles = useMemo(() => hideFolders ? listing.filter((file) => file.kind !== "drive#folder") : listing, [hideFolders, listing]);
-	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0);
+	const scopeKey = view === "home" ? `home:${contentLane}` : navKey;
+	const visible = usePresentedFiles(presentedFiles, tagBook, view, pickedTags, cloudSearch ? "" : query, orderKey, handOrder, sortKey, cloudSearch ? "all" : fileKind, scoreFilter, sort === "score" ? rateRev : 0, scopeKey);
 	const shownGrid = useRef(visible);
 	const recFiles = useMemo(() => recSnapshot.filter((file) => file.kind !== "drive#folder"), [recSnapshot]);
 	const gridSource = showingRec ? recFiles : visible;
@@ -1719,14 +1824,14 @@ export function Library() {
 		nearEndRef.current();
 	}, []);
 	const moveShown = useMemo(() => arrange(moveFolders, moveQuery.trim().toLowerCase(), defaultSort || "new"), [defaultSort, moveFolders, moveQuery]);
-	const ownedNames = useMemo(() => files.concat(homeLocal).map((file) => file?.name || ""), [files, homeLocal]);
+	const ownedNames = useMemo(() => (view === "home" && contentLane === "discover" ? files.concat(homeLocal).map((file) => file?.name || "") : []), [view, contentLane, files, homeLocal]);
 	const pageLeaving = placeReady.current && shownPlace !== placeKey;
 	if (!pageLeaving) pageShot.current = { query, sort, tags: pickedTags };
 	const frameView = pageLeaving ? shownView : view;
 	const gridFiles = pageLeaving ? shownGrid.current : gridSource;
 	if (!pageLeaving) shownGrid.current = gridSource;
 	const recModel = useMemo(() => {
-		if (view !== "home") return null;
+		if (view !== "home" || homeLane !== "rec") return null;
 		const byId = new Map();
 		for (const file of files.concat(homeLocal)) {
 			if (!file || file.kind === "drive#folder" || !keepKind(file, fileKind)) continue;
@@ -1748,7 +1853,7 @@ export function Library() {
 		const order = new Map(picked.files.map((file, index) => [file.id, index]));
 		presented.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
 		return { files: presented, mode: picked.mode };
-	}, [view, files, homeLocal, fileKind, tagBook, starBook, starFiles, rateRev]);
+	}, [view, homeLane, files, homeLocal, fileKind, tagBook, starBook, starFiles, rateRev]);
 	useEffect(() => {
 		if (view !== "home" || !settled || !recModel) return;
 		if (homeLane !== "rec" && recReady) return;
@@ -2011,7 +2116,7 @@ export function Library() {
 			setError("");
 		} else if (cached) {
 			if (!listCache.current.has(navKey)) listCache.current.set(navKey, cached);
-			setFiles(cached.files.slice(0, LIST_LIMIT));
+			setFiles(cached.files);
 			setSettled(true);
 			setReadyKey(navKey);
 			setError("");
