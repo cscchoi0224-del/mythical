@@ -103,14 +103,14 @@ export function SearchBox({
         aria-label="搜索"
         className="search-input h-10 w-full rounded-lg border border-line bg-panel pr-16 pl-10 text-sm"
       />
-      <div className="absolute top-1 right-1 z-10 flex h-8 items-center">
+      <div className="absolute top-1 right-1 z-10 flex h-8 items-center gap-0.5">
         {query ? (
-          <button type="button" className="grid size-8 place-items-center text-mist" aria-label="清除搜索" onClick={() => onQuery("")}>
+          <button type="button" className="search-inline-btn grid size-8 place-items-center" aria-label="清除搜索" onClick={() => onQuery("")}>
             <X className="size-4" />
           </button>
         ) : null}
         {cloud ? (
-          <button type="button" className="grid size-8 place-items-center text-mist" aria-label="搜索" onClick={onOpen}>
+          <button type="button" className="search-inline-btn grid size-8 place-items-center" aria-label="搜索" onClick={onOpen}>
             <Search className="size-4" />
           </button>
         ) : null}

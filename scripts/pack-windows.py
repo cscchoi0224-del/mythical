@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.62.zip"
-BASE_ASSET = "Mythical-Windows-8.61.zip"
-TAG = "v8.62"
-BASE_TAG = "v8.61"
+ASSET = "Mythical-Windows-8.63.zip"
+BASE_ASSET = "Mythical-Windows-8.62.zip"
+TAG = "v8.63"
+BASE_TAG = "v8.62"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,13 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.62\n將設定頁的「連接 Grok」按鈕改為「AI 助理」，支援連接多種 AI 助理（包含 Gemini）：\n"
-                "1. 設定頁按鈕改名（`settings-panel.tsx`）：「連接 Grok」改為「AI 助理」。\n"
-                "2. 多 AI 助理 MCP 連接面板（`ai-assistant-link.tsx`）：支援 Gemini（Gemini CLI / Antigravity）、Grok、Claude（網頁版 / Desktop / Claude Code）、ChatGPT 及通用 Streamable HTTP MCP 客戶端（Cursor / VS Code / Windsurf / Cherry Studio），內建一鍵複製設定檔與本機／公開網址切換。\n",
+                "8.63\n重構標籤篩選面板並優化搜尋列與側邊欄佈局：\n"
+                "1. 標籤篩選主頁玻璃風重構（`TagFilter.tsx` / `styles.css`）：採用與主頁一致的毛玻璃質感與圓角膠囊分頁，新增標籤即時篩選框，並為虛擬清單內建四周留白與專屬 `.tag-chip` 樣式，徹底解決滑鼠懸停時邊框與光暈被裁剪的問題。\n"
+                "2. 搜尋列按鈕優化（`SearchBox.tsx` / `styles.css`）：移除搜尋框內按鈕懸停時的生硬橘色方格高亮，改為圓形柔和懸停回饋。\n"
+                "3. 側邊欄佈局調整（`Library.tsx`）：將「上傳」、「下載」、「磁力」、「分享」四個按鈕由頂部工具列移至左側欄「初始化」上方。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.62", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.63", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

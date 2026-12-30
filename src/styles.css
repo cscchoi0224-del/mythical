@@ -117,8 +117,8 @@ html[data-theme="light"] {
       border-color var(--dur-fast) var(--ease-tactile),
       color var(--dur-fast) var(--ease-tactile);
   }
-  button:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card),
-  [role="button"]:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card),
+  button:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card):not(.search-inline-btn):not(.tag-chip):not(.tag-star-btn),
+  [role="button"]:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card):not(.search-inline-btn):not(.tag-chip):not(.tag-star-btn),
   select:hover,
   .file-hit:hover {
     border-color: color-mix(in srgb, var(--color-brass) 74%, transparent);
@@ -126,10 +126,78 @@ html[data-theme="light"] {
       0 0 0 1px color-mix(in srgb, var(--color-brass) 58%, transparent),
       0 0 12px color-mix(in srgb, var(--color-brass) 24%, transparent);
   }
-  button:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card),
-  [role="button"]:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card) {
+  button:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card):not(.search-inline-btn):not(.tag-chip):not(.tag-star-btn),
+  [role="button"]:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card):not(.search-inline-btn):not(.tag-chip):not(.tag-star-btn) {
     background-color: color-mix(in srgb, var(--color-brass) 15%, transparent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brass) 32%, transparent);
+  }
+  .search-inline-btn {
+    border-radius: 9999px;
+    background-color: transparent;
+    color: var(--color-mist);
+    transition: color 150ms var(--ease-tactile), background-color 150ms var(--ease-tactile);
+  }
+  .search-inline-btn:hover:not(:disabled) {
+    color: var(--color-brass);
+    background-color: color-mix(in srgb, var(--color-ivory) 8%, transparent);
+    box-shadow: none;
+  }
+  .tag-star-btn {
+    border-radius: 9999px;
+    transition: color 150ms var(--ease-tactile), background-color 150ms var(--ease-tactile), transform 150ms var(--ease-tactile);
+  }
+  .tag-star-btn:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-brass) 14%, transparent);
+    color: var(--color-brass);
+    box-shadow: none;
+  }
+  .tag-chip {
+    background: color-mix(in srgb, var(--color-ink) 46%, transparent);
+    border-color: color-mix(in srgb, var(--color-line) 78%, transparent);
+    color: color-mix(in srgb, var(--color-ivory) 90%, transparent);
+    box-shadow: inset 0 1px 0 var(--inner-highlight);
+    transition:
+      background-color 160ms var(--ease-out-expo),
+      border-color 160ms var(--ease-out-expo),
+      color 160ms var(--ease-out-expo),
+      box-shadow 160ms var(--ease-out-expo);
+  }
+  .tag-chip:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-panel-2) 82%, var(--color-brass) 14%);
+    border-color: color-mix(in srgb, var(--color-brass) 62%, transparent);
+    color: var(--color-ivory);
+    box-shadow:
+      inset 0 1px 0 var(--inner-highlight-strong),
+      0 4px 12px -4px rgb(0 0 0 / 0.45);
+  }
+  .tag-chip.is-picked {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-brass) 24%, transparent),
+      color-mix(in srgb, var(--color-brass) 12%, transparent)
+    );
+    border-color: color-mix(in srgb, var(--color-brass) 72%, transparent);
+    color: var(--color-brass);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--color-brass) 35%, transparent),
+      0 4px 14px -6px color-mix(in srgb, var(--color-brass) 40%, transparent);
+  }
+  .tag-chip.is-picked:hover:not(:disabled) {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-brass) 30%, transparent),
+      color-mix(in srgb, var(--color-brass) 16%, transparent)
+    );
+    border-color: var(--color-brass);
+    color: var(--color-brass);
+  }
+  .shelf-rail-footer .shelf-rail-item:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-ivory) 8%, transparent);
+    color: var(--color-ivory);
+  }
+  .shelf-rail-footer .shelf-rail-item.is-on {
+    background: color-mix(in srgb, var(--color-brass) 16%, transparent);
+    color: var(--color-brass);
   }
   .film-card button:hover,
   .folder-card button:hover,

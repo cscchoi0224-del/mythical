@@ -4488,8 +4488,70 @@ export function Library() {
 							]
 						}),
 						/* @__PURE__ */ jsxs("div", {
-							className: "mt-auto space-y-1 pt-2",
+							className: "shelf-rail-footer mt-auto space-y-0.5 border-t border-line/40 pt-2",
 							children: [
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "上傳",
+									"aria-label": "上傳",
+									className: "shelf-rail-item disabled:opacity-40",
+									disabled: busy,
+									onClick: () => {
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+										uploadRef.current?.click();
+									},
+									children: [
+										/* @__PURE__ */ jsx(Upload, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "上傳" })
+									]
+								}),
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "下載",
+									"aria-label": "下載",
+									"aria-pressed": downloadsOpen,
+									className: `shelf-rail-item ${downloadsOpen ? "is-on" : ""}`,
+									onMouseEnter: () => { void loadDownloadsPage(); },
+									onClick: () => {
+										showPanel(downloadsOpen ? "" : "downloads");
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+									},
+									children: [
+										/* @__PURE__ */ jsx(Download, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "下載" })
+									]
+								}),
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "磁力",
+									"aria-label": "磁力",
+									"aria-pressed": magnetsOpen,
+									className: `shelf-rail-item ${magnetsOpen ? "is-on" : ""}`,
+									onMouseEnter: () => { void loadMagnetsPage(); },
+									onClick: () => {
+										showPanel(magnetsOpen ? "" : "magnets");
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+									},
+									children: [
+										/* @__PURE__ */ jsx(Magnet, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "磁力" })
+									]
+								}),
+								/* @__PURE__ */ jsxs("button", {
+									type: "button",
+									title: "分享",
+									"aria-label": "分享",
+									"aria-pressed": menu === "share",
+									className: `shelf-rail-item ${menu === "share" ? "is-on" : ""}`,
+									onClick: () => {
+										setMenu("share");
+										if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
+									},
+									children: [
+										/* @__PURE__ */ jsx(Share2, { className: "size-5 shrink-0" }),
+										/* @__PURE__ */ jsx("span", { className: "shelf-rail-label", children: "分享" })
+									]
+								}),
 								/* @__PURE__ */ jsxs("button", {
 									type: "button",
 									title: "初始化",
@@ -4655,44 +4717,6 @@ export function Library() {
 									onClick: beginFolder,
 									children: /* @__PURE__ */ jsx(FolderPlus, { className: "size-4" })
 								}) : null,
-								["local", "tags", "star", "pins"].includes(view) ? null : /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
-									"aria-label": "上傳",
-									"data-tip": "上傳",
-									disabled: busy,
-									onClick: () => uploadRef.current?.click(),
-									children: /* @__PURE__ */ jsx(Upload, { className: "size-4" })
-								}),
-								["local", "tags", "star", "pins"].includes(view) ? null : /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
-									"aria-label": "下載",
-									"data-tip": "下載",
-									"aria-pressed": downloadsOpen,
-									onMouseEnter: () => { void loadDownloadsPage(); },
-									onClick: () => showPanel(downloadsOpen ? "" : "downloads"),
-									children: /* @__PURE__ */ jsx(Download, { className: `size-4 ${downloadsOpen ? "text-brass" : ""}` })
-								}),
-								["local", "tags", "star", "pins"].includes(view) ? null : /* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-line",
-									"aria-label": "磁力",
-									"data-tip": "磁力",
-									"aria-pressed": magnetsOpen,
-									onMouseEnter: () => { void loadMagnetsPage(); },
-									onClick: () => showPanel(magnetsOpen ? "" : "magnets"),
-									children: /* @__PURE__ */ jsx(Magnet, { className: `size-4 ${magnetsOpen ? "text-brass" : ""}` })
-								}),
-								/* @__PURE__ */ jsx("button", {
-									type: "button",
-									className: `icon-tip grid size-10 shrink-0 place-items-center rounded-lg border ${menu === "share" ? "glass-select" : "border-line"}`,
-									"aria-label": "分享",
-									"data-tip": "分享",
-									"aria-pressed": menu === "share",
-									onClick: () => setMenu("share"),
-									children: /* @__PURE__ */ jsx(Share2, { className: "size-4" })
-								}),
 								view === "trash" ? /* @__PURE__ */ jsx("button", {
 									type: "button",
 									className: "icon-tip grid size-10 shrink-0 place-items-center rounded-lg border border-danger text-danger disabled:opacity-40",
