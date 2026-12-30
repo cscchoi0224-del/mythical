@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.59.zip"
-BASE_ASSET = "Mythical-Windows-8.58.zip"
-TAG = "v8.59"
-BASE_TAG = "v8.58"
+ASSET = "Mythical-Windows-8.60.zip"
+BASE_ASSET = "Mythical-Windows-8.59.zip"
+TAG = "v8.60"
+BASE_TAG = "v8.59"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.59\n捲動條懸停加上外框軌道並將設定頁升級為連續捲動＋左側金光連動：\n"
-                "1. 帶外框的自動隱藏捲動條：滑鼠移至捲動條邊緣時，圓角深色軌道外框與黃銅滑塊一同浮現，一眼看清目前捲動位置；滑鼠移開後連同外框完全透明消失。\n"
-                "2. 設定頁單頁連續捲動與金光跟隨（`settings-hub.tsx`）：將 Phoenix、Chimera、瀏覽器、應用程式四大設定串聯在同一連續捲動頁面中，向下捲動即可瀏覽全部設定，左側欄位的金色發光滑塊（`shelf-rail-glider`）會隨目前所在區塊自動平順滑動，點擊左側項目則平滑捲動至對應設定區。\n",
+                "8.60\n修正設定開關列與分享抽屜遮罩誤觸為整塊按鈕的問題：\n"
+                "1. Chimera 設定開關（`settings-hub.tsx`）：「緊湊列表」與「訊息預覽」改為一般列容器，僅右側開關本身為可點擊按鈕（`role=switch`），不再將整行高亮或縮放為巨型按鈕。\n"
+                "2. 分享抽屜左側遮罩（`LibraryDialogs.tsx`）：將左側半透明遮罩由 `<button>` 改為一般 `<div>`，保留點擊關閉功能同時消除整塊左側區域被套用按鈕樣式與手型游標的問題。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.59", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.60", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

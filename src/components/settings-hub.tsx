@@ -429,12 +429,19 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
 
 function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
   return (
-    <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 py-3 text-left">
+    <div className="flex w-full items-center justify-between gap-3 py-3">
       <span className="font-medium text-ivory">{label}</span>
-      <span className={cn("switch-track flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors", on ? "glass-select" : "border-line bg-line/45")}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onClick={onToggle}
+        className={cn("switch-track flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors", on ? "glass-select" : "border-line bg-line/45")}
+      >
         <span className={cn("switch-thumb block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15", on ? "translate-x-5" : "translate-x-0")} />
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }
 

@@ -452,10 +452,9 @@ export const ShareDrawer = memo(function ShareDrawer({
       role="dialog"
       aria-modal="true"
     >
-      <button
-        type="button"
+      <div
         className="hidden flex-1 sm:block"
-        aria-label="關閉"
+        aria-hidden="true"
         onClick={onClose}
       />
       <aside className={`drawer-sheet surface-highlight flex h-full w-full flex-col border-l border-line/70 bg-panel/85 shadow-[0_24px_60px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:max-w-md ${on ? "is-on" : ""}`}>
