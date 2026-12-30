@@ -587,6 +587,7 @@ function svpPlayArgs(body, playlistPath) {
   const args = [
     "--input-ipc-server=mpvpipe",
     "--hwdec=" + hwdecOf(true),
+    "--d3d11va-zero-copy=yes",
     "--hwdec-codecs=all",
     "--vd-lavc-dr=no",
     "--hr-seek=no",
@@ -628,6 +629,7 @@ function svpIdleArgs(body) {
     "--keep-open=yes",
     "--input-ipc-server=mpvpipe",
     "--hwdec=" + hwdecOf(true),
+    "--d3d11va-zero-copy=yes",
     "--hwdec-codecs=all",
     "--vd-lavc-dr=no",
     "--hr-seek=no",

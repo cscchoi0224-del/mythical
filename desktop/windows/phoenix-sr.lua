@@ -15,6 +15,7 @@ local sharp = ""
 local noise = ""
 local nvidia = ""
 local hdr_unsupported = false
+local hdr_legacy = false
 local hdr_warned_file = false
 local file_loaded_at = 0
 
@@ -201,9 +202,11 @@ local function effective_hdr()
   return o.hdr == "yes" and not hdr_unsupported
 end
 
+local schedule_apply
+
 local function sync_colorspace()
   if effective_hdr() then
-    set_if_diff("target-colorspace-hint", "auto")
+    set_if_diff("target-colorspace-hint", hdr_legacy and "yes" or "auto")
     set_if_diff("inverse-tone-mapping", "no")
     o.hold = "yes"
   else
@@ -217,17 +220,21 @@ end
 local function schedule_hdr_verify()
   if hdr_check_timer then hdr_check_timer:kill(); hdr_check_timer = nil end
   if not effective_hdr() or hdr_warned_file or closing or switching then return end
-  hdr_check_timer = mp.add_timeout(1.5, function()
+  hdr_check_timer = mp.add_timeout(1.2, function()
     hdr_check_timer = nil
     if not effective_hdr() or hdr_warned_file or closing or switching or minimized then return end
     local raw = current_vf_str()
     if not raw:find("nvidia-true-hdr=yes", 1, true) then return end
     local gamma = tostring(mp.get_property("video-out-params/gamma") or ""):lower()
     if gamma == "pq" or gamma == "hlg" then return end
-    if o.svp == "yes" and svp_ready() and gamma ~= "" then
-      hdr_warned_file = true
-      mp.osd_message("SVP 補幀模式下目前 MPV 未輸出 HDR10（請關閉補幀或更新 MPV）", 4)
+    if gamma == "" then return end
+    if not hdr_legacy then
+      hdr_legacy = true
+      schedule_apply(0.05)
+      return
     end
+    hdr_warned_file = true
+    mp.osd_message("目前 MPV 未輸出 HDR10（請確認 Windows HDR 與 NVIDIA App 設定）", 4)
   end)
 end
 
@@ -245,6 +252,9 @@ local function nvidia_filter(allow_hdr)
   local want_hdr = allow_hdr ~= false and effective_hdr()
   if o.on ~= "yes" and not want_hdr then return "" end
   local bits = {}
+  if want_hdr and hdr_legacy then
+    bits[#bits + 1] = "format=x2bgr10"
+  end
   if o.on == "yes" then
     local vw = incoming_width()
     local ow = osd_w
@@ -258,7 +268,12 @@ local function nvidia_filter(allow_hdr)
   return "d3d11vpp=" .. table.concat(bits, ":")
 end
 
-local function tail_ok(body, want_noise)
+local function hdr_tag_filter(allow_hdr)
+  if allow_hdr == false or not effective_hdr() or not hdr_legacy then return "" end
+  return "format=x2bgr10:transfer=pq:primaries=bt.2020"
+end
+
+local function tail_ok(body, want_noise, tag_body)
   local list = current_vf_list()
   if type(list) ~= "table" or #list == 0 then return false end
   local start = nil
@@ -274,6 +289,7 @@ local function tail_ok(body, want_noise)
   if not start then return false end
   local expect = {}
   if body ~= "" then expect[#expect + 1] = "phoenix-nv" end
+  if tag_body ~= "" then expect[#expect + 1] = "phoenix-nv-hdr" end
   if want_noise then expect[#expect + 1] = "phoenix-denoise" end
   if #list ~= start + #expect then return false end
   for n, name in ipairs(expect) do
@@ -291,6 +307,9 @@ local function tail_ok(body, want_noise)
   local want_hdr = body:find("nvidia-true-hdr=yes", 1, true) ~= nil
   local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
   if want_hdr ~= has_hdr then return false end
+  local want_x2 = body:find("format=x2bgr10", 1, true) ~= nil
+  local has_x2 = raw:find("format=x2bgr10", 1, true) ~= nil
+  if want_x2 ~= has_x2 then return false end
   return true
 end
 
@@ -298,10 +317,15 @@ local function refresh_nvidia_direct()
   if applying or closing or minimized or scrubbing or switching then return end
   local want_hdr = effective_hdr()
   local body = nvidia_filter(true)
+  local tag_body = hdr_tag_filter(true)
   local raw = current_vf_str()
   local has = has_label("@phoenix-nv")
+  local has_tag = has_label("@phoenix-nv-hdr")
   if body == "" then
-    if has then run_vf_seq({ { "vf", "remove", "@phoenix-nv" } }) end
+    local cmds = {}
+    if has_tag then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv-hdr" } end
+    if has then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
+    if #cmds > 0 then run_vf_seq(cmds) end
     return
   end
   local want_scale = body:find("scale=2", 1, true) ~= nil
@@ -309,12 +333,17 @@ local function refresh_nvidia_direct()
   local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
-  if has and want_scale == has_scale and want_sr == has_sr and want_hdr == has_hdr then
+  local want_x2 = body:find("format=x2bgr10", 1, true) ~= nil
+  local has_x2 = raw:find("format=x2bgr10", 1, true) ~= nil
+  local want_tag = tag_body ~= ""
+  if has and want_scale == has_scale and want_sr == has_sr and want_hdr == has_hdr and want_x2 == has_x2 and want_tag == has_tag then
     if want_hdr then schedule_hdr_verify() end
     return
   end
   local cmds = {}
+  if has_tag then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv-hdr" } end
   if has then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
+  if want_tag then cmds[#cmds + 1] = { "vf", "pre", "@phoenix-nv-hdr:" .. tag_body } end
   cmds[#cmds + 1] = { "vf", "pre", "@phoenix-nv:" .. body }
   run_vf_seq(cmds, function(ok)
     if ok and want_hdr then
@@ -324,12 +353,16 @@ local function refresh_nvidia_direct()
     if not ok and not has_label("@phoenix-nv") then
       if want_hdr and not closing and not switching then
         hdr_unsupported = true
+        hdr_legacy = false
         set_if_diff("target-colorspace-hint", "no")
         mp.osd_message("NVIDIA HDR 不支援目前 MPV／顯卡，已退回標準模式", 3)
+        local fallback_cmds = {}
+        if has_label("@phoenix-nv-hdr") then fallback_cmds[#fallback_cmds + 1] = { "vf", "remove", "@phoenix-nv-hdr" } end
         local fallback_body = nvidia_filter(false)
         if fallback_body ~= "" then
-          run_vf_seq({ { "vf", "pre", "@phoenix-nv:" .. fallback_body } })
+          fallback_cmds[#fallback_cmds + 1] = { "vf", "pre", "@phoenix-nv:" .. fallback_body }
         end
+        if #fallback_cmds > 0 then run_vf_seq(fallback_cmds) end
         return
       end
       run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. body } })
@@ -350,22 +383,26 @@ local function append_nvidia_after_svp()
   if vw < 64 then return false end
   local want_hdr = effective_hdr()
   local body = (o.on == "yes" or want_hdr) and nvidia_filter(true) or ""
+  local tag_body = hdr_tag_filter(true)
   local want_noise = noise ~= "" and body == "" and not want_hdr
   if body == "" and not want_noise then
     local cmds = {}
+    if has_label("@phoenix-nv-hdr") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv-hdr" } end
     if has_label("@phoenix-nv") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
     if has_label("@phoenix-denoise") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-denoise" } end
     if #cmds > 0 then run_vf_seq(cmds) end
     return true
   end
-  if tail_ok(body, want_noise) then
+  if tail_ok(body, want_noise, tag_body) then
     if want_hdr then schedule_hdr_verify() end
     return true
   end
   local cmds = {}
+  if has_label("@phoenix-nv-hdr") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv-hdr" } end
   if has_label("@phoenix-nv") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
   if has_label("@phoenix-denoise") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-denoise" } end
   if body ~= "" then cmds[#cmds + 1] = { "vf", "add", "@phoenix-nv:" .. body } end
+  if tag_body ~= "" then cmds[#cmds + 1] = { "vf", "add", "@phoenix-nv-hdr:" .. tag_body } end
   if want_noise then cmds[#cmds + 1] = { "vf", "add", "@phoenix-denoise:" .. noise } end
   run_vf_seq(cmds, function(ok)
     if ok and want_hdr then
@@ -374,12 +411,17 @@ local function append_nvidia_after_svp()
     end
     if not ok and want_hdr and not closing and not switching then
       hdr_unsupported = true
+      hdr_legacy = false
       set_if_diff("target-colorspace-hint", "no")
       mp.osd_message("NVIDIA HDR 不支援目前 MPV／顯卡，已退回標準模式", 3)
+      local fallback_cmds = {}
+      if has_label("@phoenix-nv-hdr") then fallback_cmds[#fallback_cmds + 1] = { "vf", "remove", "@phoenix-nv-hdr" } end
+      if has_label("@phoenix-nv") then fallback_cmds[#fallback_cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
       local fallback_body = nvidia_filter(false)
       if fallback_body ~= "" then
-        run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. fallback_body } })
+        fallback_cmds[#fallback_cmds + 1] = { "vf", "add", "@phoenix-nv:" .. fallback_body }
       end
+      if #fallback_cmds > 0 then run_vf_seq(fallback_cmds) end
     end
   end)
   return true
@@ -392,8 +434,6 @@ local function refresh_nvidia()
   end
   refresh_nvidia_direct()
 end
-
-local schedule_apply
 
 local function apply()
   if applying or closing or minimized or scrubbing or switching then return end
@@ -504,7 +544,7 @@ local function remove_stale_switch_filters()
       local label = tostring(filter.label or "")
       local name = tostring(filter.name or "")
       local low = (label .. " " .. name):lower()
-      if label == "phoenix-nv" or label == "phoenix-denoise" then
+      if label == "phoenix-nv" or label == "phoenix-nv-hdr" or label == "phoenix-denoise" then
         cmds[#cmds + 1] = { "vf", "remove", "@" .. label }
       elseif o.svp == "yes" and low:find("vapour", 1, true) then
         if label ~= "" then
