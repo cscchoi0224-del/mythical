@@ -238,14 +238,25 @@ local function schedule_hdr_verify()
   end)
 end
 
+local function extract_scale(text)
+  local val = tostring(text or ""):match("scale=([0-9%.]+)")
+  return val or ""
+end
+
 local function incoming_width()
-  local w = out_w
-  if w < 64 then w = mp.get_property_number("video-out-params/w") or 0 end
-  if w < 64 then w = vid_w end
+  local w = vid_w
   if w < 64 then w = mp.get_property_number("width") or 0 end
-  local raw = current_vf_str()
-  if raw:find("scale=2", 1, true) and w >= 128 then w = w / 2 end
+  if w >= 64 then return w end
+  w = out_w
+  if w < 64 then w = mp.get_property_number("video-out-params/w") or 0 end
+  local cur_scale = tonumber(extract_scale(current_vf_str()))
+  if cur_scale and cur_scale > 1.05 and w >= 128 then w = w / cur_scale end
   return w
+end
+
+local function format_scale(value)
+  local s = string.format("%.2f", value):gsub("0+$", ""):gsub("%.$", "")
+  return s
 end
 
 local function nvidia_filter(allow_hdr)
@@ -259,8 +270,15 @@ local function nvidia_filter(allow_hdr)
     local vw = incoming_width()
     local ow = osd_w
     if ow < 64 then ow = mp.get_property_number("osd-width") or 0 end
-    if vw >= 64 and vw * 2 <= 4096 and ow >= vw * 1.25 then
-      bits[#bits + 1] = "scale=2"
+    if vw >= 64 and ow >= vw * 1.05 then
+      local target_w = math.min(ow, 3840)
+      if target_w > vw * 1.05 then
+        local factor = math.min(target_w / vw, 4.0)
+        factor = math.floor(factor * 100 + 0.5) / 100
+        if factor >= 1.05 then
+          bits[#bits + 1] = "scale=" .. format_scale(factor)
+        end
+      end
     end
     bits[#bits + 1] = "scaling-mode=nvidia"
   end
@@ -298,9 +316,7 @@ local function tail_ok(body, want_noise, tag_body)
     if not blob:find(name, 1, true) then return false end
   end
   local raw = current_vf_str()
-  local want_scale = body:find("scale=2", 1, true) ~= nil
-  local has_scale = raw:find("scale=2", 1, true) ~= nil
-  if want_scale ~= has_scale then return false end
+  if extract_scale(body) ~= extract_scale(raw) then return false end
   local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
   if want_sr ~= has_sr then return false end
@@ -328,8 +344,8 @@ local function refresh_nvidia_direct()
     if #cmds > 0 then run_vf_seq(cmds) end
     return
   end
-  local want_scale = body:find("scale=2", 1, true) ~= nil
-  local has_scale = raw:find("scale=2", 1, true) ~= nil
+  local want_scale = extract_scale(body)
+  local has_scale = extract_scale(raw)
   local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil

@@ -90,6 +90,12 @@ function scaleOf(scale) {
   return "";
 }
 
+function effectiveScale(body) {
+  if (!wantPicture(body)) return "bilinear";
+  if (wantNvidiaSr(body) && wantNvidiaHdr(body)) return "bilinear";
+  return scaleOf(body?.scale) || "bilinear";
+}
+
 function levelAt(level) {
   if (level === "low") return 0;
   if (level === "high") return 2;
@@ -287,7 +293,7 @@ function buildArgs(body, playlistPath, safe) {
     body.autoplay === false ? "--pause=yes" : "--pause=no",
     `--volume=${volumeOf(body)}`,
   ];
-  const scale = picOn ? scaleOf(body.scale) : "";
+  const scale = picOn ? effectiveScale(body) : "";
   if (scale) args.push(`--scale=${scale}`);
   if (picOn && body.deband && body.deband !== "off") args.push("--deband=yes", `--deband-iterations=${debandIterations(body.deband)}`, `--deband-threshold=${debandThreshold(body.deband)}`);
   const sharp = !picOn || wantSvp(body) || hdr ? "" : sharpenFilter(body.sharpen, body.sharpenLevel);
@@ -540,20 +546,23 @@ function svpShaderFiles(body) {
 function svpRenderArgs(body) {
   const hdr = wantNvidiaHdr(body);
   const picOn = wantPicture(body);
+  const sr = wantNvidiaSr(body);
   const args = [
     "--vo=gpu-next",
     "--gpu-api=d3d11",
     "--gpu-context=d3d11",
     "--gpu-shader-cache=yes",
+    "--scaler-resizes-only=yes",
     "--deband=no",
     `--target-colorspace-hint=${hdr ? "auto" : "no"}`,
     ...(hdr ? ["--inverse-tone-mapping=no"] : []),
+    ...(hdr && sr ? ["--cscale=bilinear", "--dscale=bilinear", "--dither=no", "--swapchain-depth=4"] : []),
     "--target-prim=auto",
     "--target-trc=auto",
     "--d3d11-output-format=auto",
   ];
   if (picOn) {
-    const scale = scaleOf(body?.scale);
+    const scale = effectiveScale(body);
     if (scale) args.push(`--scale=${scale}`);
     const amount = shaderAmount(body?.shader);
     if (amount) args.push(`--sharpen=${amount}`);
@@ -711,6 +720,7 @@ function idleArgs(body, pipeName) {
   if (!svp) args.push("--no-config", "--load-scripts=no");
   args.push(hdr ? "--target-colorspace-hint=auto" : "--target-colorspace-hint=no");
   if (hdr) args.push("--inverse-tone-mapping=no");
+  if (hdr && srOn) args.push("--cscale=bilinear", "--dscale=bilinear", "--dither=no", "--swapchain-depth=4");
   if (nvidia && !svp) args.push(`--vf=@phoenix-nv:${nvidia}`);
   if (!svp && gpuApi === "d3d11") args.push("--d3d11-sync-interval=1");
   const opts = [];
@@ -749,7 +759,7 @@ function runtimeList(body, svp = wantSvp(body)) {
   const hdrOn = wantNvidiaHdr(body);
   const holdOn = hdrOn || Boolean(body?.openHdr);
   if (svp) {
-    const scale = picOn ? scaleOf(body?.scale) : "bilinear";
+    const scale = effectiveScale(body);
     const list = lead.concat([
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
@@ -775,7 +785,7 @@ function runtimeList(body, svp = wantSvp(body)) {
     return list;
   }
   const list = lead.slice();
-  const scale = picOn ? scaleOf(body.scale) : "bilinear";
+  const scale = effectiveScale(body);
   if (scale) list.push(["set", "scale", scale]);
   if (picOn && body.deband && body.deband !== "off") {
     list.push(["set", "deband", "yes"]);
@@ -1002,7 +1012,7 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
   const srOn = wantNvidiaSr(body);
   const hdrOn = wantNvidiaHdr(body);
   const holdOn = hdrOn || Boolean(body?.openHdr);
-  const scale = picOn ? scaleOf(body.scale) : "bilinear";
+  const scale = effectiveScale(body);
   if (scale) push(["set_property", "scale", scale]);
   if (picOn && body.deband && body.deband !== "off") {
     push(["set_property", "deband", "yes"]);

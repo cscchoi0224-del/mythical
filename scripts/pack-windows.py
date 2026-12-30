@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.45.zip"
-BASE_ASSET = "Mythical-Windows-8.44.zip"
-TAG = "v8.45"
-BASE_TAG = "v8.44"
+ASSET = "Mythical-Windows-8.46.zip"
+BASE_ASSET = "Mythical-Windows-8.45.zip"
+TAG = "v8.46"
+BASE_TAG = "v8.45"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.45\n支援 SVP 4 補幀模式下同時啟用 NVIDIA HDR：\n1. SVP 模式加入 --d3d11va-zero-copy=yes 維持零拷貝管線。\n2. 偵測到 SVP 內建 MPV 未自動標記 HDR10 時，自動切換至相容濾鏡鏈（d3d11vpp=format=x2bgr10:nvidia-true-hdr=yes + format=x2bgr10:transfer=pq:primaries=bt.2020）並啟用 target-colorspace-hint=yes，讓補幀與 NVIDIA HDR 可同時運作。\n",
+                "8.46\n優化 4K 螢幕下 NVIDIA 超分＋NVIDIA HDR 同時開啟的流暢度：\n1. 依螢幕解析度自動將 720p／1080p／1440p 等低於 4K 的影片精準超分至 4K（3840px 上限），不再寫死 2x 或漏掉 1440p。\n2. 超分與 NVIDIA HDR 同時開啟時，自動關閉重複的 ewa_lanczossharp 二次縮放與 4K dither，並啟用 --scaler-resizes-only=yes 與 --swapchain-depth=4 減少掉幀卡頓。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.45", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.46", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
