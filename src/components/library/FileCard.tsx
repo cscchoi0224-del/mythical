@@ -1,4 +1,4 @@
-import { memo, type MouseEvent, type PointerEvent, type RefObject, type TransitionEvent } from "react";
+import { memo, useRef, type MouseEvent, type PointerEvent, type RefObject, type TransitionEvent } from "react";
 import { Check, Folder, Menu, Pencil, Star, X } from "lucide-react";
 import { FilmThumb, FolderCover } from "@/components/library/thumbs";
 import { formatBytes, formatDuration } from "@/lib/files";
@@ -121,6 +121,16 @@ export const FileCard = memo(function FileCard({
 }: FileCardProps) {
   const duration = formatDuration(file.duration);
   const shownTag = tagLabel ?? file.tagLabel ?? "";
+  const holdTimer = useRef(0);
+  const holdStart = useRef<{ x: number; y: number } | null>(null);
+  const holdFired = useRef(false);
+  const clearHold = () => {
+    if (holdTimer.current) {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = 0;
+    }
+    holdStart.current = null;
+  };
   return (
     <article
       className={`group relative ${file.kind === "drive#folder" ? "folder-card" : "film-card"} ${selected ? "is-hot" : ""}`}
@@ -138,8 +148,38 @@ export const FileCard = memo(function FileCard({
         className="card-main-btn block w-full text-left"
         data-drop={file.kind === "drive#folder" ? "into" : "place"}
         onDragStart={(event) => event.preventDefault()}
-        onPointerDown={(event) => bridge.current?.onCardPointerDown(event, file)}
-        onClick={(event) => bridge.current?.onCardClick(event, file)}
+        onPointerDown={(event) => {
+          holdFired.current = false;
+          if (event.pointerType === "touch") {
+            clearHold();
+            const x = event.clientX;
+            const y = event.clientY;
+            holdStart.current = { x, y };
+            holdTimer.current = window.setTimeout(() => {
+              holdTimer.current = 0;
+              holdFired.current = true;
+              bridge.current?.onOpenMenuButton(file, x, y);
+            }, 500);
+          }
+          bridge.current?.onCardPointerDown(event, file);
+        }}
+        onPointerMove={(event) => {
+          if (!holdStart.current) return;
+          if (Math.hypot(event.clientX - holdStart.current.x, event.clientY - holdStart.current.y) > 10) {
+            clearHold();
+          }
+        }}
+        onPointerUp={clearHold}
+        onPointerCancel={clearHold}
+        onClick={(event) => {
+          if (holdFired.current) {
+            holdFired.current = false;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          bridge.current?.onCardClick(event, file);
+        }}
         onDoubleClick={(event) => bridge.current?.onCardDoubleClick(event, file)}
         onMouseEnter={() => bridge.current?.onPrefetch(file)}
         onMouseLeave={() => bridge.current?.onPrefetchCancel?.(file)}

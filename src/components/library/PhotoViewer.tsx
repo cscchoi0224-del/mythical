@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { X } from "lucide-react";
+import { isMobileGateway } from "@/lib/mobile-client";
 import { withAppPrefix } from "@/lib/prefix";
 import { loadThumb, peekThumb } from "@/lib/thumb-cache";
 
@@ -118,6 +119,9 @@ function localFullImageUrl(file) {
 	const ext = String(file.name || file.localPath).toLowerCase().match(/\.([a-z0-9]{2,8})$/)?.[1] || "";
 	if (!BROWSER_IMAGE.has(ext)) return "";
 	const version = `${file.size || 0}-${file.modifiedTime || ""}`;
+	if (isMobileGateway()) {
+		return `/api/mobile/local/image?p=${encodeURIComponent(file.localPath)}&v=${encodeURIComponent(version)}`;
+	}
 	return withAppPrefix(`/api/local-image?p=${encodeURIComponent(file.localPath)}&v=${encodeURIComponent(version)}`);
 }
 

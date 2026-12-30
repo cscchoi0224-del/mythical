@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, HardDrive, LogOut, Sparkles } from "lucide-react";
+import { FolderOpen, HardDrive, LogOut, Smartphone, Sparkles } from "lucide-react";
 import { AiSubtitleSetting } from "@/components/library/AiSubtitleSheet";
 import { AiAssistantLink } from "@/components/library/ai-assistant-link";
+import { MobileAccessPanel } from "@/components/library/mobile-access-panel";
 import { PictureSettings } from "@/components/library/PictureSettings";
 import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
 import { chooseDownloadPlace, clearDownloadDir, clearDownloadPath, readDownloadDir, readDownloadPath } from "@/lib/download-manager";
 import { quotaLabel } from "@/lib/files";
+import { isMobileGateway, logoutMobileSession, syncDesktopVaultToMobile } from "@/lib/mobile-client";
 import { pikpakAbout, pikpakList } from "@/lib/pikpak/fns";
 import { useShelf, type SortKey, type ThemeName } from "@/lib/shelf";
 
@@ -181,8 +183,10 @@ export function Settings({
 
   const [downloadDir, setDownloadDir] = useState("");
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [fetchedQuota, setFetchedQuota] = useState<QuotaInfo | null>(null);
   const themeSlider = useSlidingIndicator(theme);
+  const mobileClient = isMobileGateway();
 
   const liveQuota = quota ?? fetchedQuota;
 
@@ -239,9 +243,40 @@ export function Settings({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {mobileClient ? (
+              <button
+                type="button"
+                onClick={() => void logoutMobileSession()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-ink/60 px-3.5 text-xs font-semibold text-brass hover:text-danger"
+              >
+                <Smartphone className="size-3.5" />
+                登出此手機裝置
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen((value) => {
+                    const next = !value;
+                    if (next) setAssistantOpen(false);
+                    return next;
+                  });
+                }}
+                className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold ${mobileOpen ? "glass-select text-brass" : "border border-line bg-ink/60 text-ivory"}`}
+              >
+                <Smartphone className="size-3.5 text-brass" />
+                手機存取
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setAssistantOpen((value) => !value)}
+              onClick={() => {
+                setAssistantOpen((value) => {
+                  const next = !value;
+                  if (next) setMobileOpen(false);
+                  return next;
+                });
+              }}
               className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold ${assistantOpen ? "glass-select text-brass" : "border border-line bg-ink/60 text-ivory"}`}
             >
               <Sparkles className="size-3.5 text-brass" />
@@ -261,6 +296,7 @@ export function Settings({
           </div>
         </div>
 
+        {mobileOpen ? <MobileAccessPanel open={mobileOpen} /> : null}
         {assistantOpen ? <AiAssistantLink open={assistantOpen} onOpenChange={setAssistantOpen} hideTrigger /> : null}
       </section>
 
@@ -398,6 +434,7 @@ export function Settings({
                   void chooseDownloadPlace()
                     .then((picked) => {
                       if (picked?.name) setDownloadDir(picked.name);
+                      void syncDesktopVaultToMobile();
                     })
                     .catch((error) => {
                       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -412,7 +449,10 @@ export function Settings({
                   className="h-8 shrink-0 rounded-lg border border-line px-2.5 text-xs text-mist hover:text-ivory"
                   onClick={() => {
                     clearDownloadPath();
-                    void clearDownloadDir().then(() => setDownloadDir(""));
+                    void clearDownloadDir().then(() => {
+                      setDownloadDir("");
+                      void syncDesktopVaultToMobile();
+                    });
                   }}
                 >
                   清除

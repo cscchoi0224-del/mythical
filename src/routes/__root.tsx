@@ -102,10 +102,14 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: APP_NAME },
       { name: "description", content: "Mythical 把 Phoenix 片匣和奇美拉收在同一套介面。點左上角的標誌或 Mythical，就能切換。" },
       { name: "theme-color", content: "#110e0b" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "apple-mobile-web-app-title", content: "Phoenix" },
     ],
     links: [
       { rel: "icon", type: "image/png", href: "/mythical.png" },

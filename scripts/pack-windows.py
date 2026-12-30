@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.63.zip"
-BASE_ASSET = "Mythical-Windows-8.62.zip"
-TAG = "v8.63"
-BASE_TAG = "v8.62"
+ASSET = "Mythical-Windows-8.64.zip"
+BASE_ASSET = "Mythical-Windows-8.63.zip"
+TAG = "v8.64"
+BASE_TAG = "v8.63"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,13 +141,14 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.63\n重構標籤篩選面板並優化搜尋列與側邊欄佈局：\n"
-                "1. 標籤篩選主頁玻璃風重構（`TagFilter.tsx` / `styles.css`）：採用與主頁一致的毛玻璃質感與圓角膠囊分頁，新增標籤即時篩選框，並為虛擬清單內建四周留白與專屬 `.tag-chip` 樣式，徹底解決滑鼠懸停時邊框與光暈被裁剪的問題。\n"
-                "2. 搜尋列按鈕優化（`SearchBox.tsx` / `styles.css`）：移除搜尋框內按鈕懸停時的生硬橘色方格高亮，改為圓形柔和懸停回饋。\n"
-                "3. 側邊欄佈局調整（`Library.tsx`）：將「上傳」、「下載」、「磁力」、「分享」四個按鈕由頂部工具列移至左側欄「初始化」上方。\n",
+                "8.64\n新增「手機存取」加密閘道，只要電腦開著，手機即可當作網頁／PWA 使用 Phoenix：\n"
+                "1. 端對端與靜態加密安全（`mobile-crypto.cjs` / `mobile-gateway.cjs`）：使用 Windows DPAPI 保護主金鑰、AES-256-GCM 加密憑證保險庫與 HttpOnly 會話 Cookie、PBKDF2-HMAC-SHA256 零明文挑戰密碼驗證、單次有效井號配對 QR Code、5 次錯誤漸進鎖定與一鍵踢除手機裝置。\n"
+                "2. 雙連線模式（`mobile-access-panel.tsx` / `tunnel.cjs`）：設定頁新增「手機存取」面板，支援家用 Wi-Fi 區網直連（超快原畫）與 Cloudflare 外網 HTTPS 加密通道，本機離線產生 SVG QR Code。\n"
+                "3. 免重登同步與電腦本地硬碟串流（`mobile-client.ts` / `Library.tsx`）：掃碼自動同步 PikPak 登入與標籤庫；手機可直接瀏覽、縮圖、檢視與播放電腦本地硬碟影片（支援 HTTP Range 拉條與電腦端 FFmpeg 即時相容轉碼）。\n"
+                "4. 手機觸控與 PWA 體驗（`FileCard.tsx` / `VideoPlayer.tsx` / `__root.tsx`）：支援長按卡片開啟選單、觸控裝置顯示操作按鈕、播放器安全區適配與「加入主畫面」全螢幕支援。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.63", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.64", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

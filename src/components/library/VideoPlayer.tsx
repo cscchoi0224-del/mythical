@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Captions, X } from "lucide-react";
+import { Captions, RefreshCw, X } from "lucide-react";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { MediaVideo } from "@/components/media-video";
+import { getMobileGatewayState } from "@/lib/mobile-client";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
 import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
 import { useShelf } from "@/lib/shelf";
@@ -30,6 +31,9 @@ export function WebPlayer({
   const [languages, setLanguages] = useState<AiLanguage[]>([]);
   const [note, setNote] = useState("");
   const [prefTick, setPrefTick] = useState(0);
+  const [transcode, setTranscode] = useState(false);
+  const mobileState = getMobileGatewayState();
+  const canTranscode = mobileState.mobileGateway && mobileState.transcodeAvailable;
 
   useEffect(() => {
     const bump = () => setPrefTick((n) => n + 1);
@@ -43,6 +47,7 @@ export function WebPlayer({
     setLine("");
     setNote("");
     setDetected("");
+    setTranscode(false);
   }, [item?.url, prefTick]);
 
   useEffect(() => {
@@ -97,10 +102,28 @@ export function WebPlayer({
 
   if (!item) return null;
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label={item.title || "播放"}>
+    <div
+      className="fixed inset-0 z-40 flex flex-col bg-ink pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={item.title || "播放"}
+    >
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <p className="min-w-0 truncate text-sm text-ivory">{item.title || "影片"}</p>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          {canTranscode ? (
+            <button
+              type="button"
+              onClick={() => setTranscode((v) => !v)}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
+                transcode ? "glass-select text-brass" : "border-line bg-panel/70 text-mist hover:text-ivory"
+              }`}
+              title="若無聲音或格式不支援，可切換由電腦端 FFmpeg 即時轉碼"
+            >
+              <RefreshCw className="size-3.5" />
+              {transcode ? "相容轉碼" : "原畫直出"}
+            </button>
+          ) : null}
           <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-ivory" aria-label="關閉" onClick={onClose}>
             <X className="size-5" />
           </button>
@@ -110,9 +133,14 @@ export function WebPlayer({
         <MediaVideo
           url={item.url}
           blob={Boolean(item.blob)}
+          transcode={transcode}
           autoPlay
           className="h-full w-full bg-black"
           onVideo={setVideoEl}
+          onTranscodeFallback={() => {
+            setTranscode(true);
+            setNote("此格式手機無法原畫解碼，已自動切換為電腦即時轉碼串流。");
+          }}
           onWheel={(event) => {
             const video = event.currentTarget;
             if (!video.duration || !Number.isFinite(video.duration)) return;

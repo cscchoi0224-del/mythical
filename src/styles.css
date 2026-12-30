@@ -501,7 +501,7 @@ html[data-theme="light"] {
       transform 240ms var(--ease-spring-snappy),
       background-color var(--dur-fast) var(--ease-tactile);
   }
-  @media (min-width: 1024px) {
+  @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
     .card-actions {
       opacity: 0;
       transform: translate3d(0, -6px, 0) scale(0.95);

@@ -71,6 +71,42 @@ export type DesktopLink = {
   media?: boolean;
 };
 
+export type MobileLanUrl = { name: string; ip: string; url: string };
+export type MobileSessionInfo = {
+  sid: string;
+  device: string;
+  mode: "lan" | "public" | string;
+  ip: string;
+  createdAt: number;
+  lastSeen: number;
+};
+export type MobileVaultSummary = {
+  username: string;
+  hasCreds: boolean;
+  tagCount: number;
+  filmTagCount: number;
+  localFolderName: string;
+  hasLocalFolder: boolean;
+  updatedAt: number;
+};
+export type MobileAccessStatus = {
+  ok?: boolean;
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  publicTunnel: boolean;
+  lanUrls: MobileLanUrl[];
+  publicUrl: string;
+  tunnelBusy: boolean;
+  tunnelError: string;
+  dpapi: boolean;
+  passcode: string;
+  passcodeUpdatedAt: number;
+  sessions: MobileSessionInfo[];
+  vault: MobileVaultSummary;
+  transcodeAvailable: boolean;
+};
+
 type DesktopBridge = {
   desktop?: boolean;
   play?: (body: DesktopPlayBody) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string; embedded?: boolean }>;
@@ -95,6 +131,21 @@ type DesktopBridge = {
   link?: () => Promise<DesktopLink>;
   useLocal?: () => Promise<{ ok?: boolean; message?: string; url?: string }>;
   openGrokTunnel?: () => Promise<{ ok?: boolean; url?: string; message?: string }>;
+  mobileStatus?: () => Promise<MobileAccessStatus>;
+  mobileSet?: (patch: {
+    enabled?: boolean;
+    publicTunnel?: boolean;
+    passcode?: string;
+    regeneratePasscode?: boolean;
+  }) => Promise<{ ok?: boolean; message?: string; status?: MobileAccessStatus }>;
+  mobilePairTicket?: () => Promise<{ ok?: boolean; ticket?: string; expiresAt?: number }>;
+  mobileRevoke?: (body: { sid?: string; all?: boolean }) => Promise<{ ok?: boolean; status?: MobileAccessStatus }>;
+  mobileSyncPush?: (patch: {
+    username?: string;
+    creds?: unknown;
+    tagBook?: unknown;
+    localFolder?: { path: string; name: string } | null;
+  }) => Promise<{ ok?: boolean; vault?: MobileVaultSummary }>;
   mediaFallback?: (url: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   localPlayUrl?: (filePath: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   saveQueue?: (cards: unknown) => Promise<{ ok?: boolean }>;
@@ -131,8 +182,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.63";
-export const APP_BUILD = "303";
+export const APP_VERSION = "8.64";
+export const APP_BUILD = "304";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;

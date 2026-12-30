@@ -161,6 +161,7 @@ import { pikpakAbout, pikpakBeginUpload, pikpakCopy, pikpakList, pikpakMkdir, pi
 import { forgetThumb, keepCloudThumbs, loadThumb, peekThumb, recallThumb, rememberThumbNames, reviveThumb, storeThumbData, thumbIdForName, thumbRevived } from "@/lib/thumb-cache";
 import { patchCachedName, readCachedCloudFiles, readCachedListAhead, readLocalList, writeCachedList, writeLocalList } from "@/lib/list-cache";
 import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShellUpdate, desktopWarm } from "@/lib/desktop";
+import { isMobileGateway, mobileLocalBridge, pushMobileTagSync, subscribeMobileGateway, syncDesktopVaultToMobile } from "@/lib/mobile-client";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { clearLinkCaches, invalidateCloudLinks, invalidateOnlineStream, prefetchCloudLink, prefetchOnlineLink, resolveCloudLink, resolveOnlineLink, setCachedCloudLinks } from "@/lib/pikpak/link-cache";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
@@ -282,8 +283,23 @@ function parentDir(filePath) {
 	return text.slice(0, cut);
 }
 
+function localBridge() {
+	return desktopBridge() ?? mobileLocalBridge();
+}
+
+function savedLocalRoot(downloads) {
+	const saved = downloads?.readDownloadPath?.();
+	if (saved?.path) return saved;
+	const remote = mobileLocalBridge();
+	if (remote) return { path: "__mobile_local__", name: remote.localFolderName || "電腦本地" };
+	return null;
+}
+
 function localImageUrl(file) {
 	const version = `${file?.size || 0}-${file?.modifiedTime || ""}`;
+	if (isMobileGateway()) {
+		return `/api/mobile/local/image?p=${encodeURIComponent(file.localPath)}&v=${encodeURIComponent(version)}`;
+	}
 	return withAppPrefix(`/api/local-image?p=${encodeURIComponent(file.localPath)}&v=${encodeURIComponent(version)}`);
 }
 
@@ -505,6 +521,17 @@ export function Library() {
 	const [draft, setDraft] = useState("");
 	const [folderDraft, setFolderDraft] = useState(null);
 	const [tagBook, setTagBook] = useState(() => readTagBook());
+	useEffect(() => {
+		const onTagsSynced = () => setTagBook(readTagBook());
+		window.addEventListener("phoenix:tags-synced", onTagsSynced);
+		const unsub = subscribeMobileGateway(() => {
+			setTagBook(readTagBook());
+		});
+		return () => {
+			window.removeEventListener("phoenix:tags-synced", onTagsSynced);
+			unsub();
+		};
+	}, []);
 	const [pullingAv, setPullingAv] = useState(false);
 	const [tagTypeId, setTagTypeId] = useState("");
 	const [pickedTags, setPickedTags] = useState([]);
@@ -787,7 +814,7 @@ export function Library() {
 	cardSizeRef.current = cardSize;
 	const moreLocal = useCallback(async () => {
 		const page = localPage.current;
-		const listDir = desktopBridge()?.listDir;
+		const listDir = localBridge()?.listDir;
 		if (!page || page.done || page.busy || !listDir) return;
 		page.busy = true;
 		let chained = false;
@@ -847,9 +874,9 @@ export function Library() {
 	const fillHomeLocal = useCallback(async (gen) => {
 		try {
 			const downloads = await loadDownloads();
-			const saved = downloads.readDownloadPath();
+			const saved = savedLocalRoot(downloads);
 			if (saved?.path) localRootPath.current = saved.path;
-			const listDir = desktopBridge()?.listDir;
+			const listDir = localBridge()?.listDir;
 			if (saved && listDir) {
 				const queue = [""];
 				const seen = new Set();
@@ -1357,9 +1384,9 @@ export function Library() {
 			}
 			setError("");
 			const downloads = await loadDownloads();
-			const saved = downloads.readDownloadPath();
+			const saved = savedLocalRoot(downloads);
 			if (saved?.path) localRootPath.current = saved.path;
-			const listDir = desktopBridge()?.listDir;
+			const listDir = localBridge()?.listDir;
 			if (saved && listDir) {
 				const relative = localAt === "local-root" ? "" : localAt.slice("local-root/".length);
 				const cacheKey = `disk:${saved.path}:${relative}:${sort}`;
@@ -1786,6 +1813,8 @@ export function Library() {
 				if (book !== latest) {
 					writeTagBook(book);
 					setTagBook(book);
+					if (desktopBridge()) void syncDesktopVaultToMobile();
+					else if (isMobileGateway()) void pushMobileTagSync(book);
 				}
 			}).catch(() => undefined);
 		}, 1500);
@@ -2395,13 +2424,13 @@ export function Library() {
 		if (window.matchMedia("(max-width: 1023px)").matches) setNavOpen(false);
 		try {
 			const downloads = await loadDownloads();
-			let saved = downloads.readDownloadPath();
+			let saved = savedLocalRoot(downloads);
 			if (!saved && desktopBridge()?.pickFolder) {
 				const picked = await downloads.chooseDownloadPlace();
 				if (!picked?.path) return;
 				saved = picked;
 			}
-			if (saved && desktopBridge()?.listDir) {
+			if (saved && localBridge()?.listDir) {
 				setLocalNeedsGrant(false);
 				setLocalCrumbs([{
 					id: "local-root",
@@ -2987,8 +3016,8 @@ export function Library() {
 	}
 	async function makeLocalFolder(name) {
 		const downloads = await loadDownloads();
-		const saved = downloads.readDownloadPath();
-		const mkdir = desktopBridge()?.mkdir;
+		const saved = savedLocalRoot(downloads);
+		const mkdir = localBridge()?.mkdir;
 		if (saved?.path && mkdir) {
 			const relative = localAt === "local-root" ? name : `${localAt.slice("local-root/".length)}/${name}`;
 			setBusy(true);
@@ -3056,6 +3085,8 @@ export function Library() {
 	function saveTags(next) {
 		writeTagBook(next);
 		setTagBook(next);
+		if (desktopBridge()) void syncDesktopVaultToMobile();
+		else if (isMobileGateway()) void pushMobileTagSync(next);
 		if (view === "tags") setFiles((current) => reuseThumbs(filmsAsFiles(next, tagShelf), current));
 	}
 	function avTagNames(tags, labelOf) {
@@ -3209,8 +3240,8 @@ export function Library() {
 		async function walkLocal(dir, depth) {
 			if (depth > 8 || out.length >= 800) return;
 			const downloads = await loadDownloads();
-			const listDir = desktopBridge()?.listDir;
-			const saved = localRootPath.current || downloads.readDownloadPath()?.path || "";
+			const listDir = localBridge()?.listDir;
+			const saved = localRootPath.current || savedLocalRoot(downloads)?.path || "";
 			if (listDir && saved) {
 				const relative = !dir?.id || dir.id === "local-root" ? "" : String(dir.id).replace(/^local-root\//, "");
 				let offset = 0;
@@ -3579,6 +3610,23 @@ export function Library() {
 				...picturePayload()
 			});
 			setNote(local?.ok ? "" : local?.message || "沒有打開。");
+			return;
+		}
+		if (file.localPath && mobileLocalBridge()) {
+			const opened = await mobileLocalBridge().localPlayUrl(file.localPath);
+			if (!opened?.ok || !opened.url) {
+				setNote("沒有打開這支電腦本地影片。");
+				return;
+			}
+			if (where === "page") {
+				showPagePlayer(file, opened.url);
+				return;
+			}
+			setWebPlay({
+				items: [{ url: opened.url, title: file.name, blob: false }],
+				index: 0
+			});
+			setNote("");
 			return;
 		}
 		if (file.localFile) {
@@ -4283,8 +4331,8 @@ export function Library() {
 					void (async () => {
 						const gotPaths = new Set();
 						try {
-							const bridge = desktopBridge();
-							if (bridge?.thumbs && directory) {
+							const bridge = localBridge();
+							if (bridge?.thumbs && (directory || isMobileGateway())) {
 								const done = await bridge.thumbs({
 									directory,
 									files: batch.map((item) => ({ path: item.localPath, size: item.size, modifiedTime: item.modifiedTime }))
@@ -4891,7 +4939,7 @@ export function Library() {
 									if (desktopBridge()?.pickFolder && !downloads.readDownloadPath()) {
 										const picked = await downloads.chooseDownloadPlace();
 										if (!picked?.path) return;
-									} else if (!desktopBridge()?.listDir) {
+									} else if (!localBridge()?.listDir) {
 										const handle = await downloads.grantDownloadDir(true);
 										if (!handle) return;
 										localRootRef.current = handle;

@@ -20,6 +20,15 @@ const { startMediaProxy, stopMediaProxy, mediaFallback, localPlayUrl, registerTh
 const { readOnline, readMore, resolveOne } = require("./online.cjs");
 const { readDiscoverPage, readLtx } = require("./discover.cjs");
 const { openGrokTunnel, stopGrokTunnel } = require("./tunnel.cjs");
+const {
+  initMobileGateway,
+  setMobileAccess,
+  getMobileStatus,
+  issueMobilePairTicket,
+  revokeMobileSessions,
+  syncMobileVault,
+  stopMobileGateway,
+} = require("./mobile-gateway.cjs");
 
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -314,6 +323,9 @@ if (!gotLock) {
       media: Boolean(media.ok),
     });
     createWindow();
+    if (local.ok) {
+      void initMobileGateway(userData).catch(() => undefined);
+    }
     setTimeout(() => {
       if (quitting) return;
       void (async () => {
@@ -330,6 +342,7 @@ if (!gotLock) {
               if (quitting) throw new Error("已取消更新。");
               if (stopped) return;
               stopped = true;
+              stopMobileGateway();
               await stopLocalService();
               stopMediaProxy();
             },
@@ -429,6 +442,7 @@ let quitting = false;
 function shutDown() {
   if (quitting) return;
   quitting = true;
+  try { stopMobileGateway(); } catch { /* 手機通道沒開 */ }
   try { stopGrokTunnel(); } catch { /* 通道沒開 */ }
   try { stopLocalService(); } catch { /* 本機服務已停 */ }
   try { stopMediaProxy(); } catch { /* 媒體代理已停 */ }
@@ -445,6 +459,11 @@ app.on("window-all-closed", () => {
 });
 
 ipcMain.handle("pianxia:grok-tunnel", () => openGrokTunnel(app.getPath("userData")));
+ipcMain.handle("pianxia:mobile-status", () => getMobileStatus(app.getPath("userData")));
+ipcMain.handle("pianxia:mobile-set", (_event, patch) => setMobileAccess(app.getPath("userData"), patch || {}));
+ipcMain.handle("pianxia:mobile-pair-ticket", () => issueMobilePairTicket(app.getPath("userData")));
+ipcMain.handle("pianxia:mobile-revoke", (_event, body) => revokeMobileSessions(app.getPath("userData"), body || {}));
+ipcMain.handle("pianxia:mobile-sync-push", (_event, patch) => syncMobileVault(app.getPath("userData"), patch || {}));
 
 ipcMain.handle("pianxia:home", (_event, url) => {
   const judged = classifyHome(url);
@@ -498,6 +517,7 @@ ipcMain.handle("pianxia:update", async (event, body) => {
   const beforeApply = async () => {
     if (stopped) return;
     stopped = true;
+    stopMobileGateway();
     await stopLocalService();
     stopMediaProxy();
   };

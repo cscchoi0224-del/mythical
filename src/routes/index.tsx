@@ -1,7 +1,9 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { desktopBridge } from "@/lib/desktop";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import { useMist } from "@/lib/mist/store";
+import { bootstrapMobileGateway, syncDesktopVaultToMobile } from "@/lib/mobile-client";
 import { withAppPrefix } from "@/lib/prefix";
 import { useRealm } from "@/lib/realm";
 import { installSideRouter } from "@/lib/side-buttons";
@@ -183,6 +185,16 @@ function MythicalApp() {
   const realm = useRealm((s) => s.realm);
   const { shown, leaving } = useRealmFade(realm);
   const theme = useShelf((s) => s.theme);
+  const shelfCreds = useShelf((s) => s.creds);
+  const shelfUser = useShelf((s) => s.username);
+
+  useEffect(() => {
+    if (desktopBridge()) {
+      void syncDesktopVaultToMobile();
+      return;
+    }
+    void bootstrapMobileGateway();
+  }, [shelfCreds, shelfUser]);
 
   useEffect(() => {
     const onStore = (event: StorageEvent) => {
