@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.60.zip"
-BASE_ASSET = "Mythical-Windows-8.59.zip"
-TAG = "v8.60"
-BASE_TAG = "v8.59"
+ASSET = "Mythical-Windows-8.61.zip"
+BASE_ASSET = "Mythical-Windows-8.60.zip"
+TAG = "v8.61"
+BASE_TAG = "v8.60"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,11 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.60\n修正設定開關列與分享抽屜遮罩誤觸為整塊按鈕的問題：\n"
-                "1. Chimera 設定開關（`settings-hub.tsx`）：「緊湊列表」與「訊息預覽」改為一般列容器，僅右側開關本身為可點擊按鈕（`role=switch`），不再將整行高亮或縮放為巨型按鈕。\n"
-                "2. 分享抽屜左側遮罩（`LibraryDialogs.tsx`）：將左側半透明遮罩由 `<button>` 改為一般 `<div>`，保留點擊關閉功能同時消除整塊左側區域被套用按鈕樣式與手型游標的問題。\n",
+                "8.61\n將側邊欄頂部 Phoenix／Chimera 切換膠囊還原為單一 Logo 顯示：\n"
+                "1. 單一領域標誌（`realm-switch.tsx`）：在 Phoenix 頁面只顯示 Phoenix Logo 與名稱，在 Chimera 頁面只顯示 Chimera Logo 與名稱，版面更簡潔一致。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.60", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.61", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
