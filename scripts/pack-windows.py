@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.48.zip"
-BASE_ASSET = "Mythical-Windows-8.47.zip"
-TAG = "v8.48"
-BASE_TAG = "v8.47"
+ASSET = "Mythical-Windows-8.49.zip"
+BASE_ASSET = "Mythical-Windows-8.48.zip"
+TAG = "v8.49"
+BASE_TAG = "v8.48"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.48\n新增支援 NVIDIA HDR（RGB MAIN）的 ArtCNN 與 Anime4K GPU 超分：\n1. 新增 ArtCNN_C4F16_MAIN.glsl（//!HOOK MAIN），在開啟 NVIDIA HDR 時可直接於 10-bit RGB PQ 畫面跑 FP16 神經網路 2x 超分，徹底避開 d3d11vpp 同步超分瓶頸。\n2. 開啟 NVIDIA HDR 時亦開放無高光裁切版 Anime4K（自動跳過 Clamp_Highlights），並保留縮放算法，可搭配 SVP＋NVIDIA HDR 順暢拉升至 4K。\n",
+                "8.49\n畫質增強新增 ArtCNN 去噪銳化（C4F32 DS）與 HDR 相容 CAS 銳化選項：\n1. 著色器新增「ArtCNN 去噪銳化（C4F32 DS）」（含 SDR 與 NVIDIA HDR 專用 MAIN 版），針對壓縮 1080p 影片提供更強的去塊去噪與細節銳化。\n2. 銳化新增「CAS 銳化（HDR 相容）」並支援四段強度調節，可在 NVIDIA HDR 10-bit PQ 管線下安全增強畫面立體感。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.48", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.49", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -140,6 +140,18 @@ function adaptiveFile(level) {
   return dest.replace(/\\/g, "/");
 }
 
+function casFile(level) {
+  const file = path.join(__dirname, "shaders", "cas-hdr.glsl");
+  if (!fs.existsSync(file)) return "";
+  const strength = pick(level, ["0.35", "0.60", "0.80", "1.00"]);
+  const dest = path.join(os.tmpdir(), `phoenix-cas-${strength}.glsl`);
+  if (!fs.existsSync(dest)) {
+    const src = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(dest, src.replace(/#define SHARPENING\s+[0-9.]+/, `#define SHARPENING ${strength}`));
+  }
+  return dest.replace(/\\/g, "/");
+}
+
 function shaderFiles(body) {
   if (!wantPicture(body)) return [];
   const hdr = wantNvidiaHdr(body);
@@ -150,12 +162,19 @@ function shaderFiles(body) {
   if (hdr) {
     const hdrGroups = {
       artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
+      "artcnn-ds": ["ArtCNN_C4F32_DS_MAIN.glsl"],
       anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     };
-    return resolve(hdrGroups[body?.shader] || []);
+    const names = [...(hdrGroups[body?.shader] || [])];
+    if (body?.sharpen === "cas") {
+      const file = casFile(body.sharpenLevel);
+      if (file) names.push(file);
+    }
+    return resolve(names);
   }
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
+    "artcnn-ds": ["ArtCNN_C4F32_DS.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     krig: ["KrigBilateral.glsl"],
     cfl: ["CfL_Prediction.glsl"],
@@ -166,7 +185,10 @@ function shaderFiles(body) {
   if (body.denoise === "nlmeans-lite") names.push("nlmeans_light.glsl");
   if (body.scale === "nnedi3") names.push("nnedi3-nns32-win8x6.hook");
   names.push(...(groups[body.shader] || []));
-  if (body.sharpen === "adaptive-sharpen") {
+  if (body.sharpen === "cas") {
+    const file = casFile(body.sharpenLevel);
+    if (file) names.push(file);
+  } else if (body.sharpen === "adaptive-sharpen") {
     const file = adaptiveFile(body.sharpenLevel);
     if (file) names.push(file);
   }
@@ -543,9 +565,13 @@ function svpShaderFiles(body) {
   if (hdr) {
     const hdrGroups = {
       artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
+      "artcnn-ds": ["ArtCNN_C4F32_DS_MAIN.glsl"],
       anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     };
     for (const name of hdrGroups[body?.shader] || []) pushFile(name);
+    if (body?.sharpen === "cas") {
+      pushFile(casFile(body.sharpenLevel) || "cas-hdr.glsl");
+    }
     return files;
   }
   const deband = body?.deband;
@@ -554,10 +580,13 @@ function svpShaderFiles(body) {
   }
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
+    "artcnn-ds": ["ArtCNN_C4F32_DS.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
   };
   for (const name of groups[body?.shader] || []) pushFile(name);
-  if (body?.sharpen === "adaptive-sharpen" || body?.sharpen === "adaptive" || body?.sharpen === "unsharp") {
+  if (body?.sharpen === "cas") {
+    pushFile(casFile(body.sharpenLevel) || "cas-hdr.glsl");
+  } else if (body?.sharpen === "adaptive-sharpen" || body?.sharpen === "adaptive" || body?.sharpen === "unsharp") {
     pushFile(adaptiveFile(body.sharpenLevel) || "adaptive-sharpen.glsl");
   }
   return files;

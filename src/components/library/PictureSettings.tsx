@@ -17,6 +17,7 @@ const DEBAND_OPTIONS: [PictureProfile["deband"], string][] = [
 
 const SHARPEN_OPTIONS: [PictureProfile["sharpen"], string][] = [
   ["off", "關閉"],
+  ["cas", "CAS 銳化（HDR 相容）"],
   ["adaptive-sharpen", "自適應銳化（GLSL）"],
   ["adaptive", "輕柔銳化"],
   ["unsharp", "標準銳化"],
@@ -32,6 +33,7 @@ const DENOISE_OPTIONS: [PictureProfile["denoise"], string][] = [
 const SHADER_OPTIONS: [PictureProfile["shader"], string][] = [
   ["off", "關閉"],
   ["artcnn", "ArtCNN 寫實增強"],
+  ["artcnn-ds", "ArtCNN 去噪銳化（C4F32 DS）"],
   ["anime4k", "Anime4K 動漫增強"],
   ["light", "輕度內建銳化"],
   ["strong", "強力內建銳化"],

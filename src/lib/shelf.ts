@@ -48,7 +48,7 @@ export type PictureProfile = {
   dlssNetwork: "a" | "b";
   dlssMask: boolean;
   fullscreen: boolean;
-  sharpen: "off" | "unsharp" | "adaptive" | "adaptive-sharpen";
+  sharpen: "off" | "cas" | "unsharp" | "adaptive" | "adaptive-sharpen";
   sharpenLevel: Level;
   denoise: "off" | "hqdn3d" | "anime4k" | "nlmeans" | "nlmeans-lite";
   denoiseLevel: Level;
@@ -59,7 +59,7 @@ export type PictureProfile = {
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
   scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
-  shader: "off" | "light" | "strong" | Level | "artcnn" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
+  shader: "off" | "light" | "strong" | Level | "artcnn" | "artcnn-ds" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
 };
 
 type Shelf = {
@@ -85,7 +85,7 @@ type Shelf = {
   dlssNetwork: "a" | "b";
   dlssMask: boolean;
   fullscreen: boolean;
-  sharpen: "off" | "unsharp" | "adaptive" | "adaptive-sharpen";
+  sharpen: "off" | "cas" | "unsharp" | "adaptive" | "adaptive-sharpen";
   sharpenLevel: Level;
   denoise: "off" | "hqdn3d" | "anime4k" | "nlmeans" | "nlmeans-lite";
   denoiseLevel: Level;
@@ -96,7 +96,7 @@ type Shelf = {
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
   scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
-  shader: "off" | "light" | "strong" | Level | "artcnn" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
+  shader: "off" | "light" | "strong" | Level | "artcnn" | "artcnn-ds" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
   pictureProfiles: PictureProfile[];
   activePicture: string;
   saveFolder: { id: string; name: string } | null;
