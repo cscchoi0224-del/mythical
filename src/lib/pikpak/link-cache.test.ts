@@ -264,7 +264,7 @@ test("mpv sendCmds serializes concurrent command batches without clobbering cmd/
   }
 });
 
-test("mpv SVP + NVIDIA HDR emits target-colorspace-hint=yes, decouples SR from HDR, and respects pictureEnabled and shader controls", async () => {
+test("mpv SVP + NVIDIA HDR emits target-colorspace-hint=auto, decouples SR from HDR, and respects pictureEnabled and shader controls", async () => {
   const { picturePayloadFrom } = await import("../shelf.ts");
   const baseState = {
     pictureEnabled: true,
@@ -302,12 +302,14 @@ test("mpv SVP + NVIDIA HDR emits target-colorspace-hint=yes, decouples SR from H
   const svpHdrArgs: string[] = mpv.svpPlayArgs(hdrPayload, "/tmp/test.m3u");
   const svpHdrIdleArgs: string[] = mpv.svpIdleArgs(hdrPayload);
   for (const args of [svpHdrArgs, svpHdrIdleArgs]) {
-    assert.ok(args.includes("--target-colorspace-hint=yes"), "SVP + NVIDIA HDR must enable target-colorspace-hint=yes");
+    assert.ok(args.includes("--target-colorspace-hint=auto"), "SVP + NVIDIA HDR must enable target-colorspace-hint=auto");
+    assert.ok(args.includes("--inverse-tone-mapping=no"), "SVP + NVIDIA HDR must disable libplacebo inverse-tone-mapping");
     assert.ok(args.some((arg) => arg.startsWith("--script-opts=") && arg.includes("phoenix-sr-on=yes") && arg.includes("phoenix-sr-hdr=yes") && arg.includes("phoenix-sr-hold=yes")));
-    assert.ok(args.some((arg) => arg.includes("hdeband.glsl")), "deband=mid should include hdeband.glsl in SVP mode");
+    assert.ok(!args.some((arg) => arg.startsWith("--glsl-shader=")), "NVIDIA HDR should skip SDR-clamping GLSL shaders");
   }
   const svpHdrRuntime: string[][] = mpv.runtimeList(hdrPayload, true);
-  assert.ok(svpHdrRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "target-colorspace-hint" && cmd[2] === "yes"));
+  assert.ok(svpHdrRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "target-colorspace-hint" && cmd[2] === "auto"));
+  assert.ok(svpHdrRuntime.some((cmd) => cmd[0] === "set" && cmd[1] === "inverse-tone-mapping" && cmd[2] === "no"));
   assert.ok(svpHdrRuntime.some((cmd) => cmd[0] === "script-message" && cmd[1] === "phoenix-sr" && cmd[2] === "yes" && cmd[3] === "yes" && cmd[4] === "yes"));
 
   // HDR-only (NVIDIA SR disabled) must NOT force phoenix-sr-on=yes or scaling-mode=nvidia
@@ -332,8 +334,11 @@ test("mpv SVP + NVIDIA HDR emits target-colorspace-hint=yes, decouples SR from H
   assert.ok(svpRawArgs.includes("--target-colorspace-hint=no"));
   assert.ok(!svpRawArgs.some((arg) => arg.startsWith("--glsl-shader=")));
 
-  // Custom SVP shaders: deband=off + shader=artcnn + sharpen=adaptive-sharpen
-  const artShaders: string[] = mpv.svpShaderFiles({ ...baseState, deband: "off", shader: "artcnn", sharpen: "adaptive-sharpen" });
+  // Custom SVP shaders (with NVIDIA HDR off): deband=mid includes hdeband; deband=off + artcnn + adaptive-sharpen loads custom shaders
+  const sdrState = { ...baseState, nvidiaHdr: false };
+  const sdrDebandArgs: string[] = mpv.svpPlayArgs(picturePayloadFrom(sdrState), "/tmp/test.m3u");
+  assert.ok(sdrDebandArgs.some((arg) => arg.includes("hdeband.glsl")), "deband=mid should include hdeband.glsl in SDR SVP mode");
+  const artShaders: string[] = mpv.svpShaderFiles({ ...sdrState, deband: "off", shader: "artcnn", sharpen: "adaptive-sharpen" });
   assert.ok(!artShaders.some((file) => file.endsWith("hdeband.glsl")));
   assert.ok(artShaders.some((file) => file.endsWith("ArtCNN_C4F16.glsl")));
   assert.ok(artShaders.some((file) => file.includes("adaptive")));
