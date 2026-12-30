@@ -141,7 +141,19 @@ function adaptiveFile(level) {
 }
 
 function shaderFiles(body) {
-  if (!wantPicture(body) || wantNvidiaHdr(body)) return [];
+  if (!wantPicture(body)) return [];
+  const hdr = wantNvidiaHdr(body);
+  const dir = path.join(__dirname, "shaders");
+  const resolve = (names) => names
+    .map((name) => (name.includes("/") || name.includes("\\") ? name : path.join(dir, name).replace(/\\/g, "/")))
+    .filter((file) => fs.existsSync(file));
+  if (hdr) {
+    const hdrGroups = {
+      artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
+      anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
+    };
+    return resolve(hdrGroups[body?.shader] || []);
+  }
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
@@ -158,8 +170,7 @@ function shaderFiles(body) {
     const file = adaptiveFile(body.sharpenLevel);
     if (file) names.push(file);
   }
-  const dir = path.join(__dirname, "shaders");
-  return names.map((name) => (name.includes("/") || name.includes("\\") ? name : path.join(dir, name).replace(/\\/g, "/"))).filter((file) => fs.existsSync(file));
+  return resolve(names);
 }
 
 function shaderAmount(shader) {
@@ -520,7 +531,8 @@ function cmdPaths() {
 }
 
 function svpShaderFiles(body) {
-  if (!wantPicture(body) || wantNvidiaHdr(body)) return [];
+  if (!wantPicture(body)) return [];
+  const hdr = wantNvidiaHdr(body);
   const dir = path.join(__dirname, "shaders");
   const files = [];
   const pushFile = (entry) => {
@@ -528,6 +540,14 @@ function svpShaderFiles(body) {
     const resolved = entry.includes("/") || entry.includes("\\") ? entry : path.join(dir, entry).replace(/\\/g, "/");
     if (fs.existsSync(resolved) && !files.includes(resolved)) files.push(resolved);
   };
+  if (hdr) {
+    const hdrGroups = {
+      artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
+      anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
+    };
+    for (const name of hdrGroups[body?.shader] || []) pushFile(name);
+    return files;
+  }
   const deband = body?.deband;
   if (deband === undefined ? true : deband !== "off") {
     pushFile("hdeband.glsl");

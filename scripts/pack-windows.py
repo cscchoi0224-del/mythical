@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.47.zip"
-BASE_ASSET = "Mythical-Windows-8.46.zip"
-TAG = "v8.47"
-BASE_TAG = "v8.46"
+ASSET = "Mythical-Windows-8.48.zip"
+BASE_ASSET = "Mythical-Windows-8.47.zip"
+TAG = "v8.48"
+BASE_TAG = "v8.47"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.47\n修正 2K／1080p／720p 超分＋NVIDIA HDR 持續閃爍紫色畫面的問題：\n1. 修正 phoenix-sr.lua 比對 scale 參數時因字串（2 vs 2.000000）不一致而每 0.25 秒無限重建 d3d11vpp 濾鏡鏈的 Bug，改用數值容差比對。\n",
+                "8.48\n新增支援 NVIDIA HDR（RGB MAIN）的 ArtCNN 與 Anime4K GPU 超分：\n1. 新增 ArtCNN_C4F16_MAIN.glsl（//!HOOK MAIN），在開啟 NVIDIA HDR 時可直接於 10-bit RGB PQ 畫面跑 FP16 神經網路 2x 超分，徹底避開 d3d11vpp 同步超分瓶頸。\n2. 開啟 NVIDIA HDR 時亦開放無高光裁切版 Anime4K（自動跳過 Clamp_Highlights），並保留縮放算法，可搭配 SVP＋NVIDIA HDR 順暢拉升至 4K。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.47", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.48", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

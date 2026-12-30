@@ -342,6 +342,13 @@ test("mpv SVP + NVIDIA HDR emits target-colorspace-hint=auto, decouples SR from 
   assert.ok(!artShaders.some((file) => file.endsWith("hdeband.glsl")));
   assert.ok(artShaders.some((file) => file.endsWith("ArtCNN_C4F16.glsl")));
   assert.ok(artShaders.some((file) => file.includes("adaptive")));
+
+  // HDR-safe MAIN upscalers: ArtCNN loads ArtCNN_C4F16_MAIN.glsl; Anime4K omits Clamp_Highlights
+  const hdrArtShaders: string[] = mpv.svpShaderFiles({ ...baseState, nvidiaSr: false, nvidiaHdr: true, shader: "artcnn", sharpen: "adaptive-sharpen" });
+  assert.deepEqual(hdrArtShaders.map((f) => f.split("/").pop()), ["ArtCNN_C4F16_MAIN.glsl"]);
+  const hdrAnimeShaders: string[] = mpv.svpShaderFiles({ ...baseState, nvidiaSr: false, nvidiaHdr: true, shader: "anime4k" });
+  assert.ok(!hdrAnimeShaders.some((file) => file.includes("Clamp_Highlights")));
+  assert.ok(hdrAnimeShaders.some((file) => file.endsWith("Anime4K_Upscale_CNN_x2_M.glsl")));
 });
 
 
