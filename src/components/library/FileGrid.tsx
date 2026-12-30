@@ -401,7 +401,7 @@ export const FileGrid = memo(function FileGrid({
   const indexes: number[] = [];
   for (let index = start; index < end; index += 1) indexes.push(index);
   return (
-    <div className="relative h-0 min-h-0 w-full flex-1">
+    <div className="lane-mask relative h-0 min-h-0 w-full flex-1">
       <div
         ref={setParent}
         className="lane absolute inset-0 overflow-y-auto overscroll-contain"
@@ -409,6 +409,7 @@ export const FileGrid = memo(function FileGrid({
         onPointerLeave={clearGlow}
         onScroll={(event) => {
           const node = event.currentTarget;
+          node.parentElement?.classList.toggle("is-scrolled", node.scrollTop > 2);
           markScrolling(node);
           noteScroll(node);
           noteSpeed(node);

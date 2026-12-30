@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@property --lane-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @theme {
   --font-sans: "Noto Sans TC", "PingFang TC", sans-serif;
   --font-display: "Noto Serif TC", "Songti TC", serif;
@@ -823,6 +829,27 @@ html[data-theme="light"] {
 
   .lane {
     overflow-anchor: none;
+  }
+  .lane-mask,
+  .discover-body {
+    --lane-fade: 0px;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgb(0 0 0 / 0.52) calc(var(--lane-fade) * 0.45),
+      #000 var(--lane-fade)
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgb(0 0 0 / 0.52) calc(var(--lane-fade) * 0.45),
+      #000 var(--lane-fade)
+    );
+    transition: --lane-fade 180ms var(--ease-out-expo);
+  }
+  .lane-mask.is-scrolled,
+  .discover-body.is-scrolled {
+    --lane-fade: 34px;
   }
   .shelf-grid {
     display: grid;

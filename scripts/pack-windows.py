@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.55.zip"
-BASE_ASSET = "Mythical-Windows-8.54.zip"
-TAG = "v8.55"
-BASE_TAG = "v8.54"
+ASSET = "Mythical-Windows-8.56.zip"
+BASE_ASSET = "Mythical-Windows-8.55.zip"
+TAG = "v8.56"
+BASE_TAG = "v8.55"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,14 +141,13 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.55\n升級 4K 原生高解析度「動態丁達爾光線」背景並全面針對 4K 高刷流暢度優化：\n"
-                "1. 原生 4K 超清體積光束素材：以 64 位元浮點光學算圖搭配三角分布抗色帶抖動（TPDF Dithering），重新生成 `3840×2160`（4K UHD）主光束（`tyndall.avif`，僅 77 KB）與 `2560×1440`（2.5K QHD）次層交錯光束（`tyndall-drift.avif`，僅 31 KB），徹底告別舊版 1600×900 拉伸 1.5 倍產生的糊化與色帶。\n"
-                "2. 雙層自然緩慢流動光線：以 26 秒與 39 秒互質雙週期反向微擺、緩慢平移與呼吸明暗，讓單獨光柱呈現真實電影感交錯明滅效果。\n"
-                "3. Windows 頂部視窗列與主頁／設定頁無縫同步：透過系統時鐘相位鎖定（`--tyndall-delay-a` / `--tyndall-delay-b`）與完全一致的視窗座標投影，讓光線跨越頂部瀏覽器列與片庫交界完全零錯位。\n"
-                "4. 4K 高刷零掉幀保護：全程僅動 GPU 合成層 `transform` 與 `opacity`（不觸發 `background-position` 重繪、無 `mix-blend-mode`、無 `filter: blur`），加上 `contain: strict` 與視窗隱藏／最小化自動暫停（`visibilitychange`），並保留 `prefers-reduced-motion` 靜態 4K 降級。\n",
+                "8.56\n為片庫與探索頁滾動頂緣加入 GPU 合成透明羽化過渡，消除檔案卡片與頂部欄之間的生硬切斷：\n"
+                "1. 頂部透明羽化遮罩（`mask-image`）：使用純 CSS `@property --lane-fade` + `mask-image` 漸層遮罩，讓捲動經過頂部欄的影片與資料夾卡片在 34px 內平滑淡出，完全不遮擋底下的 4K 動態丁達爾光線。\n"
+                "2. 頂端防誤傷與順滑進出：未滾動時（`scrollTop <= 2`）遮罩自動收合為 `0px`，確保最頂端第一排卡片 100% 銳利清晰；一開始往下捲動即以 `180ms` 阻尼曲線平滑展開羽化。\n"
+                "3. 雙頁同步套用與 4K 高刷流暢度：同時覆蓋片庫（`.lane-mask`）與探索頁（`.discover-body`），僅在滾動容器外層做單次 GPU alpha 合成，零 React 重繪、零重排。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.55", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.56", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -583,6 +583,7 @@ export const DiscoverPage = memo(function DiscoverPage({
     });
   }, [clearGlow]);
   const handleDiscoverScroll = useCallback((node: HTMLElement) => {
+    node.classList.toggle("is-scrolled", node.scrollTop > 2);
     const state = scrollPauseRef.current;
     if (!state.active) {
       state.active = true;
