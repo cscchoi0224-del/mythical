@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.61.zip"
-BASE_ASSET = "Mythical-Windows-8.60.zip"
-TAG = "v8.61"
-BASE_TAG = "v8.60"
+ASSET = "Mythical-Windows-8.62.zip"
+BASE_ASSET = "Mythical-Windows-8.61.zip"
+TAG = "v8.62"
+BASE_TAG = "v8.61"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,11 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.61\n將側邊欄頂部 Phoenix／Chimera 切換膠囊還原為單一 Logo 顯示：\n"
-                "1. 單一領域標誌（`realm-switch.tsx`）：在 Phoenix 頁面只顯示 Phoenix Logo 與名稱，在 Chimera 頁面只顯示 Chimera Logo 與名稱，版面更簡潔一致。\n",
+                "8.62\n將設定頁的「連接 Grok」按鈕改為「AI 助理」，支援連接多種 AI 助理（包含 Gemini）：\n"
+                "1. 設定頁按鈕改名（`settings-panel.tsx`）：「連接 Grok」改為「AI 助理」。\n"
+                "2. 多 AI 助理 MCP 連接面板（`ai-assistant-link.tsx`）：支援 Gemini（Gemini CLI / Antigravity）、Grok、Claude（網頁版 / Desktop / Claude Code）、ChatGPT 及通用 Streamable HTTP MCP 客戶端（Cursor / VS Code / Windsurf / Cherry Studio），內建一鍵複製設定檔與本機／公開網址切換。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.61", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.62", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

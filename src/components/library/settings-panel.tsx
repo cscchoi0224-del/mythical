@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, HardDrive, KeyRound, LogOut } from "lucide-react";
+import { FolderOpen, HardDrive, LogOut, Sparkles } from "lucide-react";
 import { AiSubtitleSetting } from "@/components/library/AiSubtitleSheet";
-import { GrokLink } from "@/components/library/grok-link";
+import { AiAssistantLink } from "@/components/library/ai-assistant-link";
 import { PictureSettings } from "@/components/library/PictureSettings";
 import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
 import { chooseDownloadPlace, clearDownloadDir, clearDownloadPath, readDownloadDir, readDownloadPath } from "@/lib/download-manager";
@@ -180,7 +180,7 @@ export function Settings({
   const logout = useShelf((s) => s.logout);
 
   const [downloadDir, setDownloadDir] = useState("");
-  const [grokOpen, setGrokOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [fetchedQuota, setFetchedQuota] = useState<QuotaInfo | null>(null);
   const themeSlider = useSlidingIndicator(theme);
 
@@ -241,11 +241,11 @@ export function Settings({
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setGrokOpen((value) => !value)}
-              className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold ${grokOpen ? "glass-select text-brass" : "border border-line bg-ink/60 text-ivory"}`}
+              onClick={() => setAssistantOpen((value) => !value)}
+              className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold ${assistantOpen ? "glass-select text-brass" : "border border-line bg-ink/60 text-ivory"}`}
             >
-              <KeyRound className="size-3.5 text-brass" />
-              連接 Grok
+              <Sparkles className="size-3.5 text-brass" />
+              AI 助理
             </button>
             <button
               type="button"
@@ -261,7 +261,7 @@ export function Settings({
           </div>
         </div>
 
-        {grokOpen ? <GrokLink open={grokOpen} onOpenChange={setGrokOpen} hideTrigger /> : null}
+        {assistantOpen ? <AiAssistantLink open={assistantOpen} onOpenChange={setAssistantOpen} hideTrigger /> : null}
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">

@@ -42,7 +42,7 @@ export const Route = createFileRoute("/api/uploads/completed")({
           creds = link?.creds ?? null;
         }
         if (!creds) {
-          return Response.json({ ok: false, message: "需要通行碼。請在 Phoenix 的官網 Grok 裡產生，再用 Authorization: Bearer 帶上。" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+          return Response.json({ ok: false, message: "需要通行碼。請在 Phoenix 設定的「AI 助理」裡產生，再用 Authorization: Bearer 帶上。" }, { status: 401, headers: { "Cache-Control": "no-store" } });
         }
         const result = await listCompleted(creds, pageToken, limit);
         if (link && result.creds) {
