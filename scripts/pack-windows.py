@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.46.zip"
-BASE_ASSET = "Mythical-Windows-8.45.zip"
-TAG = "v8.46"
-BASE_TAG = "v8.45"
+ASSET = "Mythical-Windows-8.47.zip"
+BASE_ASSET = "Mythical-Windows-8.46.zip"
+TAG = "v8.47"
+BASE_TAG = "v8.46"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.46\n優化 4K 螢幕下 NVIDIA 超分＋NVIDIA HDR 同時開啟的流暢度：\n1. 依螢幕解析度自動將 720p／1080p／1440p 等低於 4K 的影片精準超分至 4K（3840px 上限），不再寫死 2x 或漏掉 1440p。\n2. 超分與 NVIDIA HDR 同時開啟時，自動關閉重複的 ewa_lanczossharp 二次縮放與 4K dither，並啟用 --scaler-resizes-only=yes 與 --swapchain-depth=4 減少掉幀卡頓。\n",
+                "8.47\n修正 2K／1080p／720p 超分＋NVIDIA HDR 持續閃爍紫色畫面的問題：\n1. 修正 phoenix-sr.lua 比對 scale 參數時因字串（2 vs 2.000000）不一致而每 0.25 秒無限重建 d3d11vpp 濾鏡鏈的 Bug，改用數值容差比對。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.46", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.47", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

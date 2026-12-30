@@ -243,13 +243,35 @@ local function extract_scale(text)
   return val or ""
 end
 
+local function current_nv_scale()
+  for _, filter in ipairs(current_vf_list()) do
+    if type(filter) == "table" and tostring(filter.label or "") == "phoenix-nv" then
+      if type(filter.params) == "table" and filter.params.scale ~= nil then
+        return tostring(filter.params.scale)
+      end
+      return ""
+    end
+  end
+  return extract_scale(current_vf_str())
+end
+
+local function same_scale(want_str, cur_str)
+  local a = tostring(want_str or "")
+  local b = tostring(cur_str or "")
+  if a == "" and b == "" then return true end
+  local na = tonumber(a)
+  local nb = tonumber(b)
+  if not na or not nb then return false end
+  return math.abs(na - nb) < 0.02
+end
+
 local function incoming_width()
   local w = vid_w
   if w < 64 then w = mp.get_property_number("width") or 0 end
   if w >= 64 then return w end
   w = out_w
   if w < 64 then w = mp.get_property_number("video-out-params/w") or 0 end
-  local cur_scale = tonumber(extract_scale(current_vf_str()))
+  local cur_scale = tonumber(current_nv_scale())
   if cur_scale and cur_scale > 1.05 and w >= 128 then w = w / cur_scale end
   return w
 end
@@ -316,7 +338,7 @@ local function tail_ok(body, want_noise, tag_body)
     if not blob:find(name, 1, true) then return false end
   end
   local raw = current_vf_str()
-  if extract_scale(body) ~= extract_scale(raw) then return false end
+  if not same_scale(extract_scale(body), current_nv_scale()) then return false end
   local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
   if want_sr ~= has_sr then return false end
@@ -344,15 +366,14 @@ local function refresh_nvidia_direct()
     if #cmds > 0 then run_vf_seq(cmds) end
     return
   end
-  local want_scale = extract_scale(body)
-  local has_scale = extract_scale(raw)
+  local scale_ok = same_scale(extract_scale(body), current_nv_scale())
   local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
   local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
   local want_x2 = body:find("format=x2bgr10", 1, true) ~= nil
   local has_x2 = raw:find("format=x2bgr10", 1, true) ~= nil
   local want_tag = tag_body ~= ""
-  if has and want_scale == has_scale and want_sr == has_sr and want_hdr == has_hdr and want_x2 == has_x2 and want_tag == has_tag then
+  if has and scale_ok and want_sr == has_sr and want_hdr == has_hdr and want_x2 == has_x2 and want_tag == has_tag then
     if want_hdr then schedule_hdr_verify() end
     return
   end
