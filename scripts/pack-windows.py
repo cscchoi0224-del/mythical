@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.50.zip"
-BASE_ASSET = "Mythical-Windows-8.49.zip"
-TAG = "v8.50"
-BASE_TAG = "v8.49"
+ASSET = "Mythical-Windows-8.51.zip"
+BASE_ASSET = "Mythical-Windows-8.50.zip"
+TAG = "v8.51"
+BASE_TAG = "v8.50"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.50\n修正開啟 ArtCNN 去噪銳化時進入影片卡死的問題：\n1. 將過重的 ArtCNN_C4F32_DS（761KB，D3D11 FXC 編譯會卡死）改換為輕量高效的官方 ArtCNN_C4F16_DS（213KB，含 SDR 與 NVIDIA HDR 專用 MAIN 版），開啟速度與流暢度與 C4F16 相同，同時保留去噪銳化畫質。\n",
+                "8.51\n同時保留 ArtCNN C4F16 DS 與深度優化的 C4F32 DS：\n1. 新增並保留「ArtCNN 極致去噪銳化（C4F32 DS）」選項（含 SDR 與 NVIDIA HDR 專用 MAIN 版），與輕量版 C4F16 DS 並存。\n2. 針對 D3D11 SM 5.0 深度優化 C4F32 DS：將 compute workgroup 由 12x16 調整為 8x8，groupshared 記憶體由 32.2KB（98.4% 上限）降至 12.8KB（39%），大幅提升 GPU 佔用率與編譯穩定度。\n3. 修復背景著色器預編譯（warmCache）並統一持久化 --gpu-shader-cache-dir，選中 C4F32 DS 後背景自動預編譯，進入影片可直接命中快取不再卡死。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.50", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.51", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

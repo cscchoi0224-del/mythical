@@ -152,6 +152,12 @@ function casFile(level) {
   return dest.replace(/\\/g, "/");
 }
 
+function shaderCacheDir() {
+  const dir = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", "shader-cache");
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+  return dir.replace(/\\/g, "/");
+}
+
 function shaderFiles(body) {
   if (!wantPicture(body)) return [];
   const hdr = wantNvidiaHdr(body);
@@ -163,6 +169,7 @@ function shaderFiles(body) {
     const hdrGroups = {
       artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
       "artcnn-ds": ["ArtCNN_C4F16_DS_MAIN.glsl"],
+      "artcnn-ds-32": ["ArtCNN_C4F32_DS_MAIN.glsl"],
       anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     };
     const names = [...(hdrGroups[body?.shader] || [])];
@@ -175,6 +182,7 @@ function shaderFiles(body) {
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
     "artcnn-ds": ["ArtCNN_C4F16_DS.glsl"],
+    "artcnn-ds-32": ["ArtCNN_C4F32_DS.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     krig: ["KrigBilateral.glsl"],
     cfl: ["CfL_Prediction.glsl"],
@@ -304,6 +312,7 @@ function buildArgs(body, playlistPath, safe) {
     `--gpu-api=${!safe && (hdr || srOn || (picOn && body.dlss5)) ? "d3d11" : gpuApi}`,
     `--vo=${wantSvp(body) ? "gpu" : (hdr || body.renderer !== "gpu" ? "gpu-next" : "gpu")}`,
     "--gpu-shader-cache=yes",
+    `--gpu-shader-cache-dir=${shaderCacheDir()}`,
     "--priority=high",
     "--cache=yes",
     "--demuxer-seekable-cache=yes",
@@ -566,6 +575,7 @@ function svpShaderFiles(body) {
     const hdrGroups = {
       artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
       "artcnn-ds": ["ArtCNN_C4F16_DS_MAIN.glsl"],
+      "artcnn-ds-32": ["ArtCNN_C4F32_DS_MAIN.glsl"],
       anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     };
     for (const name of hdrGroups[body?.shader] || []) pushFile(name);
@@ -581,6 +591,7 @@ function svpShaderFiles(body) {
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
     "artcnn-ds": ["ArtCNN_C4F16_DS.glsl"],
+    "artcnn-ds-32": ["ArtCNN_C4F32_DS.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
   };
   for (const name of groups[body?.shader] || []) pushFile(name);
@@ -601,6 +612,7 @@ function svpRenderArgs(body) {
     "--gpu-api=d3d11",
     "--gpu-context=d3d11",
     "--gpu-shader-cache=yes",
+    `--gpu-shader-cache-dir=${shaderCacheDir()}`,
     "--scaler-resizes-only=yes",
     "--deband=no",
     `--target-colorspace-hint=${hdr ? "auto" : "no"}`,
@@ -744,6 +756,7 @@ function idleArgs(body, pipeName) {
     ...(svp || hdr || srOn || (picOn && body?.dlss5) ? ["--gpu-context=d3d11"] : []),
     `--vo=${vo}`,
     "--gpu-shader-cache=yes",
+    `--gpu-shader-cache-dir=${shaderCacheDir()}`,
     "--priority=high",
     "--cache=yes",
     "--demuxer-seekable-cache=yes",
@@ -1122,24 +1135,47 @@ function blackFrame() {
   return file;
 }
 
+const warmingKeys = new Set();
+
 function warmCache(body) {
   const target = body && Object.keys(body).length ? body : DEFAULT_WARM_BODY;
-  const shaders = wantSvp(target) ? svpShaderFiles(target) : shaderFiles(target);
-  const key = shaders.map((file) => path.basename(file)).join("+") || "base";
-  const stamp = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", `shader-warmed-${key.replace(/[^a-z0-9._+-]/gi, "_").slice(0, 80)}`);
-  try { if (fs.existsSync(stamp)) return; } catch { return; }
-  const mpv = findMpv(target);
+  const svpOn = wantSvp(target);
+  const shaders = svpOn ? svpShaderFiles(target) : shaderFiles(target);
   const hdrOn = wantNvidiaHdr(target);
   const srOn = wantNvidiaSr(target);
+  const vo = svpOn ? "gpu" : (hdrOn || target.renderer !== "gpu" ? "gpu-next" : "gpu");
+  const gpuApi = svpOn || hdrOn || srOn || (wantPicture(target) && target.dlss5) ? "d3d11" : gpuApiOf(target);
+  const key = `${vo}-${gpuApi}-${shaders.map((file) => path.basename(file)).join("+") || "base"}`;
+  if (warmingKeys.has(key)) return;
+  const stamp = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", `shader-warmed-v2-${key.replace(/[^a-z0-9._+-]/gi, "_").slice(0, 80)}`);
+  try { if (fs.existsSync(stamp)) return; } catch { return; }
+  const mpv = findMpv(target);
+  const hasShaders = shaders.length > 0;
   const args = [
-    "--force-window=no",
+    ...(hasShaders
+      ? [
+          "--force-window=yes",
+          "--border=no",
+          "--focus-on=never",
+          "--ontop=no",
+          "--osc=no",
+          "--osd-bar=no",
+          "--no-taskbar-progress",
+          "--target-colorspace-hint=no",
+          // 128x128 vs 32x32 black frame guarantees OUTPUT.w / MAIN.w == 4.0 > 1.1
+          // so ArtCNN compute shaders actually compile into the shared cache off-screen.
+          "--geometry=128x128+-32000+-32000",
+        ]
+      : ["--force-window=no"]),
     "--no-audio",
     "--really-quiet",
     "--frames=1",
-    `--vo=${hdrOn || target.renderer !== "gpu" ? "gpu-next" : "gpu"}`,
-    `--gpu-api=${hdrOn || srOn || (wantPicture(target) && target.dlss5) || wantSvp(target) ? "d3d11" : gpuApiOf(target)}`,
+    `--vo=${vo}`,
+    `--gpu-api=${gpuApi}`,
+    ...(gpuApi === "d3d11" ? ["--gpu-context=d3d11"] : []),
     "--hwdec=d3d11va",
     "--gpu-shader-cache=yes",
+    `--gpu-shader-cache-dir=${shaderCacheDir()}`,
     ...shaders.map((file) => `--glsl-shader=${file}`),
     blackFrame(),
   ];
@@ -1147,14 +1183,19 @@ function warmCache(body) {
   try {
     proc = spawn(mpv, args, { cwd: path.dirname(mpv), env: playerEnv(), windowsHide: true, stdio: "ignore" });
   } catch { return; }
+  warmingKeys.add(key);
   const mark = () => {
     try {
       fs.mkdirSync(path.dirname(stamp), { recursive: true });
       fs.writeFileSync(stamp, "1");
     } catch { /* cache dir is not writable */ }
   };
-  proc.once("exit", (code) => { if (code === 0) mark(); });
-  setTimeout(() => { try { proc.kill(); } catch { /* already gone */ } }, 8000);
+  const timer = setTimeout(() => { try { proc.kill(); } catch { /* already gone */ } }, hasShaders ? 90000 : 10000);
+  proc.once("exit", (code) => {
+    clearTimeout(timer);
+    warmingKeys.delete(key);
+    if (code === 0) mark();
+  });
 }
 
 const DEFAULT_WARM_BODY = {
