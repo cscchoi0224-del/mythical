@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { MoveList } from "@/components/library/MoveList";
+import { useClosablePresence } from "@/hooks/useAnimatedPresence";
 import { parseShare } from "@/lib/files";
 import { arrange } from "@/lib/library/present";
 import type { Crumb, LibraryFile } from "@/lib/library/types";
@@ -28,7 +29,7 @@ export const NewFolderForm = memo(function NewFolderForm({
 
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="tab-pane-in flex flex-wrap items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit(value);
@@ -87,6 +88,15 @@ export const MoveDialog = memo(function MoveDialog({
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { visible, requestClose } = useClosablePresence(onClose, 180);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [requestClose]);
 
   useEffect(() => {
     const parent = crumbs[crumbs.length - 1]?.id ?? "";
@@ -151,13 +161,13 @@ export const MoveDialog = memo(function MoveDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4"
+      className={`modal-backdrop fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4${visible ? " is-on" : ""}`}
       role="dialog"
       aria-modal="true"
-      onMouseDown={onClose}
+      onMouseDown={requestClose}
     >
       <div
-        className="flex max-h-[min(32rem,80vh)] w-full max-w-md flex-col rounded-card border border-line bg-panel p-5"
+        className={`modal-panel flex max-h-[min(32rem,80vh)] w-full max-w-md flex-col rounded-card border border-line bg-panel p-5${visible ? " is-on" : ""}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <p>移動 {ids.length} 個項目</p>
@@ -203,7 +213,7 @@ export const MoveDialog = memo(function MoveDialog({
           <button
             type="button"
             className="h-11 shrink-0 rounded-lg border border-line px-4 text-sm"
-            onClick={onClose}
+            onClick={requestClose}
           >
             取消
           </button>
@@ -243,9 +253,19 @@ export const TagDetailDialog = memo(function TagDetailDialog({
 
   const initialName = detailTag?.name ?? detailType?.name ?? "";
   const [value, setValue] = useState(initialName);
+  const { visible, requestClose } = useClosablePresence(onClose, 180);
+
   useEffect(() => {
     setValue(initialName);
   }, [detail.kind, detail.id, initialName]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [requestClose]);
 
   const filmCount = useMemo(() => {
     if (detailTag) return tagBook.films.filter((film) => film.tagIds.includes(detailTag.id)).length;
@@ -256,9 +276,15 @@ export const TagDetailDialog = memo(function TagDetailDialog({
   if (!detailType && !detailTag) return null;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4" role="dialog" aria-modal="true">
+    <div
+      className={`modal-backdrop fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4${visible ? " is-on" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      onMouseDown={requestClose}
+    >
       <form
-        className="w-full max-w-sm rounded-card border border-line bg-panel p-5"
+        className={`modal-panel w-full max-w-sm rounded-card border border-line bg-panel p-5${visible ? " is-on" : ""}`}
+        onMouseDown={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
           onSave(value);
@@ -270,7 +296,7 @@ export const TagDetailDialog = memo(function TagDetailDialog({
             type="button"
             className="grid size-11 place-items-center"
             aria-label="關閉"
-            onClick={onClose}
+            onClick={requestClose}
           >
             <X />
           </button>
@@ -342,11 +368,20 @@ export const ShareDrawer = memo(function ShareDrawer({
   useEffect(() => {
     if (!open) {
       setOn(false);
-      const timer = window.setTimeout(() => setMounted(false), 340);
+      const timer = window.setTimeout(() => setMounted(false), 290);
       return () => window.clearTimeout(timer);
     }
     setMounted(true);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, open]);
 
   useEffect(() => {
     if (!open || !mounted) return;

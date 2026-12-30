@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.52.zip"
-BASE_ASSET = "Mythical-Windows-8.51.zip"
-TAG = "v8.52"
-BASE_TAG = "v8.51"
+ASSET = "Mythical-Windows-8.53.zip"
+BASE_ASSET = "Mythical-Windows-8.52.zip"
+TAG = "v8.53"
+BASE_TAG = "v8.52"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,15 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.52\n深度重構 ArtCNN C4F32 DS 計算管線以消除 D3D11 播放卡頓：\n1. 將 C4F32 DS 的 5 個 32 通道卷積層拆分為 2×16 通道雙階段子層（shared 記憶體再減半至 6.4KB、每執行緒暫存器由 68+ 降至 52），徹底消除 D3D11 SM 5.0 的暫存器溢出（register spill）與指令快取抖動，畫質與原模型位元級一致。\n2. 開啟 ArtCNN + NVIDIA HDR 時同步套用輕量色度縮放（cscale/dscale=bilinear）、關閉 dither 並加大 swapchain-depth=4，且避免 ewa_lanczossharp 重複縮放搶佔 GPU。\n3. 修復 SVP 模式下 warmCache 誤用 vo=gpu 導致快取未命中的問題，統一改用 gpu-next 預編譯。\n",
+                "8.53\n全面升級 Mythical 互動體驗與純 GPU 合成物理動效系統：\n"
+                "1. 統一物理動效語言（Motion Tokens）：在全域樣式建立 `--ease-out-expo`、`--ease-spring-snappy`、`--ease-tactile` 三組曲線，將按鈕按壓改為微縮回彈 `scale(0.97)`，並統一 `prefers-reduced-motion` 降級策略。\n"
+                "2. 片庫卡片光影景深與懸停微生動：保留 `FileCard` `memo + bridge` 零重繪架構，新增單一容器委派 + `rAF` 節流的單卡黃銅邊緣微光追蹤、封面微推進 `scale(1.035)` 與浮出景深底影、縮圖解碼完成後柔化淡入、多選黃銅光環收束壓感，以及 `content-visibility: auto` + 捲動自動暫停 hover 追蹤保障 4K 高刷流暢度。\n"
+                "3. 液態滑動膠囊與分頁切換：新增通用 `useSlidingIndicator`（僅動 `translate3d + scaleX`），套用於設定頁分頁、畫質預設與主題開關、Phoenix／Chimera 領域切換與標籤分類列，並加入 160ms 微位移淡入。\n"
+                "4. 抽屜、彈窗、多選列與右鍵選單層次進出：為 `FilmSheet`、`LibraryDialogs`、`TagFilterSheet` 與 `AiSubtitleSheet` 加上遮罩景深與反向收合卸載動畫；`SelectionBar` 改由底部彈簧進出並加上數量變動 micro-pop；右鍵選單依點擊游標計算 `transform-origin` 自然展開。\n"
+                "5. 材質層次與細節打磨：補齊明暗主題自適應 1px 頂部內反光邊線、搜尋框聚焦黃銅暈光展開、麵包屑層級箭頭與滑動膠囊，以及下載／磁力／預載進度條的純 GPU `scaleX` 流光掃過動效，同步強化淺色主題開關與時長徽章對比度。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.52", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.53", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -1,3 +1,4 @@
+import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
 import { useShelf, type Level, type PictureProfile } from "@/lib/shelf";
 
 const LEVEL_OPTIONS: [Level, string][] = [
@@ -85,7 +86,7 @@ function TogglePill({
       onClick={() => onChange(!on)}
       className={`flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${on ? "glass-select" : "border-line bg-line/45"}`}
     >
-      <span className={`block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15 transition-transform duration-200 ${on ? "translate-x-5" : "translate-x-0"}`} />
+      <span className={`switch-thumb block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15 ${on ? "translate-x-5" : "translate-x-0"}`} />
     </button>
   );
 }
@@ -100,7 +101,7 @@ function FeatureSwitchTile({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-line/65 bg-ink/45 px-3.5 py-3">
+    <div className="surface-highlight flex items-center justify-between gap-3 rounded-xl border border-line/65 bg-ink/45 px-3.5 py-3">
       <span className="min-w-0 font-medium text-ivory">{label}</span>
       <TogglePill label={label} on={on} onChange={onChange} />
     </div>
@@ -185,6 +186,9 @@ export function PictureSettings() {
     normScale === "sharp";
   const isRawPreset = !pictureEnabled;
 
+  const activePreset = isHdrPreset ? "hdr" : isStandardPreset ? "standard" : isRawPreset ? "raw" : null;
+  const presetSlider = useSlidingIndicator(activePreset);
+
   function applyPreset(kind: "hdr" | "standard" | "raw") {
     if (kind === "raw") {
       setPictureEnabled(false);
@@ -201,7 +205,7 @@ export function PictureSettings() {
   }
 
   return (
-    <section className="h-full rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
+    <section className="surface-highlight h-full rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-base font-semibold text-ivory">畫質增強</h2>
         <div className="flex shrink-0 items-center gap-2.5">
@@ -210,32 +214,48 @@ export function PictureSettings() {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl border border-line/70 bg-ink/55 p-1">
+      <div
+        ref={presetSlider.containerRef}
+        role="tablist"
+        aria-label="畫質預設"
+        className="sliding-track mt-4 grid grid-cols-3 gap-1.5 rounded-xl border border-line/70 bg-ink/55 p-1"
+        style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "0.55rem" }}
+      >
+        <span className={presetSlider.indicatorClassName} style={presetSlider.indicatorStyle} aria-hidden="true" />
         <button
+          ref={presetSlider.registerItem("hdr")}
           type="button"
+          role="tab"
+          aria-selected={isHdrPreset}
           onClick={() => applyPreset("hdr")}
-          className={`h-9 rounded-lg px-2 text-xs transition-colors ${isHdrPreset ? "glass-select font-semibold text-brass" : "text-mist hover:text-ivory"}`}
+          className={`sliding-tab h-9 rounded-lg px-2 text-xs ${isHdrPreset ? "font-semibold text-brass" : "text-mist hover:text-ivory"}`}
         >
           超分 + HDR
         </button>
         <button
+          ref={presetSlider.registerItem("standard")}
           type="button"
+          role="tab"
+          aria-selected={isStandardPreset}
           onClick={() => applyPreset("standard")}
-          className={`h-9 rounded-lg px-2 text-xs transition-colors ${isStandardPreset ? "glass-select font-semibold text-brass" : "text-mist hover:text-ivory"}`}
+          className={`sliding-tab h-9 rounded-lg px-2 text-xs ${isStandardPreset ? "font-semibold text-brass" : "text-mist hover:text-ivory"}`}
         >
           標準超分
         </button>
         <button
+          ref={presetSlider.registerItem("raw")}
           type="button"
+          role="tab"
+          aria-selected={isRawPreset}
           onClick={() => applyPreset("raw")}
-          className={`h-9 rounded-lg px-2 text-xs transition-colors ${isRawPreset ? "glass-select font-semibold text-brass" : "text-mist hover:text-ivory"}`}
+          className={`sliding-tab h-9 rounded-lg px-2 text-xs ${isRawPreset ? "font-semibold text-brass" : "text-mist hover:text-ivory"}`}
         >
           純淨原畫
         </button>
       </div>
 
       {pictureEnabled ? (
-        <div className="mt-5 space-y-5">
+        <div className="tab-pane-in mt-5 space-y-5">
           <div className="space-y-2.5 border-t border-line/60 pt-4">
             <p className="text-[11px] font-medium tracking-wider text-mist uppercase">NVIDIA 硬體強化</p>
             <FeatureSwitchTile

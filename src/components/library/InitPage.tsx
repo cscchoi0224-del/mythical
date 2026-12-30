@@ -151,7 +151,7 @@ export function InitPage({ onAuth }: { onAuth: (result: AuthResult) => void }) {
         <h1 className="text-lg font-semibold">初始化</h1>
         <p className="mt-1 text-sm text-mist">目前只有這一個功能。其他之後再加。</p>
       </div>
-      <section className="rounded-xl border border-line bg-panel p-4">
+      <section className="surface-highlight rounded-xl border border-line bg-panel p-4">
         <h2 className="text-sm font-semibold">讀取雲端縮圖</h2>
         <p className="mt-1 text-sm text-mist">把雲端現成的縮圖抓下來，存成這台電腦上的 blob。之後翻頁會先用這份。切到別的頁面會繼續，縮到右下角。</p>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -169,6 +169,11 @@ export function InitPage({ onAuth }: { onAuth: (result: AuthResult) => void }) {
             </button>
           ) : null}
         </div>
+        {snap.phase === "run" ? (
+          <div className="progress-track mt-4 h-1.5">
+            <div className="progress-indeterminate" />
+          </div>
+        ) : null}
         {snap.phase === "idle" && !snap.note ? null : (
           <div className="mt-4">
             {snap.phase === "idle" ? null : <Counts count={snap.count} />}
@@ -188,7 +193,7 @@ export function InitDock({ onAuth, hidden, onOpen }: { onAuth: (result: AuthResu
   }, [onAuth]);
   if (hidden || snap.dockClosed || snap.phase === "idle") return null;
   return (
-    <div className="fixed bottom-4 right-4 z-40 w-64 rounded-xl border border-line bg-panel p-3 shadow-lg">
+    <div className="dock-card fixed bottom-4 right-4 z-40 w-64 rounded-xl border border-line bg-panel p-3">
       <button type="button" className="w-full text-left" onClick={onOpen}>
         <p className="text-sm font-semibold">初始化</p>
         <p className="mt-1 text-xs text-mist">{snap.phase === "run" ? "還在讀取雲端縮圖" : snap.note}</p>
@@ -196,6 +201,11 @@ export function InitDock({ onAuth, hidden, onOpen }: { onAuth: (result: AuthResu
           看到 {snap.count.seen} · 新存 {snap.count.saved}
         </p>
       </button>
+      {snap.phase === "run" ? (
+        <div className="progress-track mt-2.5 h-1">
+          <div className="progress-indeterminate" />
+        </div>
+      ) : null}
       <div className="mt-3 flex justify-end gap-2">
         {snap.phase === "run" ? (
           <button type="button" className="h-8 rounded-lg border border-line px-3 text-xs" onClick={stopInit}>

@@ -390,11 +390,21 @@ export function FilmThumb(props) {
       window.clearTimeout(timer);
     };
   }, [src, defer, cloud, id]);
+  const revealImg = (el) => {
+    if (!el) return;
+    if (el.complete && el.naturalWidth > 0) {
+      played.current = true;
+      el.classList.add("is-ready");
+    } else {
+      el.classList.remove("is-ready");
+    }
+  };
   return jsx("div", {
     ref: box,
     className: "h-full w-full bg-panel-2",
     style: { aspectRatio: "16 / 9", contain: "layout paint" },
     children: src ? jsx("img", {
+      ref: revealImg,
       src,
       alt: "",
       decoding: "async",
@@ -405,9 +415,17 @@ export function FilmThumb(props) {
       fetchPriority: eager == null ? "auto" : eager ? "high" : "low",
       loading: eager == null ? "eager" : eager ? "eager" : "lazy",
       style: { aspectRatio: "16 / 9" },
-      className: `h-full w-full object-cover ${fade && !played.current ? "cover-in" : ""}`,
-      onLoad: () => {
+      className: `thumb-img h-full w-full object-cover ${played.current ? "is-ready" : ""}`,
+      onLoad: (event) => {
+        const img = event.currentTarget;
         played.current = true;
+        if (typeof img.decode === "function") {
+          void img.decode().catch(() => undefined).finally(() => {
+            img.classList.add("is-ready");
+          });
+        } else {
+          img.classList.add("is-ready");
+        }
       },
       onError: () => {
         if (stage.current === "direct") blocked.current = true;
@@ -495,10 +513,16 @@ export function FolderCover({ name, thumb, onFail, defer = false }) {
     holdThumb(owner);
     return () => releaseThumb(owner);
   }, [owner, src]);
+  const revealCover = (el) => {
+    if (!el) return;
+    if (el.complete && el.naturalWidth > 0) el.classList.add("is-ready");
+    else el.classList.remove("is-ready");
+  };
   return jsx("div", {
     ref: box,
     className: "relative grid h-full place-items-center bg-panel-2",
     children: src ? jsx("img", {
+      ref: revealCover,
       src,
       alt: "",
       decoding: "async",
@@ -507,7 +531,17 @@ export function FolderCover({ name, thumb, onFail, defer = false }) {
       draggable: false,
       referrerPolicy: "no-referrer",
       fetchPriority: "low",
-      className: "cover-in absolute inset-0 h-full w-full object-cover",
+      className: "thumb-img absolute inset-0 h-full w-full object-cover",
+      onLoad: (event) => {
+        const img = event.currentTarget;
+        if (typeof img.decode === "function") {
+          void img.decode().catch(() => undefined).finally(() => {
+            img.classList.add("is-ready");
+          });
+        } else {
+          img.classList.add("is-ready");
+        }
+      },
       onError: () => {
         if (String(src).startsWith("blob:") && owner) dropThumb(owner);
         setLoaded({ id, owner: id, url: "" });

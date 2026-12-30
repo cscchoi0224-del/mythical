@@ -453,8 +453,15 @@ export function MagnetDock() {
               </button>
             </div>
           ) : (
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-mist">
-              <div className="h-full rounded-full bg-brass" style={{ width: `${card.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(0, Math.min(100, card.progress))}%` }} />
+            <div className="progress-track mt-2 h-1.5">
+              {card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && (card.progress || 0) <= 0 ? (
+                <div className="progress-indeterminate" />
+              ) : (
+                <div
+                  className={`progress-fill ${card.phase === "PHASE_TYPE_ERROR" ? "bg-danger" : "bg-brass"}${card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" ? " is-active" : ""}`}
+                  style={{ transform: `scaleX(${card.phase === "PHASE_TYPE_COMPLETE" ? 1 : Math.max(0, Math.min(100, card.progress || 0)) / 100})` }}
+                />
+              )}
             </div>
           )}
           {card.phase !== "ask" && card.phase !== "PHASE_TYPE_COMPLETE" && card.phase !== "PHASE_TYPE_ERROR" && !card.leaving ? (

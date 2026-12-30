@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SlidersHorizontal, Star } from "lucide-react";
+import { useAnimatedPresence } from "@/hooks/useAnimatedPresence";
+import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
 import type { FilmTag, TagBook, TagType } from "@/lib/tags";
 import { SHELVES } from "@/lib/tags";
 
@@ -64,7 +66,7 @@ function TagWindow({
   for (let index = start; index < end; index += 1) indexes.push(index);
   const picked = new Set(pickedTags);
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" onScroll={read}>
+    <div ref={ref} className="tab-pane-in min-h-0 flex-1 overflow-y-auto overscroll-contain" onScroll={read}>
       <div className="relative w-full" style={{ height: Math.max(stride, rows * stride - CHIP_GAP) }}>
         {indexes.map((index) => (
           <div
@@ -118,6 +120,30 @@ export function TagFilterSheet({
   onScore?: (score: number | null) => void;
 }) {
   const [typeId, setTypeId] = useState("");
+  const [closing, setClosing] = useState(false);
+  const closeTimerRef = useRef(0);
+  const { mounted, visible } = useAnimatedPresence(open && !closing, 180);
+
+  useEffect(() => {
+    if (open) setClosing(false);
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, [open]);
+
+  const requestClose = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+      return;
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = 0;
+      onClose();
+    }, 175);
+  }, [closing, onClose]);
+
   const order = ["內容", "女優", "片商"];
   const types = [...tagBook.types].sort((a, b) => {
     const ai = order.indexOf(a.name);
@@ -128,14 +154,34 @@ export function TagFilterSheet({
     type,
     tags: tagBook.tags.filter((tag) => tag.typeId === type.id),
   })).filter((group) => group.tags.length);
-  if (!open || typeof document === "undefined") return null;
   const active = groups.find((group) => group.type.id === typeId) ?? groups[0];
+  const groupSlider = useSlidingIndicator(mounted ? (active?.type.id ?? null) : null, `${mounted}:${groups.length}`);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, requestClose]);
+
+  if (!mounted || typeof document === "undefined") return null;
   return createPortal(
-    <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="標籤篩選" onMouseDown={onClose}>
-      <div className="rise-in flex h-[min(36rem,calc(100dvh-1.5rem))] w-[min(64rem,calc(100vw-1.5rem))] min-h-0 max-w-full flex-col overflow-hidden rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+    <div
+      className={`modal-backdrop fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3${visible ? " is-on" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="標籤篩選"
+      onMouseDown={requestClose}
+    >
+      <div
+        className={`modal-panel flex h-[min(36rem,calc(100dvh-1.5rem))] w-[min(64rem,calc(100vw-1.5rem))] min-h-0 max-w-full flex-col overflow-hidden rounded-card border border-line bg-panel${visible ? " is-on" : ""}`}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
           <p className="min-w-0 truncate text-sm text-brass">標籤篩選</p>
-          <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
+          <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={requestClose}>×</button>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
           <div className="flex items-center gap-1" role="group" aria-label="依評分篩選">
@@ -153,23 +199,36 @@ export function TagFilterSheet({
         <div className="flex min-h-0 flex-1 flex-col p-4">
           {active ? (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="mb-3 flex shrink-0 gap-2 overflow-x-auto">
-                {groups.map((group) => (
-                  <button
-                    key={group.type.id}
-                    type="button"
-                    aria-pressed={group.type.id === active.type.id}
-                    className={`h-9 shrink-0 rounded-full border px-3 text-sm ${group.type.id === active.type.id ? "glass-select text-brass" : "border-line"}`}
-                    onClick={() => setTypeId(group.type.id)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onOpenType(group.type);
-                    }}
-                  >
-                    {group.type.name}
-                  </button>
-                ))}
+              <div
+                ref={groupSlider.containerRef}
+                role="tablist"
+                aria-label="標籤分類"
+                className="sliding-track mb-3 flex w-max max-w-full shrink-0 gap-1 overflow-x-auto rounded-full border border-line/80 bg-ink/55 p-1"
+                style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "999px" }}
+              >
+                <span className={groupSlider.indicatorClassName} style={groupSlider.indicatorStyle} aria-hidden="true" />
+                {groups.map((group) => {
+                  const selected = group.type.id === active.type.id;
+                  return (
+                    <button
+                      key={group.type.id}
+                      ref={groupSlider.registerItem(group.type.id)}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-pressed={selected}
+                      className={`sliding-tab h-8 shrink-0 rounded-full px-3.5 text-sm ${selected ? "font-medium text-brass" : "text-mist hover:text-ivory"}`}
+                      onClick={() => setTypeId(group.type.id)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onOpenType(group.type);
+                      }}
+                    >
+                      {group.type.name}
+                    </button>
+                  );
+                })}
               </div>
               <TagWindow key={active.type.id} tags={active.tags} pickedTags={pickedTags} onToggleTag={onToggleTag} onOpenTag={onOpenTag} />
             </div>
@@ -216,6 +275,7 @@ export function TagFilter({
   onShelf,
 }: TagFilterProps) {
   const [manage, setManage] = useState(false);
+  const shelfSlider = useSlidingIndicator(shelf);
   const order = ["內容", "女優", "片商"];
   const types = [...tagBook.types].sort((a, b) => {
     const ai = order.indexOf(a.name);
@@ -227,17 +287,38 @@ export function TagFilter({
   return (
     <div data-tag-browser="" className="shrink-0 space-y-3">
       <div className="flex items-center gap-2 overflow-x-auto">
-        {SHELVES.map((name) => (
-          <button key={name} type="button" className={`h-9 shrink-0 rounded-full border px-3 text-sm ${shelf === name ? "glass-select text-brass" : "border-line"}`} aria-pressed={shelf === name} onClick={() => onShelf?.(name)}>
-            {name}
-          </button>
-        ))}
+        <div
+          ref={shelfSlider.containerRef}
+          role="tablist"
+          aria-label="類型分類"
+          className="sliding-track flex shrink-0 items-center gap-1 rounded-full border border-line/80 bg-panel/80 p-1"
+          style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "999px" }}
+        >
+          <span className={shelfSlider.indicatorClassName} style={shelfSlider.indicatorStyle} aria-hidden="true" />
+          {SHELVES.map((name) => {
+            const active = shelf === name;
+            return (
+              <button
+                key={name}
+                ref={shelfSlider.registerItem(name)}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-pressed={active}
+                className={`sliding-tab h-8 shrink-0 rounded-full px-3.5 text-sm ${active ? "font-medium text-brass" : "text-mist hover:text-ivory"}`}
+                onClick={() => onShelf?.(name)}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
         <button type="button" className={`grid size-9 shrink-0 place-items-center rounded-lg border ${manage ? "glass-select text-brass" : "border-line"}`} aria-label="標籤管理" aria-pressed={manage} onClick={() => setManage((open) => !open)}>
           <SlidersHorizontal className="size-4" />
         </button>
       </div>
       {manage ? (
-        <div className="max-h-52 space-y-3 overflow-y-auto rounded-xl border border-line p-3">
+        <div className="tab-pane-in surface-highlight max-h-52 space-y-3 overflow-y-auto rounded-xl border border-line bg-panel/75 p-3">
           <form
             className="flex flex-wrap items-center gap-2"
             onSubmit={(event) => {

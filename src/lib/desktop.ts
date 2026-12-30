@@ -88,6 +88,7 @@ type DesktopBridge = {
   playLocalStart?: (body: { name?: string; title?: string }) => Promise<{ ok?: boolean; id?: string; message?: string }>;
   playLocalChunk?: (body: { id: string; bytes: Uint8Array | string }) => Promise<{ ok?: boolean; message?: string }>;
   playLocalFinish?: (body: { id: string } & Partial<DesktopPlayBody>) => Promise<{ ok?: boolean; message?: string; dlss?: string; hdr?: string }>;
+  browserApp?: (realm: "phoenix" | "chimera") => Promise<{ ok?: boolean; message?: string }>;
   browserSettings?: (tab?: "phoenix" | "chimera" | "browser" | "app") => Promise<{ ok?: boolean; message?: string }>;
   closeSettings?: () => Promise<{ ok?: boolean }>;
   setHome?: (url: string) => Promise<{ ok?: boolean; message?: string; mode?: string; url?: string }>;
@@ -130,8 +131,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.52";
-export const APP_BUILD = "292";
+export const APP_VERSION = "8.53";
+export const APP_BUILD = "293";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;

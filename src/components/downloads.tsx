@@ -32,27 +32,39 @@ export function DownloadsPage() {
           estimate={76}
           gap={12}
           getKey={(job) => job.id}
-          render={(job) => (
-            <article className="rounded-xl border border-line bg-panel p-3">
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm">{job.name}</p>
-                  <p className="mt-1 text-xs text-mist">
-                    {amount(job.loaded)} / {amount(job.size)}
-                    {job.speed > 0 ? ` · ${amount(job.speed)}/s` : ""}
-                    {job.threads > 1 ? ` · ${job.threads} 線` : ""}
-                    {` · ${job.message}`}
-                  </p>
+          render={(job) => {
+            const active = job.status === "queued" || job.status === "linking" || job.status === "downloading";
+            const pct = ratio(job);
+            const waiting = active && pct <= 0;
+            return (
+              <article className="surface-highlight rounded-xl border border-line bg-panel p-3">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm">{job.name}</p>
+                    <p className="mt-1 text-xs tabular-nums text-mist">
+                      {amount(job.loaded)} / {amount(job.size)}
+                      {job.speed > 0 ? ` · ${amount(job.speed)}/s` : ""}
+                      {job.threads > 1 ? ` · ${job.threads} 線` : ""}
+                      {` · ${job.message}`}
+                    </p>
+                  </div>
+                  {active ? (
+                    <button type="button" className="grid size-8 place-items-center" aria-label="取消" onClick={() => cancelDownload(job.id)}><X className="size-4" /></button>
+                  ) : null}
                 </div>
-                {job.status === "queued" || job.status === "linking" || job.status === "downloading" ? (
-                  <button type="button" className="grid size-8 place-items-center" aria-label="取消" onClick={() => cancelDownload(job.id)}><X className="size-4" /></button>
-                ) : null}
-              </div>
-              <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink">
-                <div className="h-full bg-brass" style={{ width: `${Math.round(ratio(job) * 100)}%` }} />
-              </div>
-            </article>
-          )}
+                <div className="progress-track mt-3 h-1.5">
+                  {waiting ? (
+                    <div className="progress-indeterminate" />
+                  ) : (
+                    <div
+                      className={`progress-fill bg-brass${active ? " is-active" : ""}`}
+                      style={{ transform: `scaleX(${pct})` }}
+                    />
+                  )}
+                </div>
+              </article>
+            );
+          }}
         />
       )}
     </div>

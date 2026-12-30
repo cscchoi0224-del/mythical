@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { FileCard, type FileCardBridge } from "@/components/library/FileCard";
 import { isStarredFile, rowCount } from "@/lib/library/present";
 import type { LibraryFile } from "@/lib/library/types";
@@ -125,6 +125,81 @@ export const FileGrid = memo(function FileGrid({
   const [deferThumbs, setDeferThumbs] = useState(false);
   useSmoothScroll(parentRef, 0.12, files.length > 0 || paging, deferThumbs);
   const speedRef = useRef({ top: 0, at: 0, timer: 0, fast: false });
+  const scrollPauseRef = useRef({ active: false, timer: 0 });
+  const glowRef = useRef<{ card: HTMLElement | null; raf: number; x: number; y: number; target: EventTarget | null }>({
+    card: null,
+    raf: 0,
+    x: 0,
+    y: 0,
+    target: null,
+  });
+  const clearGlow = useCallback(() => {
+    const state = glowRef.current;
+    if (state.raf) {
+      cancelAnimationFrame(state.raf);
+      state.raf = 0;
+    }
+    if (state.card) {
+      state.card.classList.remove("is-glow");
+      state.card = null;
+    }
+    state.target = null;
+  }, []);
+  const markScrolling = useCallback((node: HTMLElement) => {
+    const state = scrollPauseRef.current;
+    if (!state.active) {
+      state.active = true;
+      node.classList.add("is-scrolling");
+      clearGlow();
+    }
+    if (state.timer) window.clearTimeout(state.timer);
+    state.timer = window.setTimeout(() => {
+      state.active = false;
+      state.timer = 0;
+      node.classList.remove("is-scrolling");
+    }, 110);
+  }, [clearGlow]);
+  const reducedRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    reducedRef.current = mq.matches;
+    const onChange = (event: MediaQueryListEvent) => {
+      reducedRef.current = event.matches;
+      if (event.matches) clearGlow();
+    };
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [clearGlow]);
+  const handlePointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch" || scrollPauseRef.current.active || reducedRef.current) return;
+    const state = glowRef.current;
+    state.x = event.clientX;
+    state.y = event.clientY;
+    state.target = event.target;
+    if (state.raf) return;
+    state.raf = requestAnimationFrame(() => {
+      state.raf = 0;
+      if (scrollPauseRef.current.active) {
+        clearGlow();
+        return;
+      }
+      const target = state.target instanceof Element ? state.target : null;
+      const card = target ? target.closest<HTMLElement>("[data-file-card]") : null;
+      if (!card) {
+        clearGlow();
+        return;
+      }
+      if (state.card && state.card !== card) {
+        state.card.classList.remove("is-glow");
+      }
+      state.card = card;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty("--mx", `${Math.round(state.x - rect.left)}px`);
+      card.style.setProperty("--my", `${Math.round(state.y - rect.top)}px`);
+      card.classList.add("is-glow");
+    });
+  }, [clearGlow]);
   const noteSpeed = useCallback((node: HTMLElement) => {
     const now = performance.now();
     const top = node.scrollTop;
@@ -154,9 +229,11 @@ export const FileGrid = memo(function FileGrid({
   }, []);
   useEffect(() => () => {
     if (speedRef.current.timer) window.clearTimeout(speedRef.current.timer);
+    if (scrollPauseRef.current.timer) window.clearTimeout(scrollPauseRef.current.timer);
     if (resizeRef.current.timer) window.clearTimeout(resizeRef.current.timer);
     if (frameTick.current) cancelAnimationFrame(frameTick.current);
-  }, []);
+    clearGlow();
+  }, [clearGlow]);
   const cols = columnsFor(cardSize, wide);
   const estimate = rowEstimate(laneWidth, cols);
   const geomKey = `${cols}:${laneWidth}`;
@@ -328,8 +405,11 @@ export const FileGrid = memo(function FileGrid({
       <div
         ref={setParent}
         className="lane absolute inset-0 overflow-y-auto overscroll-contain"
+        onPointerMove={handlePointerMove}
+        onPointerLeave={clearGlow}
         onScroll={(event) => {
           const node = event.currentTarget;
+          markScrolling(node);
           noteScroll(node);
           noteSpeed(node);
           readFrame();

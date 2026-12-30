@@ -3,6 +3,7 @@ import { FolderOpen, HardDrive, KeyRound, LogOut } from "lucide-react";
 import { AiSubtitleSetting } from "@/components/library/AiSubtitleSheet";
 import { GrokLink } from "@/components/library/grok-link";
 import { PictureSettings } from "@/components/library/PictureSettings";
+import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
 import { chooseDownloadPlace, clearDownloadDir, clearDownloadPath, readDownloadDir, readDownloadPath } from "@/lib/download-manager";
 import { quotaLabel } from "@/lib/files";
 import { pikpakAbout, pikpakList } from "@/lib/pikpak/fns";
@@ -31,7 +32,7 @@ function SwitchRow({
         onClick={() => onChange(!on)}
         className={`flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${on ? "glass-select" : "border-line bg-line/45"}`}
       >
-        <span className={`block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15 transition-transform duration-200 ${on ? "translate-x-5" : "translate-x-0"}`} />
+        <span className={`switch-thumb block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15 ${on ? "translate-x-5" : "translate-x-0"}`} />
       </button>
     </div>
   );
@@ -181,6 +182,7 @@ export function Settings({
   const [downloadDir, setDownloadDir] = useState("");
   const [grokOpen, setGrokOpen] = useState(false);
   const [fetchedQuota, setFetchedQuota] = useState<QuotaInfo | null>(null);
+  const themeSlider = useSlidingIndicator(theme);
 
   const liveQuota = quota ?? fetchedQuota;
 
@@ -219,7 +221,7 @@ export function Settings({
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">Phoenix 設定</h1>
       </header>
 
-      <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
+      <section className="surface-highlight space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3.5">
             <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-panel-2 font-display text-lg font-semibold text-brass">
@@ -229,8 +231,8 @@ export function Settings({
               <p className="truncate font-semibold text-ivory">{username || "未登入 PikPak"}</p>
               {creds ? <p className="text-xs text-mist">{quotaLabel(liveQuota)}</p> : null}
               {quotaPct !== null ? (
-                <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-panel-2">
-                  <div className="h-full rounded-full bg-brass transition-all duration-300" style={{ width: `${quotaPct}%` }} />
+                <div className="progress-track h-1.5 w-full max-w-xs">
+                  <div className="progress-fill bg-brass" style={{ transform: `scaleX(${quotaPct / 100})` }} />
                 </div>
               ) : null}
             </div>
@@ -267,7 +269,7 @@ export function Settings({
           <PictureSettings />
         </div>
 
-        <section className="flex flex-col justify-between rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5 lg:col-span-5">
+        <section className="surface-highlight flex flex-col justify-between rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5 lg:col-span-5">
           <div>
             <h2 className="mb-2 text-base font-semibold text-ivory">播放與引擎</h2>
 
@@ -329,14 +331,21 @@ export function Settings({
         </section>
       </div>
 
-      <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
+      <section className="surface-highlight space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-4 backdrop-blur-md sm:p-5">
         <h2 className="text-base font-semibold text-ivory">片庫與資料夾</h2>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 text-xs text-mist">
               <span className="block font-medium">外觀主題</span>
-              <div className="grid h-10 grid-cols-2 gap-1 rounded-xl border border-line/80 bg-ink/70 p-1">
+              <div
+                ref={themeSlider.containerRef}
+                role="tablist"
+                aria-label="外觀主題"
+                className="sliding-track grid h-10 grid-cols-2 gap-1 rounded-xl border border-line/80 bg-ink/70 p-1"
+                style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "0.5rem" }}
+              >
+                <span className={themeSlider.indicatorClassName} style={themeSlider.indicatorStyle} aria-hidden="true" />
                 {(
                   [
                     ["dark", "黑夜"],
@@ -345,9 +354,12 @@ export function Settings({
                 ).map(([id, label]) => (
                   <button
                     key={id}
+                    ref={themeSlider.registerItem(id)}
                     type="button"
+                    role="tab"
+                    aria-selected={theme === id}
                     onClick={() => setTheme(id)}
-                    className={`rounded-lg text-xs transition-colors ${theme === id ? "glass-select font-semibold text-brass" : "text-mist hover:text-ivory"}`}
+                    className={`sliding-tab rounded-lg text-xs ${theme === id ? "font-semibold text-brass" : "text-mist hover:text-ivory"}`}
                   >
                     {label}
                   </button>
@@ -373,7 +385,7 @@ export function Settings({
           <div className="space-y-3">
             <SaveFolderSetting />
 
-            <div className="flex items-center gap-2.5 rounded-xl border border-line/65 bg-ink/45 p-3">
+            <div className="surface-highlight flex items-center gap-2.5 rounded-xl border border-line/65 bg-ink/45 p-3">
               <HardDrive className="size-4 shrink-0 text-brass" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-mist">本地資料夾</p>

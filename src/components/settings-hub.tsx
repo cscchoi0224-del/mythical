@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
 import { APP_BUILD, APP_VERSION, desktopBridge, desktopUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
 import { useRealm } from "@/lib/realm";
@@ -97,8 +98,14 @@ export function SettingsHub({
       setOn(false);
       return;
     }
-    const id = requestAnimationFrame(() => setOn(true));
-    return () => cancelAnimationFrame(id);
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setOn(true));
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
   }, [open, mounted]);
 
   const shut = () => {
@@ -122,32 +129,46 @@ export function SettingsHub({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const mobileTabs = useSlidingIndicator(open && mounted ? tab : null, open ? "open" : "closed");
+
   if (!open || !mounted || typeof document === "undefined") return null;
   const tabIndex = Math.max(0, TABS.findIndex((item) => item.id === tab));
   return createPortal(
     <div
       className="settings-shell fixed inset-0 z-[200] flex flex-col bg-ink text-ivory md:flex-row"
-      style={{ opacity: on ? 1 : 0, transition: "opacity 200ms ease" }}
+      style={{
+        opacity: on ? 1 : 0,
+        transform: on ? "translate3d(0, 0, 0) scale(1)" : "translate3d(0, 6px, 0) scale(0.99)",
+        transition: "opacity 180ms var(--ease-out-expo), transform 220ms var(--ease-out-expo)",
+      }}
     >
-      <style>{"@keyframes mythical-settings-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}"}</style>
-
       {/* Mobile top navigation bar */}
-      <header className="flex shrink-0 items-center gap-2 border-b border-line/70 bg-panel/85 px-3 py-2.5 backdrop-blur-md md:hidden">
-        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="設定">
+      <header className="surface-highlight flex shrink-0 items-center gap-2 border-b border-line/70 bg-panel/85 px-3 py-2.5 backdrop-blur-md md:hidden">
+        <div
+          ref={mobileTabs.containerRef}
+          role="tablist"
+          aria-label="設定"
+          className="sliding-track flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl border border-line/70 bg-ink/55 p-1"
+          style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "0.55rem" }}
+        >
+          <span className={mobileTabs.indicatorClassName} style={mobileTabs.indicatorStyle} aria-hidden="true" />
           {TABS.map((item) => (
             <button
               key={item.id}
+              ref={mobileTabs.registerItem(item.id)}
               type="button"
+              role="tab"
+              aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
               className={cn(
-                "h-9 shrink-0 rounded-lg px-3 text-xs font-medium whitespace-nowrap",
-                tab === item.id ? "glass-select font-semibold text-brass" : "text-mist hover:text-ivory",
+                "sliding-tab h-8 shrink-0 rounded-lg px-3 text-xs font-medium whitespace-nowrap",
+                tab === item.id ? "font-semibold text-brass" : "text-mist hover:text-ivory",
               )}
             >
               {item.shortLabel}
             </button>
           ))}
-        </nav>
+        </div>
         <button
           type="button"
           onClick={shut}
@@ -202,8 +223,7 @@ export function SettingsHub({
 
       <div
         key={tab}
-        className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-7 lg:px-10"
-        style={{ animation: "mythical-settings-in 200ms ease" }}
+        className="tab-pane-in min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-7 lg:px-10"
       >
         {!ready ? <p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p> : null}
         {ready && tab === "phoenix" ? (
@@ -229,6 +249,8 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
   const setCompact = useMist((s) => s.setCompact);
   const setShowPreview = useMist((s) => s.setShowPreview);
   const setFrame = useMist((s) => s.setFrame);
+  const themeSlider = useSlidingIndicator(theme);
+  const frameSlider = useSlidingIndicator(frame);
   const paint = (next: "light" | "dark") => {
     setTheme(next);
     useShelf.getState().setTheme(next);
@@ -242,12 +264,31 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
       <header>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">Chimera 設定</h1>
       </header>
-      <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+      <section className="surface-highlight space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-mist">外觀</p>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => paint("light")} className={cn("h-10 rounded-xl text-xs", theme === "light" ? "glass-select font-semibold text-brass" : "border border-line bg-ink/60 text-ivory")}>淺色</button>
-            <button type="button" onClick={() => paint("dark")} className={cn("h-10 rounded-xl text-xs", theme === "dark" ? "glass-select font-semibold text-brass" : "border border-line bg-ink/60 text-ivory")}>深色</button>
+          <div
+            ref={themeSlider.containerRef}
+            className="sliding-track grid grid-cols-2 gap-1 rounded-xl border border-line/80 bg-ink/60 p-1"
+            style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "0.6rem" }}
+          >
+            <span className={themeSlider.indicatorClassName} style={themeSlider.indicatorStyle} aria-hidden="true" />
+            <button
+              ref={themeSlider.registerItem("light")}
+              type="button"
+              onClick={() => paint("light")}
+              className={cn("sliding-tab h-9 rounded-lg text-xs", theme === "light" ? "font-semibold text-brass" : "text-mist hover:text-ivory")}
+            >
+              淺色
+            </button>
+            <button
+              ref={themeSlider.registerItem("dark")}
+              type="button"
+              onClick={() => paint("dark")}
+              className={cn("sliding-tab h-9 rounded-lg text-xs", theme === "dark" ? "font-semibold text-brass" : "text-mist hover:text-ivory")}
+            >
+              深色
+            </button>
           </div>
         </div>
         <div className="divide-y divide-line/50">
@@ -255,13 +296,24 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
           <Switch label="訊息預覽" on={showPreview} onToggle={() => setShowPreview(!showPreview)} />
           <div className="flex items-center justify-between gap-3 py-3">
             <span className="font-medium text-ivory">對話框</span>
-            <span className="flex rounded-full border border-line/70 bg-ink/60 p-1">
+            <div
+              ref={frameSlider.containerRef}
+              className="sliding-track flex rounded-full border border-line/70 bg-ink/60 p-1"
+              style={{ ["--pill-inset" as string]: "0.25rem", ["--pill-radius" as string]: "999px" }}
+            >
+              <span className={frameSlider.indicatorClassName} style={frameSlider.indicatorStyle} aria-hidden="true" />
               {(["sm", "md", "lg"] as const).map((size) => (
-                <button key={size} type="button" onClick={() => setFrame(size)} className={cn("h-8 rounded-full px-3 text-xs", frame === size ? "glass-select font-semibold text-brass" : "text-mist")}>
+                <button
+                  key={size}
+                  ref={frameSlider.registerItem(size)}
+                  type="button"
+                  onClick={() => setFrame(size)}
+                  className={cn("sliding-tab h-8 rounded-full px-3 text-xs", frame === size ? "font-semibold text-brass" : "text-mist hover:text-ivory")}
+                >
                   {size === "sm" ? "小" : size === "lg" ? "大" : "中"}
                 </button>
               ))}
-            </span>
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap gap-2 border-t border-line/60 pt-4">
@@ -281,8 +333,8 @@ function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle:
   return (
     <button type="button" onClick={onToggle} className="flex w-full items-center justify-between gap-3 py-3 text-left">
       <span className="font-medium text-ivory">{label}</span>
-      <span className={cn("flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors", on ? "glass-select" : "border-line bg-line/45")}>
-        <span className={cn("block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15 transition-transform duration-200", on ? "translate-x-5" : "translate-x-0")} />
+      <span className={cn("switch-track flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors", on ? "glass-select" : "border-line bg-line/45")}>
+        <span className={cn("switch-thumb block size-5 rounded-full bg-white shadow-sm ring-1 ring-black/15", on ? "translate-x-5" : "translate-x-0")} />
       </span>
     </button>
   );
@@ -300,7 +352,7 @@ function BrowserSetting() {
       <header>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">瀏覽器設定</h1>
       </header>
-      <section className="rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+      <section className="surface-highlight rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
         <label className="block space-y-1.5 text-xs text-mist">
           <span className="block font-medium">搜尋引擎</span>
           <select
@@ -347,7 +399,7 @@ function AppSetting() {
       <header>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-ivory">應用程式設定</h1>
       </header>
-      <section className="space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+      <section className="surface-highlight space-y-4 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
         <label className="block space-y-1.5 text-xs text-mist">
           <span className="block font-medium">網址</span>
           <input

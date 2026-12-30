@@ -15,14 +15,24 @@ function readEntry(item: DataTransferItem): FsEntry | null {
   return bag.webkitGetAsEntry?.() ?? null;
 }
 
-export function placeMenu(x: number, y: number) {
+export function placeMenu(
+  x: number,
+  y: number,
+  viewportWidth = typeof window === "undefined" ? 1280 : window.innerWidth,
+  viewportHeight = typeof window === "undefined" ? 800 : window.innerHeight,
+) {
   const width = 240;
   const height = 480;
-  const maxX = Math.max(8, window.innerWidth - width - 8);
-  const maxY = Math.max(8, window.innerHeight - height - 8);
+  const maxX = Math.max(8, viewportWidth - width - 8);
+  const maxY = Math.max(8, viewportHeight - height - 8);
+  const placedX = Math.min(Math.max(8, x), maxX);
+  const placedY = Math.min(Math.max(8, y), maxY);
+  const originX = Math.round(Math.max(0, Math.min(width, x - placedX)));
+  const originY = Math.round(Math.max(0, Math.min(height, y - placedY)));
   return {
-    x: Math.min(Math.max(8, x), maxX),
-    y: Math.min(Math.max(8, y), maxY),
+    x: placedX,
+    y: placedY,
+    origin: `${originX}px ${originY}px`,
   };
 }
 

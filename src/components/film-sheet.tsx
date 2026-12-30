@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Captions, X } from "lucide-react";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
+import { useClosablePresence } from "@/hooks/useAnimatedPresence";
 import { pikpakDetail, pikpakShareFile } from "@/lib/pikpak/fns";
 import { setCachedCloudLinks } from "@/lib/pikpak/link-cache";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
@@ -232,15 +233,34 @@ export function FilmSheet({
     };
   }, [videoEl, current?.url]);
 
+  const { visible, requestClose } = useClosablePresence(onClose, 180);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [requestClose]);
+
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/80 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={detail.name || "影片"}>
-      <div className="rise-in flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-panel sm:rounded-card">
+    <div
+      className={`modal-backdrop fixed inset-0 z-40 flex items-end justify-center bg-ink/80 p-0 sm:items-center sm:p-6${visible ? " is-on" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={detail.name || "影片"}
+      onMouseDown={requestClose}
+    >
+      <div
+        className={`modal-panel flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-panel sm:rounded-card${visible ? " is-on" : ""}`}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0">
             <p className="text-xs tracking-widest text-brass">影片</p>
             <h2 className="truncate font-display text-xl text-ivory">{detail.name || file.name}</h2>
           </div>
-          <button type="button" onClick={onClose} className="grid size-11 place-items-center rounded-lg text-ivory" aria-label="關閉">
+          <button type="button" onClick={requestClose} className="grid size-11 place-items-center rounded-lg text-ivory" aria-label="關閉">
             <X className="size-5" />
           </button>
         </div>

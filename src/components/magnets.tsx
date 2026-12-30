@@ -141,18 +141,27 @@ export function MagnetsPage({
           gap={12}
           getKey={(item) => item.id}
           render={(item) => {
-            const width = item.phase === "PHASE_TYPE_COMPLETE" ? 100 : Math.max(0, Math.min(100, item.progress || 0));
+            const pct = item.phase === "PHASE_TYPE_COMPLETE" ? 1 : Math.max(0, Math.min(100, item.progress || 0)) / 100;
             const failed = item.phase === "PHASE_TYPE_ERROR";
+            const active = !failed && item.phase !== "PHASE_TYPE_COMPLETE";
+            const waiting = active && pct <= 0;
             return (
-              <article className="rounded-xl border border-line bg-panel p-3">
+              <article className="surface-highlight rounded-xl border border-line bg-panel p-3">
                 <p className="truncate text-sm">{item.name || "未命名"}</p>
                 <p className={`mt-1 text-xs ${failed ? "text-danger" : "text-mist"}`}>
                   {phaseLabel(item.phase)}
                   {item.size ? ` · ${formatBytes(item.size)}` : ""}
                   {item.message ? ` · ${item.message}` : ""}
                 </p>
-                <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink">
-                  <div className={`h-full ${failed ? "bg-danger" : "bg-brass"}`} style={{ width: `${width}%` }} />
+                <div className="progress-track mt-3 h-1.5">
+                  {waiting ? (
+                    <div className="progress-indeterminate" />
+                  ) : (
+                    <div
+                      className={`progress-fill ${failed ? "bg-danger" : "bg-brass"}${active ? " is-active" : ""}`}
+                      style={{ transform: `scaleX(${pct})` }}
+                    />
+                  )}
                 </div>
               </article>
             );

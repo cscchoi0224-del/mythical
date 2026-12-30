@@ -135,7 +135,7 @@ export const FileCard = memo(function FileCard({
       <div className="card-lift overflow-hidden rounded-card border border-line bg-panel">
       <button
         type="button"
-        className="block w-full text-left"
+        className="card-main-btn block w-full text-left"
         data-drop={file.kind === "drive#folder" ? "into" : "place"}
         onDragStart={(event) => event.preventDefault()}
         onPointerDown={(event) => bridge.current?.onCardPointerDown(event, file)}
@@ -146,28 +146,30 @@ export const FileCard = memo(function FileCard({
         onFocus={() => bridge.current?.onPrefetch(file)}
         onBlur={() => bridge.current?.onPrefetchCancel?.(file)}
       >
-        <div className="relative aspect-video bg-panel-2">
-          {file.kind === "drive#folder" ? (
-            <FolderCover name={file.name} thumb={cover} defer={deferThumbs} onFail={() => bridge.current?.onCoverFail(file)} />
-          ) : (
-            <FilmThumb
-              id={file.id}
-              cacheId={tagCacheId(file) || (view === "tags" && file.localPath ? file.localPath : "") || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
-              name={file.online ? "" : file.name}
-              remote={thumb}
-              raw={rawThumb ?? file.thumbnailLink ?? ""}
-              alt={file.thumbAlt || ""}
-              cloud={view === "tags" ? Boolean(tagCacheId(file)) : view !== "tags" && !file.online && !file.local}
-              fade={fade}
-              defer={deferThumbs}
-              eager={eager}
-              keepBlob
-              paced={view === "tags"}
-              onMiss={file.local && !thumb ? () => bridge.current?.onLocalThumb?.(file) : undefined}
-            />
-          )}
+        <div className="relative aspect-video overflow-hidden bg-panel-2">
+          <div className="card-media-zoom">
+            {file.kind === "drive#folder" ? (
+              <FolderCover name={file.name} thumb={cover} defer={deferThumbs} onFail={() => bridge.current?.onCoverFail(file)} />
+            ) : (
+              <FilmThumb
+                id={file.id}
+                cacheId={tagCacheId(file) || (view === "tags" && file.localPath ? file.localPath : "") || (String(file.key || "").startsWith("cloud:") ? String(file.key).slice("cloud:".length) : "")}
+                name={file.online ? "" : file.name}
+                remote={thumb}
+                raw={rawThumb ?? file.thumbnailLink ?? ""}
+                alt={file.thumbAlt || ""}
+                cloud={view === "tags" ? Boolean(tagCacheId(file)) : view !== "tags" && !file.online && !file.local}
+                fade={fade}
+                defer={deferThumbs}
+                eager={eager}
+                keepBlob
+                paced={view === "tags"}
+                onMiss={file.local && !thumb ? () => bridge.current?.onLocalThumb?.(file) : undefined}
+              />
+            )}
+          </div>
           {duration ? (
-            <span className="absolute right-2 bottom-12 rounded-md bg-ink/75 px-2 py-1 text-xs tabular-nums">{duration}</span>
+            <span className="absolute right-2 bottom-12 rounded-md bg-black/75 px-2 py-0.5 text-xs text-white tabular-nums">{duration}</span>
           ) : null}
         </div>
       </button>
@@ -211,7 +213,7 @@ export const FileCard = memo(function FileCard({
           type="button"
           aria-label={starred ? "已收藏" : "未收藏"}
           title={starred ? "已收藏" : "未收藏"}
-          className="absolute top-2 left-2 z-20 grid size-8 place-items-center rounded-full bg-ink/70"
+          className={`card-star-btn card-action-btn absolute top-2 left-2 z-20 grid size-8 place-items-center rounded-full border border-white/10 bg-black/70 text-white lg:size-7 ${starred ? "is-starred" : ""}`}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.preventDefault();
@@ -219,65 +221,67 @@ export const FileCard = memo(function FileCard({
             bridge.current?.onToggleStar(file);
           }}
         >
-          <Star className={`size-3.5 ${starred ? "fill-brass text-brass" : "fill-none text-white/45"}`} strokeWidth={1.75} />
+          <Star className={`size-3.5 ${starred ? "fill-brass text-brass" : "fill-none text-white/70"}`} strokeWidth={1.75} />
         </button>
       ) : null}
       <div
-        className={`pointer-events-none absolute top-2 right-2 flex flex-wrap justify-end gap-1 opacity-100 max-lg:left-auto lg:opacity-0 lg:group-hover:opacity-100 ${file.kind === "drive#file" ? "lg:left-10" : "lg:left-2"}`}
+        className={`card-actions pointer-events-none absolute top-2 right-2 z-20 flex flex-wrap justify-end gap-1 max-lg:left-auto ${file.kind === "drive#file" ? "lg:left-10" : "lg:left-2"}`}
       >
         <button
           type="button"
           aria-label="選單"
           title="選單"
-          className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+          className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-7"
           onClick={(event) => {
             event.stopPropagation();
             const rect = event.currentTarget.getBoundingClientRect();
             bridge.current?.onOpenMenuButton(file, rect.left, rect.bottom + 6);
           }}
         >
-          <Menu className="size-4" />
+          <Menu className="size-3.5" />
         </button>
         <button
           type="button"
           aria-label="選取"
           title="選取"
-          className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+          className={`card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border lg:size-7 ${selected ? "border-brass bg-brass/25 text-brass" : "border-white/10 bg-black/75 text-white"}`}
           onClick={(event) => {
             event.stopPropagation();
             bridge.current?.onToggle(file.id);
           }}
         >
-          <Check className={`size-4 ${selected ? "text-brass" : ""}`} />
+          <Check className={`size-3.5 ${selected ? "text-brass" : ""}`} />
         </button>
         {view !== "local" ? (
           <button
             type="button"
             aria-label="重新命名"
             title="重新命名"
-            className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+            className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-7"
             onClick={(event) => {
               event.stopPropagation();
               bridge.current?.onRename(file);
             }}
           >
-            <Pencil className="size-4" />
+            <Pencil className="size-3.5" />
           </button>
         ) : null}
         {view === "pins" && !pinAt ? (
           <button
             type="button"
             aria-label="移出常用"
-            className="pointer-events-auto grid size-8 place-items-center rounded-lg bg-ink/80"
+            className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-7"
             onClick={(event) => {
               event.stopPropagation();
               bridge.current?.onUnpin(file.id);
             }}
           >
-            <X className="size-4" />
+            <X className="size-3.5" />
           </button>
         ) : null}
       </div>
+      <span className="card-select-ring" aria-hidden="true" />
+      <span className="card-specular" aria-hidden="true" />
       </div>
     </article>
   );

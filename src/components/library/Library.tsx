@@ -4905,9 +4905,10 @@ export function Library() {
 						scrollRef: scrollerRef,
 						paging: localPaging,
 						onNearEnd: handleNearEnd
-					}), selected.length || clip ? /* @__PURE__ */ jsx("div", {
+					}), /* @__PURE__ */ jsx("div", {
 						className: "pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-3",
 						children: /* @__PURE__ */ jsx(SelectionBar, {
+						open: Boolean(selected.length || clip),
 						count: selected.length,
 						copyDisabled: !selected.length || view === "trash",
 						cutDisabled: !selected.length || view === "trash",
@@ -4936,7 +4937,7 @@ export function Library() {
 							for (const file of selected) reviveThumb(file.id);
 						}),
 						onClear: () => setPicked(/* @__PURE__ */ new Set())
-					}) }) : null]
+					}) })]
 				})
 				})
 			})
@@ -4951,10 +4952,11 @@ export function Library() {
 				},
 				children: /* @__PURE__ */ jsxs("div", {
 					role: "menu",
-					className: "file-menu rise-in absolute w-60 overflow-y-auto p-1",
+					className: "file-menu absolute w-60 overflow-y-auto p-1",
 					style: {
 						left: fileMenu.x,
 						top: fileMenu.y,
+						transformOrigin: fileMenu.origin || "top left",
 						maxHeight: `calc(100vh - ${fileMenu.y}px - 8px)`
 					},
 					onMouseDown: (event) => event.stopPropagation(),
@@ -5297,7 +5299,7 @@ export function Library() {
 				onClose: closeTagDetail
 			}) : null,
 			typePick ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4",
+				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4 backdrop-blur-sm",
 				role: "dialog",
 				"aria-modal": "true",
 				"aria-label": "類型",
@@ -5305,7 +5307,7 @@ export function Library() {
 					if (!typePick.busy) setTypePick(null);
 				},
 				children: /* @__PURE__ */ jsxs("div", {
-					className: "w-full max-w-md rounded-card border border-line bg-panel p-5",
+					className: "rise-in surface-highlight w-full max-w-md rounded-card border border-line bg-panel p-5 shadow-2xl",
 					onMouseDown: (event) => event.stopPropagation(),
 					children: [
 						/* @__PURE__ */ jsxs("div", {
@@ -5342,11 +5344,13 @@ export function Library() {
 				})
 			}) : null,
 			tagPanel ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4",
+				className: "fixed inset-0 z-[90] grid place-items-center bg-ink/80 p-4 backdrop-blur-sm",
 				role: "dialog",
 				"aria-modal": "true",
+				onMouseDown: () => setTagPanel(null),
 				children: /* @__PURE__ */ jsxs("div", {
-					className: "flex max-h-[85vh] w-full max-w-lg flex-col overflow-y-auto rounded-card border border-line bg-panel p-5",
+					className: "rise-in surface-highlight flex max-h-[85vh] w-full max-w-lg flex-col overflow-y-auto rounded-card border border-line bg-panel p-5 shadow-2xl",
+					onMouseDown: (event) => event.stopPropagation(),
 					children: [
 						/* @__PURE__ */ jsxs("div", {
 							className: "mb-3 flex items-center justify-between gap-3",
@@ -5440,11 +5444,13 @@ export function Library() {
 				})
 			}) : null,
 			tagWipe ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
+				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4 backdrop-blur-sm",
 				role: "dialog",
 				"aria-modal": "true",
+				onMouseDown: () => setTagWipe(""),
 				children: /* @__PURE__ */ jsxs("div", {
-					className: "w-full max-w-sm rounded-card border border-line bg-panel p-5",
+					className: "rise-in surface-highlight w-full max-w-sm rounded-card border border-line bg-panel p-5 shadow-2xl",
+					onMouseDown: (event) => event.stopPropagation(),
 					children: [
 						/* @__PURE__ */ jsx("p", {
 							children: tagWipe === "all" ? "刪除全部標籤和類型？" : `刪除已選的 ${pickedTags.length} 個標籤？`
@@ -5471,11 +5477,13 @@ export function Library() {
 				})
 			}) : null,
 			deleteAsk ? /* @__PURE__ */ jsx("div", {
-				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4",
+				className: "fixed inset-0 z-50 grid place-items-center bg-ink/80 p-4 backdrop-blur-sm",
 				role: "dialog",
 				"aria-modal": "true",
+				onMouseDown: () => setDeleteAsk(false),
 				children: /* @__PURE__ */ jsxs("div", {
-					className: "w-full max-w-sm rounded-card border border-line bg-panel p-5",
+					className: "rise-in surface-highlight w-full max-w-sm rounded-card border border-line bg-panel p-5 shadow-2xl",
+					onMouseDown: (event) => event.stopPropagation(),
 					children: [
 						/* @__PURE__ */ jsxs("p", { children: deleteAsk === "empty" ? ["清空垃圾桶？"] : [
 							deleteAsk === "purge" ? "永久刪除 " : "刪除 ",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronLeft, X } from "lucide-react";
+import { useAnimatedPresence } from "@/hooks/useAnimatedPresence";
 import {
   AI_PREF_KEY,
   DEFAULT_TARGET,
@@ -29,6 +30,7 @@ export function AiSubtitlePopover({
   const [mode, setMode] = useState<AiMode>("off");
   const [target, setTarget] = useState(DEFAULT_TARGET);
   const [picking, setPicking] = useState(false);
+  const { mounted, visible } = useAnimatedPresence(open, 175);
   const choices = languages?.length ? languages : FALLBACK_LANGUAGES;
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function AiSubtitlePopover({
     writeAiPref({ mode: next, target: nextTarget });
   }
 
-  if (!open) return null;
+  if (!mounted) return null;
   const detectedName = detected ? languageLabel(detected) : "";
   const statusText =
     mode === "off"
@@ -67,7 +69,7 @@ export function AiSubtitlePopover({
 
   return (
     <div
-      className="absolute right-2 top-12 z-20 w-64 rounded-xl border border-white/15 bg-[#141210]/95 p-3 text-ivory shadow-lg"
+      className={`popover-panel absolute right-2 top-12 z-20 w-64 rounded-xl border border-white/15 bg-[#141210]/92 p-3 text-ivory${visible ? " is-on" : ""}`}
       role="dialog"
       aria-label="AI 字幕"
     >
@@ -84,7 +86,7 @@ export function AiSubtitlePopover({
       </div>
       <p className="mb-2 break-words text-xs text-brass">{statusText}</p>
       {picking ? (
-        <div className="max-h-48 overflow-y-auto">
+        <div className="tab-pane-in max-h-48 overflow-y-auto">
           {choices.map((item) => (
             <button
               key={item.code}
@@ -98,7 +100,7 @@ export function AiSubtitlePopover({
           ))}
         </div>
       ) : (
-        <div className="text-sm">
+        <div className="tab-pane-in text-sm">
           <button type="button" className="flex h-10 w-full items-center" onClick={() => choose("off")}>
             關閉
             {mode === "off" ? <Check className="ml-auto size-4 text-brass" /> : null}
@@ -137,6 +139,7 @@ export function AiSubtitleSheet({
   const [mode, setMode] = useState<AiMode>("off");
   const [target, setTarget] = useState(DEFAULT_TARGET);
   const [picking, setPicking] = useState(false);
+  const { mounted, visible } = useAnimatedPresence(open, 200);
   const choices = languages?.length ? languages : FALLBACK_LANGUAGES;
   const detectedName = detected ? languageLabel(detected) : "";
 
@@ -147,6 +150,18 @@ export function AiSubtitleSheet({
     setTarget(pref.target || DEFAULT_TARGET);
     setPicking(false);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (picking) setPicking(false);
+        else onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, open, picking]);
 
   function choose(next: AiMode) {
     setMode(next);
@@ -160,9 +175,14 @@ export function AiSubtitleSheet({
     setPicking(false);
   }
 
-  if (!open) return null;
+  if (!mounted) return null;
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-[#0e0e0e] text-[#f2f2f2]" role="dialog" aria-modal="true" aria-label="AI 字幕">
+    <div
+      className={`sheet-full fixed inset-0 z-[70] flex flex-col bg-[#0e0e0e] text-[#f2f2f2]${visible ? " is-on" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="AI 字幕"
+    >
       <div className="flex h-14 items-center gap-2 px-2">
         <button type="button" className="grid size-11 place-items-center" aria-label="返回" onClick={() => (picking ? setPicking(false) : onClose())}>
           <ChevronLeft className="size-6" />
@@ -170,7 +190,7 @@ export function AiSubtitleSheet({
         <h2 className="text-[17px] font-medium">{picking ? "翻譯語言" : "AI 字幕"}</h2>
       </div>
       {picking ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8">
+        <div className="tab-pane-in min-h-0 flex-1 overflow-y-auto px-5 pb-8">
           {choices.map((item) => {
             const selected = item.code === target;
             return (
@@ -182,7 +202,7 @@ export function AiSubtitleSheet({
           })}
         </div>
       ) : (
-        <div className="px-5 pt-6">
+        <div className="tab-pane-in px-5 pt-6">
           <button type="button" className="flex h-16 w-full items-center text-left text-[17px]" onClick={() => choose("off")}>
             關閉
             {mode === "off" ? <Check className="ml-auto size-5" /> : null}
