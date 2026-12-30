@@ -135,7 +135,7 @@ function adaptiveFile(level) {
 }
 
 function shaderFiles(body) {
-  if (!wantPicture(body)) return [];
+  if (!wantPicture(body) || wantNvidiaHdr(body)) return [];
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
@@ -290,8 +290,8 @@ function buildArgs(body, playlistPath, safe) {
   const scale = picOn ? scaleOf(body.scale) : "";
   if (scale) args.push(`--scale=${scale}`);
   if (picOn && body.deband && body.deband !== "off") args.push("--deband=yes", `--deband-iterations=${debandIterations(body.deband)}`, `--deband-threshold=${debandThreshold(body.deband)}`);
-  const sharp = !picOn || wantSvp(body) ? "" : sharpenFilter(body.sharpen, body.sharpenLevel);
-  const noise = !picOn || wantSvp(body) ? "" : denoiseFilter(body.denoise, body.denoiseLevel);
+  const sharp = !picOn || wantSvp(body) || hdr ? "" : sharpenFilter(body.sharpen, body.sharpenLevel);
+  const noise = !picOn || wantSvp(body) || hdr ? "" : denoiseFilter(body.denoise, body.denoiseLevel);
   const vfs = [];
   const sr = path.join(__dirname, "phoenix-sr.lua").replace(/\\/g, "/");
   const useNvidia = !safe && fs.existsSync(sr) && (srOn || hdr || wantSvp(body));
@@ -301,7 +301,8 @@ function buildArgs(body, playlistPath, safe) {
   if (sharp) vfs.push(`@phoenix-sharp:${sharp}`);
   if (vfs.length && !wantSvp(body)) args.push(`--vf=${vfs.join(",")}`);
   if (!wantSvp(body)) args.push("--no-config", "--load-scripts=no");
-  args.push(hdr ? "--target-colorspace-hint=yes" : "--target-colorspace-hint=no");
+  args.push(hdr ? "--target-colorspace-hint=auto" : "--target-colorspace-hint=no");
+  if (hdr) args.push("--inverse-tone-mapping=no");
   if (!safe && (wantSvp(body) || hdr || srOn || (picOn && body.dlss5))) args.push("--gpu-context=d3d11");
   const amount = !picOn ? "" : shaderAmount(body.shader);
   if (amount) args.push(`--sharpen=${amount}`);
@@ -513,7 +514,7 @@ function cmdPaths() {
 }
 
 function svpShaderFiles(body) {
-  if (!wantPicture(body)) return [];
+  if (!wantPicture(body) || wantNvidiaHdr(body)) return [];
   const dir = path.join(__dirname, "shaders");
   const files = [];
   const pushFile = (entry) => {
@@ -545,7 +546,8 @@ function svpRenderArgs(body) {
     "--gpu-context=d3d11",
     "--gpu-shader-cache=yes",
     "--deband=no",
-    `--target-colorspace-hint=${hdr ? "yes" : "no"}`,
+    `--target-colorspace-hint=${hdr ? "auto" : "no"}`,
+    ...(hdr ? ["--inverse-tone-mapping=no"] : []),
     "--target-prim=auto",
     "--target-trc=auto",
     "--d3d11-output-format=auto",
@@ -705,7 +707,8 @@ function idleArgs(body, pipeName) {
     "--video-sync=audio",
   ];
   if (!svp) args.push("--no-config", "--load-scripts=no");
-  args.push(hdr ? "--target-colorspace-hint=yes" : "--target-colorspace-hint=no");
+  args.push(hdr ? "--target-colorspace-hint=auto" : "--target-colorspace-hint=no");
+  if (hdr) args.push("--inverse-tone-mapping=no");
   if (nvidia && !svp) args.push(`--vf=@phoenix-nv:${nvidia}`);
   if (!svp && gpuApi === "d3d11") args.push("--d3d11-sync-interval=1");
   const opts = [];
@@ -752,18 +755,19 @@ function runtimeList(body, svp = wantSvp(body)) {
       ["set", "ontop", "yes"],
       ["set", "deband", "no"],
       ["set", "sharpen", picOn ? (shaderAmount(body?.shader) || "0") : "0"],
-      ["set", "target-colorspace-hint", hdrOn ? "yes" : "no"],
+      ["set", "target-colorspace-hint", hdrOn ? "auto" : "no"],
       ["set", "target-prim", "auto"],
       ["set", "target-trc", "auto"],
       ["set", "d3d11-output-format", "auto"],
       ["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"],
     ]);
+    if (hdrOn) list.push(["set", "inverse-tone-mapping", "no"]);
     if (scale) list.push(["set", "scale", scale]);
     list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
     list.push(["script-message", "phoenix-picture", JSON.stringify({
       shaders: svpShaderFiles(body),
       sharp: "",
-      noise: picOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "",
+      noise: picOn && !hdrOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "",
       nvidia: nvidiaChain(body),
     })]);
     return list;
@@ -777,8 +781,8 @@ function runtimeList(body, svp = wantSvp(body)) {
     list.push(["set", "deband-threshold", debandThreshold(body.deband)]);
   } else list.push(["set", "deband", "no"]);
   const vfs = [];
-  const sharp = picOn ? sharpenFilter(body.sharpen, body.sharpenLevel) : "";
-  const noise = picOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "";
+  const sharp = picOn && !hdrOn ? sharpenFilter(body.sharpen, body.sharpenLevel) : "";
+  const noise = picOn && !hdrOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "";
   const nvidia = nvidiaChain(body);
   if (nvidia) vfs.push(`@phoenix-nv:${nvidia}`);
   if (noise) vfs.push(`@phoenix-denoise:${noise}`);
@@ -792,7 +796,8 @@ function runtimeList(body, svp = wantSvp(body)) {
   list.push(["set", "pause", body.autoplay === false ? "yes" : "no"]);
   list.push(["set", "framedrop", "no"]);
   list.push(["set", "video-sync", "audio"]);
-  list.push(["set", "target-colorspace-hint", hdrOn ? "yes" : "no"]);
+  list.push(["set", "target-colorspace-hint", hdrOn ? "auto" : "no"]);
+  if (hdrOn) list.push(["set", "inverse-tone-mapping", "no"]);
   list.push(["set", "target-prim", "auto"]);
   list.push(["set", "target-trc", "auto"]);
   list.push(["set", "d3d11-output-format", "auto"]);
@@ -913,11 +918,14 @@ async function stopProcess() {
   await gone;
 }
 
-async function ensureNow(body) {
+async function ensureNow(body, options = {}) {
   envBody = body || null;
   const key = processKey(body);
   const svp = wantSvp(body);
-  if (resident && resident.key === key && alive(resident.proc)) {
+  const needHdr = wantNvidiaHdr(body);
+  const hdrReady = Boolean(options?.hdrReady);
+  const forceRestart = Boolean(options?.forceRestart);
+  if (!forceRestart && resident && resident.key === key && alive(resident.proc) && (!needHdr || resident.hdrReady)) {
     if (svp) return resident;
     try {
       await ipc(["get_version"], 300);
@@ -936,7 +944,7 @@ async function ensureNow(body) {
     throw new Error(error instanceof Error ? error.message : "沒有啟動。");
   }
   const track = (next) => {
-    resident = { proc: next, key, mpv, svp, runtimeSig: "", headerSig: "", playedOnce: false };
+    resident = { proc: next, key, mpv, svp, runtimeSig: "", headerSig: "", playedOnce: false, hdrReady };
     next.once("exit", () => {
       if (resident && resident.proc === next) resident = null;
     });
@@ -963,8 +971,8 @@ async function ensureNow(body) {
   return resident;
 }
 
-function ensure(body) {
-  const run = chain.then(() => ensureNow(body));
+function ensure(body, options) {
+  const run = chain.then(() => ensureNow(body, options));
   chain = run.then(() => {}).catch(() => {});
   return run;
 }
@@ -1002,8 +1010,8 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
     push(["set_property", "deband", "no"]);
   }
   const vfs = [];
-  const sharp = picOn ? sharpenFilter(body.sharpen, body.sharpenLevel) : "";
-  const noise = picOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "";
+  const sharp = picOn && !hdrOn ? sharpenFilter(body.sharpen, body.sharpenLevel) : "";
+  const noise = picOn && !hdrOn ? denoiseFilter(body.denoise, body.denoiseLevel) : "";
   const nvChain = nvidiaChain(body);
   if (nvChain) vfs.push(`@phoenix-nv:${nvChain}`);
   if (noise) vfs.push(`@phoenix-denoise:${noise}`);
@@ -1028,7 +1036,8 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
   if (includeHeaders) {
     for (const cmd of headerCmds(body)) push(["set_property", cmd[1], cmd[2]]);
   }
-  push(["set_property", "target-colorspace-hint", hdrOn ? "yes" : "no"]);
+  push(["set_property", "target-colorspace-hint", hdrOn ? "auto" : "no"]);
+  if (hdrOn) push(["set_property", "inverse-tone-mapping", "no"]);
   push(["set_property", "target-prim", "auto"]);
   push(["set_property", "target-trc", "auto"]);
   push(["set_property", "d3d11-output-format", "auto"]);
@@ -1125,6 +1134,10 @@ async function isResidentIdle() {
 async function warmNow(body) {
   const target = body && Object.keys(body).length ? { ...DEFAULT_WARM_BODY, ...body } : (lastWarmBody || DEFAULT_WARM_BODY);
   lastWarmBody = target;
+  if (wantNvidiaHdr(target)) {
+    // Never pre-spawn a resident MPV while Windows is still in SDR; play() turns on Windows HDR first.
+    return;
+  }
   const key = processKey(target);
   if (resident && alive(resident.proc) && resident.key !== key) {
     // Never interrupt an active video when picture settings change in the background.
@@ -1238,16 +1251,20 @@ async function armDisplayHdr(body) {
   const wantWinHdr = Boolean(body?.openHdr);
   if (!wantWinHdr && !wantNvHdr) {
     hdrNote = "";
-    return "";
+    return { state: "", on: false, changed: false };
   }
-  const state = await Promise.race([windowsHdr("on"), new Promise((resolve) => setTimeout(() => resolve(""), 2500))]);
+  const state = await Promise.race([windowsHdr("on"), new Promise((resolve) => setTimeout(() => resolve(""), 3000))]);
   const on = /enabled=True/i.test(state);
+  const changed = /changed=True/i.test(state);
+  if (changed && on) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
   if (wantNvHdr) {
     hdrNote = on ? "已一併開啟 Windows HDR 與 NVIDIA HDR。" : "已啟用 NVIDIA HDR（這台螢幕未開啟 Windows HDR）。";
   } else {
     hdrNote = on ? "播放時已打開 Windows HDR。" : "這台螢幕沒有打開 HDR。";
   }
-  return state;
+  return { state, on, changed };
 }
 
 function readIni(file) {
@@ -1650,7 +1667,7 @@ function playOnce(body) {
   armDlss(findMpv(body), body);
   const playlist = writePlaylist(urls, Array.isArray(body.titles) ? body.titles : [], os.tmpdir());
   return (async () => {
-    const hdrState = await armDisplayHdr(body);
+    const hdrResult = await armDisplayHdr(body);
     const mpv = findMpv(body);
     const bundled = mpv.endsWith(`${path.sep}mpv${path.sep}mpv.exe`) || /\/mpv\/mpv\.exe$/i.test(mpv);
     if (child && !child.killed) {
@@ -1677,7 +1694,7 @@ function playOnce(body) {
     raisePlayer();
     setTimeout(raisePlayer, 450);
     const viaSvp = wantSvp(body);
-    const windowsOn = /enabled=True/i.test(hdrState);
+    const windowsOn = hdrResult.on;
     const svp = viaSvp ? "補幀已打開。" : "補幀關閉，使用顯示卡直接播放。";
     if (body.superResolution && !fellBack) {
       const extra = body.hdr ? (windowsOn ? "NVIDIA HDR 已一併打開。" : "NVIDIA HDR 已交給顯示卡。") : "";
@@ -1746,10 +1763,17 @@ function play(body) {
   const playlist = writePlaylist(urls, Array.isArray(body.titles) ? body.titles : [], os.tmpdir());
   const rSig = runtimeSignature(body);
   const hSig = headerSignature(body);
+  const ensureAfterHdr = async () => {
+    const hdrResult = await armDisplayHdr(body);
+    return ensure(body, {
+      hdrReady: hdrResult.on,
+      forceRestart: wantNvidiaHdr(body) && hdrResult.changed,
+    });
+  };
   if (wantSvp(body)) {
     return withAi((async () => {
       try {
-        const [current] = await Promise.all([ensure(body), armDisplayHdr(body)]);
+        const current = await ensureAfterHdr();
         const cmds = [];
         if (!current || current.runtimeSig !== rSig) {
           cmds.push(...runtimeList(body));
@@ -1781,7 +1805,7 @@ function play(body) {
   }
   return withAi((async () => {
     try {
-      const [current] = await Promise.all([ensure(body), armDisplayHdr(body)]);
+      const current = await ensureAfterHdr();
       const batch = [];
       if (!current || current.runtimeSig !== rSig) {
         const kept = await svpFilters();

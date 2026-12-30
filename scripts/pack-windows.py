@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.43.zip"
-BASE_ASSET = "Mythical-Windows-8.42.zip"
-TAG = "v8.43"
-BASE_TAG = "v8.42"
+ASSET = "Mythical-Windows-8.44.zip"
+BASE_ASSET = "Mythical-Windows-8.43.zip"
+TAG = "v8.44"
+BASE_TAG = "v8.43"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.43\n精簡所有設定頁介面文案：\n1. 移除 Phoenix、Chimera、瀏覽器與應用程式設定頁中各標題與選項的說明／解釋文字，保留純粹俐落的選項與開關，版面更緊湊清爽。\n",
+                "8.44\n修正 NVIDIA HDR 啟動順序與相容性：\n1. 改為先等 Windows HDR 切換完成並穩定後再啟動／重建 MPV，且啟用 NVIDIA HDR 時跳過 SDR 背景預熱，避免 D3D11 swapchain 鎖死在 SDR。\n2. 改用 target-colorspace-hint=auto 與 inverse-tone-mapping=no，並在開啟 NVIDIA HDR 時自動避開會把畫面拉回 SDR 的 CPU 濾鏡與 GLSL shader。\n3. 修正 phoenix-sr.lua 在 SVP 模式下未偵測到 VapourSynth 時永不掛載 @phoenix-nv 的問題，並加入 HDR10 輸出狀態提示。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.43", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.44", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

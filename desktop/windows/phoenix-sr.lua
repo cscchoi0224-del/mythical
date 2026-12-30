@@ -15,6 +15,8 @@ local sharp = ""
 local noise = ""
 local nvidia = ""
 local hdr_unsupported = false
+local hdr_warned_file = false
+local file_loaded_at = 0
 
 local applying = false
 local apply_guard_timer = nil
@@ -22,6 +24,7 @@ local apply_timer = nil
 local switch_guard_timer = nil
 local scrub_restore_timer = nil
 local hdr_idle_timer = nil
+local hdr_check_timer = nil
 
 local closing = false
 local minimized = false
@@ -200,7 +203,8 @@ end
 
 local function sync_colorspace()
   if effective_hdr() then
-    set_if_diff("target-colorspace-hint", "yes")
+    set_if_diff("target-colorspace-hint", "auto")
+    set_if_diff("inverse-tone-mapping", "no")
     o.hold = "yes"
   else
     set_if_diff("target-colorspace-hint", "no")
@@ -208,6 +212,23 @@ local function sync_colorspace()
   set_if_diff("target-prim", "auto")
   set_if_diff("target-trc", "auto")
   set_if_diff("d3d11-output-format", "auto")
+end
+
+local function schedule_hdr_verify()
+  if hdr_check_timer then hdr_check_timer:kill(); hdr_check_timer = nil end
+  if not effective_hdr() or hdr_warned_file or closing or switching then return end
+  hdr_check_timer = mp.add_timeout(1.5, function()
+    hdr_check_timer = nil
+    if not effective_hdr() or hdr_warned_file or closing or switching or minimized then return end
+    local raw = current_vf_str()
+    if not raw:find("nvidia-true-hdr=yes", 1, true) then return end
+    local gamma = tostring(mp.get_property("video-out-params/gamma") or ""):lower()
+    if gamma == "pq" or gamma == "hlg" then return end
+    if o.svp == "yes" and svp_ready() and gamma ~= "" then
+      hdr_warned_file = true
+      mp.osd_message("SVP 補幀模式下目前 MPV 未輸出 HDR10（請關閉補幀或更新 MPV）", 4)
+    end
+  end)
 end
 
 local function incoming_width()
@@ -273,14 +294,63 @@ local function tail_ok(body, want_noise)
   return true
 end
 
+local function refresh_nvidia_direct()
+  if applying or closing or minimized or scrubbing or switching then return end
+  local want_hdr = effective_hdr()
+  local body = nvidia_filter(true)
+  local raw = current_vf_str()
+  local has = has_label("@phoenix-nv")
+  if body == "" then
+    if has then run_vf_seq({ { "vf", "remove", "@phoenix-nv" } }) end
+    return
+  end
+  local want_scale = body:find("scale=2", 1, true) ~= nil
+  local has_scale = raw:find("scale=2", 1, true) ~= nil
+  local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
+  local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
+  local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
+  if has and want_scale == has_scale and want_sr == has_sr and want_hdr == has_hdr then
+    if want_hdr then schedule_hdr_verify() end
+    return
+  end
+  local cmds = {}
+  if has then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
+  cmds[#cmds + 1] = { "vf", "pre", "@phoenix-nv:" .. body }
+  run_vf_seq(cmds, function(ok)
+    if ok and want_hdr then
+      schedule_hdr_verify()
+      return
+    end
+    if not ok and not has_label("@phoenix-nv") then
+      if want_hdr and not closing and not switching then
+        hdr_unsupported = true
+        set_if_diff("target-colorspace-hint", "no")
+        mp.osd_message("NVIDIA HDR 不支援目前 MPV／顯卡，已退回標準模式", 3)
+        local fallback_body = nvidia_filter(false)
+        if fallback_body ~= "" then
+          run_vf_seq({ { "vf", "pre", "@phoenix-nv:" .. fallback_body } })
+        end
+        return
+      end
+      run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. body } })
+    end
+  end)
+end
+
 local function append_nvidia_after_svp()
   if applying or closing or minimized or scrubbing or switching then return false end
-  if not svp_ready() then return false end
+  if not svp_ready() then
+    if file_loaded_at > 0 and (mp.get_time() - file_loaded_at) >= 2.0 then
+      refresh_nvidia_direct()
+      return true
+    end
+    return false
+  end
   local vw = vid_w >= 64 and vid_w or (mp.get_property_number("width") or 0)
   if vw < 64 then return false end
   local want_hdr = effective_hdr()
   local body = (o.on == "yes" or want_hdr) and nvidia_filter(true) or ""
-  local want_noise = noise ~= "" and body == ""
+  local want_noise = noise ~= "" and body == "" and not want_hdr
   if body == "" and not want_noise then
     local cmds = {}
     if has_label("@phoenix-nv") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
@@ -288,13 +358,20 @@ local function append_nvidia_after_svp()
     if #cmds > 0 then run_vf_seq(cmds) end
     return true
   end
-  if tail_ok(body, want_noise) then return true end
+  if tail_ok(body, want_noise) then
+    if want_hdr then schedule_hdr_verify() end
+    return true
+  end
   local cmds = {}
   if has_label("@phoenix-nv") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
   if has_label("@phoenix-denoise") then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-denoise" } end
   if body ~= "" then cmds[#cmds + 1] = { "vf", "add", "@phoenix-nv:" .. body } end
   if want_noise then cmds[#cmds + 1] = { "vf", "add", "@phoenix-denoise:" .. noise } end
   run_vf_seq(cmds, function(ok)
+    if ok and want_hdr then
+      schedule_hdr_verify()
+      return
+    end
     if not ok and want_hdr and not closing and not switching then
       hdr_unsupported = true
       set_if_diff("target-colorspace-hint", "no")
@@ -313,40 +390,10 @@ local function refresh_nvidia()
     append_nvidia_after_svp()
     return
   end
-  if applying or closing or minimized or scrubbing then return end
-  local want_hdr = effective_hdr()
-  local body = nvidia_filter(true)
-  local raw = current_vf_str()
-  local has = has_label("@phoenix-nv")
-  if body == "" then
-    if has then run_vf_seq({ { "vf", "remove", "@phoenix-nv" } }) end
-    return
-  end
-  local want_scale = body:find("scale=2", 1, true) ~= nil
-  local has_scale = raw:find("scale=2", 1, true) ~= nil
-  local want_sr = body:find("scaling-mode=nvidia", 1, true) ~= nil
-  local has_sr = raw:find("scaling-mode=nvidia", 1, true) ~= nil
-  local has_hdr = raw:find("nvidia-true-hdr=yes", 1, true) ~= nil
-  if has and want_scale == has_scale and want_sr == has_sr and want_hdr == has_hdr then return end
-  local cmds = {}
-  if has then cmds[#cmds + 1] = { "vf", "remove", "@phoenix-nv" } end
-  cmds[#cmds + 1] = { "vf", "pre", "@phoenix-nv:" .. body }
-  run_vf_seq(cmds, function(ok)
-    if not ok and not has_label("@phoenix-nv") then
-      if want_hdr and not closing and not switching then
-        hdr_unsupported = true
-        set_if_diff("target-colorspace-hint", "no")
-        mp.osd_message("NVIDIA HDR 不支援目前 MPV／顯卡，已退回標準模式", 3)
-        local fallback_body = nvidia_filter(false)
-        if fallback_body ~= "" then
-          run_vf_seq({ { "vf", "pre", "@phoenix-nv:" .. fallback_body } })
-        end
-        return
-      end
-      run_vf_seq({ { "vf", "add", "@phoenix-nv:" .. body } })
-    end
-  end)
+  refresh_nvidia_direct()
 end
+
+local schedule_apply
 
 local function apply()
   if applying or closing or minimized or scrubbing or switching then return end
@@ -354,14 +401,17 @@ local function apply()
   apply_shaders(function()
     if closing or minimized or scrubbing or switching then return end
     if o.svp == "yes" then
-      append_nvidia_after_svp()
+      local done = append_nvidia_after_svp()
+      if not done and (o.on == "yes" or effective_hdr()) and file_loaded_at > 0 and (mp.get_time() - file_loaded_at) < 2.2 then
+        schedule_apply(0.8)
+      end
     else
       refresh_nvidia()
     end
   end)
 end
 
-local function schedule_apply(delay)
+schedule_apply = function(delay)
   if closing or minimized or scrubbing or switching then return end
   if apply_timer then apply_timer:kill() end
   apply_timer = mp.add_timeout(delay or 0.25, function()
@@ -433,6 +483,7 @@ local function cancel_timers()
   if apply_timer then apply_timer:kill(); apply_timer = nil end
   if scrub_restore_timer then scrub_restore_timer:kill(); scrub_restore_timer = nil end
   if switch_guard_timer then switch_guard_timer:kill(); switch_guard_timer = nil end
+  if hdr_check_timer then hdr_check_timer:kill(); hdr_check_timer = nil end
 end
 
 local function reset_scrub_state()
@@ -710,6 +761,8 @@ end)
 mp.register_event("file-loaded", function()
   closing = false
   switching = false
+  hdr_warned_file = false
+  file_loaded_at = mp.get_time()
   if switch_guard_timer then switch_guard_timer:kill(); switch_guard_timer = nil end
   reset_scrub_state()
   -- Wait cleanly for SVP4 to inject VapourSynth rather than fighting it at t=0.
