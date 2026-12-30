@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
@@ -129,6 +129,67 @@ export function SettingsHub({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sectionRefs = useRef<Record<SettingsTab, HTMLElement | null>>({
+    phoenix: null,
+    chimera: null,
+    browser: null,
+    app: null,
+  });
+  const scrollLockRef = useRef<number>(0);
+  const spyRafRef = useRef<number>(0);
+
+  const scrollToSection = useCallback((target: SettingsTab, behavior: ScrollBehavior = "smooth") => {
+    setTab(target);
+    const el = sectionRefs.current[target];
+    if (!el) return;
+    scrollLockRef.current = Date.now() + (behavior === "smooth" ? 550 : 120);
+    el.scrollIntoView({ behavior, block: "start" });
+  }, []);
+
+  useEffect(() => {
+    if (!open || !mounted || !ready) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (tab !== "phoenix") {
+        sectionRefs.current[tab]?.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, mounted, ready]);
+
+  useEffect(() => () => {
+    if (spyRafRef.current) window.cancelAnimationFrame(spyRafRef.current);
+  }, []);
+
+  const handleSettingsScroll = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    container.parentElement?.classList.toggle("is-scrolled", container.scrollTop > 2);
+    if (Date.now() < scrollLockRef.current) return;
+    if (spyRafRef.current) return;
+    spyRafRef.current = window.requestAnimationFrame(() => {
+      spyRafRef.current = 0;
+      const box = scrollRef.current;
+      if (!box) return;
+      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+      if (atBottom) {
+        setTab("app");
+        return;
+      }
+      const boxTop = box.getBoundingClientRect().top;
+      const anchor = boxTop + Math.min(180, box.clientHeight * 0.28);
+      let active: SettingsTab = "phoenix";
+      for (const item of TABS) {
+        const node = sectionRefs.current[item.id];
+        if (!node) continue;
+        if (node.getBoundingClientRect().top <= anchor) {
+          active = item.id;
+        }
+      }
+      setTab((prev) => (prev === active ? prev : active));
+    });
+  }, []);
+
   const mobileTabs = useSlidingIndicator(open && mounted ? tab : null, open ? "open" : "closed");
 
   if (!open || !mounted || typeof document === "undefined") return null;
@@ -159,7 +220,7 @@ export function SettingsHub({
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
+              onClick={() => scrollToSection(item.id)}
               className={cn(
                 "sliding-tab h-8 shrink-0 rounded-lg px-3 text-xs font-medium whitespace-nowrap",
                 tab === item.id ? "font-semibold text-brass" : "text-mist hover:text-ivory",
@@ -207,7 +268,7 @@ export function SettingsHub({
                       nav.classList.add("is-hover");
                     }
                   }}
-                  onClick={() => setTab(item.id)}
+                  onClick={() => scrollToSection(item.id)}
                   className={cn("shelf-rail-item", tab === item.id && "is-on")}
                 >
                   <span className="shelf-rail-label">{item.label}</span>
@@ -221,19 +282,56 @@ export function SettingsHub({
         </aside>
       </div>
 
-      <div
-        key={tab}
-        className="tab-pane-in min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-7 lg:px-10"
-      >
-        {!ready ? <p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p> : null}
-        {ready && tab === "phoenix" ? (
-          <Suspense fallback={<p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p>}>
-            <PhoenixSettings quota={null} startOpen onLogout={shut} />
-          </Suspense>
-        ) : null}
-        {ready && tab === "chimera" ? <ChimeraSetting onLogout={shut} /> : null}
-        {ready && tab === "browser" ? <BrowserSetting /> : null}
-        {ready && tab === "app" ? <AppSetting /> : null}
+      <div className="lane-mask relative min-w-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={handleSettingsScroll}
+          className="h-full overflow-y-auto scroll-smooth px-4 py-5 sm:px-6 sm:py-7 lg:px-10"
+        >
+          {!ready ? <p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p> : (
+            <div className="space-y-14 pb-28">
+              <section
+                ref={(el) => { sectionRefs.current.phoenix = el; }}
+                data-settings-section="phoenix"
+                className="scroll-mt-6"
+              >
+                <Suspense fallback={<p className="mx-auto max-w-5xl text-sm text-mist">正在讀取本機設定…</p>}>
+                  <PhoenixSettings quota={null} startOpen onLogout={shut} />
+                </Suspense>
+              </section>
+
+              <div className="mx-auto max-w-5xl border-t border-line/55" />
+
+              <section
+                ref={(el) => { sectionRefs.current.chimera = el; }}
+                data-settings-section="chimera"
+                className="scroll-mt-6"
+              >
+                <ChimeraSetting onLogout={shut} />
+              </section>
+
+              <div className="mx-auto max-w-5xl border-t border-line/55" />
+
+              <section
+                ref={(el) => { sectionRefs.current.browser = el; }}
+                data-settings-section="browser"
+                className="scroll-mt-6"
+              >
+                <BrowserSetting />
+              </section>
+
+              <div className="mx-auto max-w-5xl border-t border-line/55" />
+
+              <section
+                ref={(el) => { sectionRefs.current.app = el; }}
+                data-settings-section="app"
+                className="scroll-mt-6"
+              >
+                <AppSetting />
+              </section>
+            </div>
+          )}
+        </div>
       </div>
     </div>,
     document.body,

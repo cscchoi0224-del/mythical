@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.58.zip"
-BASE_ASSET = "Mythical-Windows-8.57.zip"
-TAG = "v8.58"
-BASE_TAG = "v8.57"
+ASSET = "Mythical-Windows-8.59.zip"
+BASE_ASSET = "Mythical-Windows-8.58.zip"
+TAG = "v8.59"
+BASE_TAG = "v8.58"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.58\n修復片庫／探索頁最左與最右卡片懸停裁切，並全面改為「滑鼠移至邊緣才顯示」的全域自動隱藏捲動條：\n"
-                "1. 修復卡片邊緣懸停裁切：為片庫（`FileGrid.tsx`）與探索頁（`DiscoverPage.tsx`）加上左右 `8px` 呼吸留白，最左／最右排卡片懸停放大與黃銅微光邊框不再被容器裁切。\n"
-                "2. 全域自動隱藏捲動條：所有捲動條預設完全透明隱藏（不佔位跳動），僅在滑鼠移至捲動條邊緣或直接懸停／拖曳時才浮現黃銅色捲動條（涵蓋片庫、探索頁、磁力、下載、分享、設定頁與頂部書籤列）。\n",
+                "8.59\n捲動條懸停加上外框軌道並將設定頁升級為連續捲動＋左側金光連動：\n"
+                "1. 帶外框的自動隱藏捲動條：滑鼠移至捲動條邊緣時，圓角深色軌道外框與黃銅滑塊一同浮現，一眼看清目前捲動位置；滑鼠移開後連同外框完全透明消失。\n"
+                "2. 設定頁單頁連續捲動與金光跟隨（`settings-hub.tsx`）：將 Phoenix、Chimera、瀏覽器、應用程式四大設定串聯在同一連續捲動頁面中，向下捲動即可瀏覽全部設定，左側欄位的金色發光滑塊（`shelf-rail-glider`）會隨目前所在區塊自動平順滑動，點擊左側項目則平滑捲動至對應設定區。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.58", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.59", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

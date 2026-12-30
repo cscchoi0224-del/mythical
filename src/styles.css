@@ -1687,12 +1687,16 @@ html[data-theme="light"] .selection-dock {
   box-shadow: 0 0 0 1px rgba(245, 197, 66, 0.5), 0 0 16px rgba(245, 197, 66, 0.62);
   outline: none;
 }
-/* 全域自動隱藏捲動條：預設完全透明，僅滑鼠移至捲動條邊緣或拖曳時顯示 */
+/* 全域自動隱藏捲動條：預設連同外框完全透明，僅滑鼠移至捲動條邊緣或拖曳時一起顯示 */
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
-*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
@@ -1702,26 +1706,36 @@ html[data-theme="light"] .selection-dock {
   border: 2px solid transparent;
   background-clip: content-box;
 }
+.is-sb-hot::-webkit-scrollbar-track {
+  background: rgba(17, 14, 11, 0.48);
+  border: 1px solid rgba(212, 161, 90, 0.26);
+  border-radius: 999px;
+}
 .is-sb-hot::-webkit-scrollbar-thumb {
-  background: rgba(212, 161, 90, 0.46);
+  background: rgba(212, 161, 90, 0.56);
   background-clip: content-box;
 }
 *::-webkit-scrollbar-thumb:hover,
 *::-webkit-scrollbar-thumb:active,
 .is-sb-hot::-webkit-scrollbar-thumb:hover,
 .is-sb-hot::-webkit-scrollbar-thumb:active {
-  background: rgba(212, 161, 90, 0.78);
+  background: rgba(212, 161, 90, 0.86);
   background-clip: content-box;
 }
+html[data-theme="light"] .is-sb-hot::-webkit-scrollbar-track {
+  background: rgba(255, 250, 244, 0.65);
+  border: 1px solid rgba(120, 96, 68, 0.24);
+  border-radius: 999px;
+}
 html[data-theme="light"] .is-sb-hot::-webkit-scrollbar-thumb {
-  background: rgba(120, 96, 68, 0.36);
+  background: rgba(120, 96, 68, 0.42);
   background-clip: content-box;
 }
 html[data-theme="light"] *::-webkit-scrollbar-thumb:hover,
 html[data-theme="light"] *::-webkit-scrollbar-thumb:active,
 html[data-theme="light"] .is-sb-hot::-webkit-scrollbar-thumb:hover,
 html[data-theme="light"] .is-sb-hot::-webkit-scrollbar-thumb:active {
-  background: rgba(120, 96, 68, 0.64);
+  background: rgba(120, 96, 68, 0.72);
   background-clip: content-box;
 }
 
