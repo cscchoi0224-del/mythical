@@ -9,12 +9,29 @@ const GOOGLE_FONTS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans+TC:
 
 function RootDocument() {
   useEffect(() => {
-    if (document.querySelector('link[data-mythical-fonts="1"]')) return;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = GOOGLE_FONTS_URL;
-    link.setAttribute("data-mythical-fonts", "1");
-    document.head.appendChild(link);
+    const root = document.documentElement;
+    const syncPhase = () => {
+      const now = Date.now();
+      root.style.setProperty("--tyndall-delay-a", `${-((now % 26000) / 1000).toFixed(3)}s`);
+      root.style.setProperty("--tyndall-delay-b", `${-((now % 39000) / 1000).toFixed(3)}s`);
+    };
+    syncPhase();
+    const onVisibility = () => {
+      root.classList.toggle("is-bg-paused", document.hidden);
+    };
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    if (!document.querySelector('link[data-mythical-fonts="1"]')) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = GOOGLE_FONTS_URL;
+      link.setAttribute("data-mythical-fonts", "1");
+      document.head.appendChild(link);
+    }
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
   return (
     <html lang="zh-Hant" suppressHydrationWarning>

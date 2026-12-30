@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.54.zip"
-BASE_ASSET = "Mythical-Windows-8.53.zip"
-TAG = "v8.54"
-BASE_TAG = "v8.53"
+ASSET = "Mythical-Windows-8.55.zip"
+BASE_ASSET = "Mythical-Windows-8.54.zip"
+TAG = "v8.55"
+BASE_TAG = "v8.54"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,15 +141,14 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.54\n強化互動體感、修復卡片懸停裁切並補齊探索頁／視窗列／單次雙包更新：\n"
-                "1. 修復片庫卡片裁切並強化光影景深：移除外層 `contain: paint` 裁切並補足首列 8px 浮起空間，卡片懸停時完整呈現 `translate3d(0, -5px, 0) scale(1.015)` 浮起與劇院底影、2px 高亮黃銅邊緣微光、隨游標滑動的玻璃表面微反光（`.card-sheen`）與 `scale(1.06)` 封面推進，同步修正 8 欄卡片右上動作鈕不換行遮字。\n"
-                "2. 強化全站物理動效體感：按鈕按壓升級為俐落 `scale(0.94)` 與彈簧回彈；滑動膠囊（`.sliding-pill`／`.home-lane-glider`／`.shelf-rail-glider`）加強黃銅光澤與邊框立體感；彈窗／抽屜／多選列／右鍵選單與頂部 1px 內反光邊線對比更鮮明，同時全程僅動 GPU `transform`／`opacity`。\n"
-                "3. 補齊探索頁（`DiscoverPage`）全套 GPU 動效：探索卡片套用同樣的浮起陰影、封面微推進、黃銅微光追蹤與縮圖柔化淡入；篩選彈窗與作品詳情視窗（`WorkSheet`）全面升級為景深霧化遮罩＋彈性展開與反向收合再卸載。\n"
-                "4. 同步升級 Windows 頂部視窗列（`browser.html`）：統一物理動效曲線、按鈕微縮回彈、網址列聚焦黃銅暈光、分頁頂部高光邊線與下載進度流光。\n"
-                "5. 修正手動「更新」流程：按下設定頁「更新」時一次同步檢查並套用 `windows-shell.zip` 與 `windows-web.zip`，避免只換殼未換網頁包導致看不到新版介面。\n",
+                "8.55\n升級 4K 原生高解析度「動態丁達爾光線」背景並全面針對 4K 高刷流暢度優化：\n"
+                "1. 原生 4K 超清體積光束素材：以 64 位元浮點光學算圖搭配三角分布抗色帶抖動（TPDF Dithering），重新生成 `3840×2160`（4K UHD）主光束（`tyndall.avif`，僅 77 KB）與 `2560×1440`（2.5K QHD）次層交錯光束（`tyndall-drift.avif`，僅 31 KB），徹底告別舊版 1600×900 拉伸 1.5 倍產生的糊化與色帶。\n"
+                "2. 雙層自然緩慢流動光線：以 26 秒與 39 秒互質雙週期反向微擺、緩慢平移與呼吸明暗，讓單獨光柱呈現真實電影感交錯明滅效果。\n"
+                "3. Windows 頂部視窗列與主頁／設定頁無縫同步：透過系統時鐘相位鎖定（`--tyndall-delay-a` / `--tyndall-delay-b`）與完全一致的視窗座標投影，讓光線跨越頂部瀏覽器列與片庫交界完全零錯位。\n"
+                "4. 4K 高刷零掉幀保護：全程僅動 GPU 合成層 `transform` 與 `opacity`（不觸發 `background-position` 重繪、無 `mix-blend-mode`、無 `filter: blur`），加上 `contain: strict` 與視窗隱藏／最小化自動暫停（`visibilitychange`），並保留 `prefers-reduced-motion` 靜態 4K 降級。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.54", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.55", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
