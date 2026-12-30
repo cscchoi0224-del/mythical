@@ -101,7 +101,7 @@ type DesktopBridge = {
   loadQueue?: () => Promise<{ ok?: boolean; cards?: unknown[] }>;
   search?: () => Promise<{ engine?: string }>;
   setSearch?: (engine: string) => Promise<{ ok?: boolean; engine?: string }>;
-  update?: (body: { url: string; kind?: "shell" | "web" }) => Promise<{ ok?: boolean; message?: string }>;
+  update?: (body: { url: string; kind?: "shell" | "web" | "all" }) => Promise<{ ok?: boolean; message?: string }>;
   pickFolder?: () => Promise<{ ok?: boolean; path?: string; name?: string }>;
   download?: (body: { id: string; url: string; directory: string; name: string; threads?: number }) => Promise<{ ok?: boolean; message?: string }>;
   cancelDownload?: (id: string) => Promise<{ ok?: boolean }>;
@@ -131,8 +131,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.53";
-export const APP_BUILD = "293";
+export const APP_VERSION = "8.54";
+export const APP_BUILD = "294";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;
@@ -146,7 +146,7 @@ function isLoopback(url: string) {
   }
 }
 
-async function runUpdate(kind: "shell" | "web", release: string, samePath: string) {
+async function runUpdate(kind: "shell" | "web" | "all", release: string, samePath: string) {
   const update = desktopBridge()?.update;
   if (!update) return { ok: false, message: "請先下載並安裝這一次新的 Windows 版。之後這個按鈕就會自動更新。" };
   const sameOrigin = new URL(samePath, window.location.href).href;
@@ -174,13 +174,14 @@ export async function desktopWebUpdate(): Promise<{ ok: boolean; message: string
 }
 
 export async function desktopUpdate(): Promise<{ ok: boolean; message: string }> {
-  const shell = await desktopShellUpdate();
-  if (shell.ok) return shell;
+  const all = await runUpdate("all", SHELL_RELEASE, "/windows-shell.zip");
+  if (all.ok) return all;
+  if (/已經是最新/.test(all.message)) return { ok: true, message: "已經是最新。" };
   const web = await desktopWebUpdate();
   if (web.ok) return web;
-  const note = `${shell.message} ${web.message}`;
-  if (/舊包|沒有更新/.test(note)) return { ok: true, message: "已經是最新。" };
-  return { ok: false, message: web.message || shell.message || "沒有更新。" };
+  const note = `${all.message} ${web.message}`;
+  if (/舊包|沒有更新|已經是最新/.test(note)) return { ok: true, message: "已經是最新。" };
+  return { ok: false, message: web.message || all.message || "沒有更新。" };
 }
 
 type DockRect = { x: number; y: number; width: number; height: number };

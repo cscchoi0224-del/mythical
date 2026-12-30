@@ -493,21 +493,39 @@ ipcMain.handle("pianxia:queue-load", () => {
 });
 
 ipcMain.handle("pianxia:update", async (event, body) => {
-  const kind = body?.kind === "web" ? "web" : "shell";
+  const kind = body?.kind === "all" ? "all" : body?.kind === "web" ? "web" : "shell";
   let stopped = false;
-  const result = await startUpdate({
-    url: body?.url,
-    pageUrl: event.sender.getURL(),
-    appDir: __dirname,
-    exe: app.getPath("exe"),
-    kind,
-    beforeApply: async () => {
-      if (stopped) return;
-      stopped = true;
-      await stopLocalService();
-      stopMediaProxy();
-    },
-  });
+  const beforeApply = async () => {
+    if (stopped) return;
+    stopped = true;
+    await stopLocalService();
+    stopMediaProxy();
+  };
+  let result;
+  if (kind === "all") {
+    const versions = readVersions(__dirname);
+    const check = await checkLatest({ local: versions });
+    if (check.hasUpdate) {
+      result = await pullLatest({
+        appDir: __dirname,
+        exe: app.getPath("exe"),
+        local: versions,
+        remote: check.remote,
+        beforeApply,
+      });
+    } else {
+      result = { ok: false, message: "已經是最新。" };
+    }
+  } else {
+    result = await startUpdate({
+      url: body?.url,
+      pageUrl: event.sender.getURL(),
+      appDir: __dirname,
+      exe: app.getPath("exe"),
+      kind,
+      beforeApply,
+    });
+  }
   if (!result.ok) {
     if (stopped) {
       const userData = app.getPath("userData");

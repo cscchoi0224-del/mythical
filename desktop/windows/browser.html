@@ -4,7 +4,14 @@
     <meta charset="utf-8" />
     <title>Mythical</title>
     <style>
-      :root { color-scheme: dark; }
+      :root {
+        color-scheme: dark;
+        --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+        --ease-spring-snappy: cubic-bezier(0.22, 1.34, 0.36, 1);
+        --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
+        --inner-highlight: rgba(255, 240, 215, 0.14);
+        --inner-highlight-strong: rgba(255, 244, 224, 0.24);
+      }
       * { box-sizing: border-box; }
       html, body {
         margin: 0; height: 100%; color: #f6f1e8;
@@ -18,7 +25,20 @@
       html.dock .chrome { display: none; }
       html.dock #dock { position: static; display: flex; width: 100%; overflow: hidden; }
       button, input { font: inherit; color: inherit; }
-      button { border: 0; background: transparent; cursor: pointer; }
+      button {
+        border: 0; background: transparent; cursor: pointer;
+        transition:
+          transform 260ms var(--ease-spring-snappy),
+          background-color 140ms var(--ease-tactile),
+          border-color 160ms var(--ease-tactile),
+          color 140ms var(--ease-tactile),
+          opacity 140ms var(--ease-tactile);
+      }
+      button:not(:disabled):not(.tab):active {
+        transform: scale(0.94);
+        transition-duration: 75ms;
+        transition-timing-function: var(--ease-tactile);
+      }
       button.tab,
       button.tab:hover,
       button.tab:active,
@@ -45,12 +65,12 @@
         height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
         width: 26px; padding: 0; color: #f6f1e8;
       }
-      .app { background: rgb(38 32 27 / 0.38); border: 1px solid rgb(60 52 44 / 0.55); }
+      .app { background: rgb(38 32 27 / 0.42); border: 1px solid rgb(60 52 44 / 0.6); box-shadow: inset 0 1px 0 var(--inner-highlight); }
       .app.on {
         color: #f6f1e8;
         border: 1px solid transparent;
-        background: linear-gradient(180deg, rgb(120 78 32 / 0.78), rgb(52 32 14 / 0.82) 48%, rgb(28 18 10 / 0.88));
-        box-shadow: inset 0 1px 0 rgb(168 112 48 / 0.42), inset 0 0 0 1px rgb(96 62 26 / 0.95);
+        background: linear-gradient(180deg, rgb(138 92 38 / 0.84), rgb(58 36 16 / 0.86) 48%, rgb(28 18 10 / 0.9));
+        box-shadow: inset 0 1px 0 rgb(255 224 172 / 0.42), inset 0 0 0 1px rgb(212 161 90 / 0.52), 0 2px 10px rgb(212 161 90 / 0.22);
       }
       .app img, .tab img, .fav img { width: 16px; height: 16px; border-radius: 4px; }
       .strip { display: flex; gap: 4px; min-width: 0; flex: 1 1 auto; overflow-x: auto; align-items: center; }
@@ -60,9 +80,17 @@
         border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
         padding: 0 2px 0 8px; color: #b7ab9d; cursor: default; white-space: nowrap;
         position: relative; user-select: none; touch-action: none;
-        transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+        transition:
+          transform 220ms var(--ease-out-expo),
+          background-color 160ms var(--ease-out-expo),
+          color 160ms var(--ease-out-expo);
       }
-      .tab.on { background: rgb(38 32 27 / 0.4); color: #f6f1e8; }
+      .tab:hover:not(.on) { background: rgb(38 32 27 / 0.32); color: #f6f1e8; }
+      .tab.on {
+        background: linear-gradient(180deg, rgb(54 44 34 / 0.72), rgb(34 28 22 / 0.62));
+        color: #f6f1e8;
+        box-shadow: inset 0 1px 0 var(--inner-highlight-strong), inset 0 0 0 1px rgb(212 161 90 / 0.28);
+      }
       .tab.dragging {
         transition: none; z-index: 3; cursor: default;
         background: #26201b; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
@@ -73,7 +101,7 @@
         display: inline-flex; align-items: center; justify-content: center;
         border-radius: 99px; color: #8c7f72; line-height: 1;
       }
-      .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: #3a2e22; }
+      .x:hover, .icon:hover, .plus:hover, .app:hover, .fav:hover { background: rgb(212 161 90 / 0.18); }
       .corner { display: flex; gap: 4px; flex: 0 0 auto; margin-left: auto; align-items: center; justify-content: flex-end; }
       .corner .app, .corner .plus, .corner .ext { flex: 0 0 auto; }
       .card .row .yes, .card button.cancel {
@@ -82,17 +110,17 @@
         background: linear-gradient(180deg, rgb(120 78 32 / 0.78), rgb(52 32 14 / 0.82) 48%, rgb(28 18 10 / 0.88));
         -webkit-backdrop-filter: blur(18px) saturate(1.2);
         backdrop-filter: blur(18px) saturate(1.2);
-        box-shadow: inset 0 1px 0 rgb(168 112 48 / 0.42), inset 0 -1px 0 rgb(8 5 2 / 0.7), inset 0 0 0 1px rgb(96 62 26 / 0.95);
+        box-shadow: inset 0 1px 0 rgb(255 224 172 / 0.44), inset 0 -1px 0 rgb(8 5 2 / 0.7), inset 0 0 0 1px rgb(212 161 90 / 0.5);
       }
       .exticons { display: flex; gap: 4px; flex: 0 0 auto; }
-      .exticons button { width: 26px; height: 26px; border-radius: 8px; background: #26201b; border: 1px solid #3c342c; padding: 0; }
+      .exticons button { width: 26px; height: 26px; border-radius: 8px; background: #26201b; border: 1px solid #3c342c; padding: 0; box-shadow: inset 0 1px 0 var(--inner-highlight); }
       .exticons img { width: 16px; height: 16px; }
       .favbox { position: relative; flex: 0 0 auto; }
       .favslot {
         display: flex; align-items: center;
         flex: 0 1 auto;
         max-width: 0; min-width: 0; opacity: 0; overflow: hidden; pointer-events: none;
-        transition: max-width 0.24s ease, opacity 0.18s ease;
+        transition: max-width 280ms var(--ease-out-expo), opacity 200ms var(--ease-out-expo);
       }
       .favslot.open { max-width: min(560px, 48vw); opacity: 1; pointer-events: auto; }
       .favbar {
@@ -104,8 +132,17 @@
       .fav { height: 26px; max-width: 160px; flex: 0 0 auto; border-radius: 7px; display: inline-flex; align-items: center; padding: 0 8px; color: #d7cbbd; white-space: nowrap; }
       .fav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .app img { width: 18px; height: 18px; border-radius: 4px; }
-      .address { flex: 1; height: 28px; border-radius: 999px; border: 1px solid rgb(60 52 44 / 0.65); background: rgb(28 24 20 / 0.38); padding: 0 14px; outline: none; }
-      .address:focus { border-color: #d4a15a; }
+      .address {
+        flex: 1; height: 28px; border-radius: 999px; border: 1px solid rgb(60 52 44 / 0.7);
+        background: rgb(28 24 20 / 0.48); padding: 0 14px; outline: none;
+        box-shadow: inset 0 1px 0 var(--inner-highlight);
+        transition: border-color 180ms var(--ease-out-expo), background-color 180ms var(--ease-out-expo), box-shadow 200ms var(--ease-out-expo);
+      }
+      .address:focus {
+        border-color: rgba(212, 161, 90, 0.85);
+        background: rgb(28 24 20 / 0.76);
+        box-shadow: inset 0 1px 0 var(--inner-highlight-strong), 0 0 0 1.5px rgba(212, 161, 90, 0.45), 0 0 16px rgba(212, 161, 90, 0.22);
+      }
       ::selection, input::selection, textarea::selection {
         background: rgba(212, 161, 90, 0.45);
         color: #f6f1e8;
@@ -118,11 +155,14 @@
       .note { color: #e07a5f; }
       #dock { position: fixed; right: 16px; bottom: 12px; width: 320px; display: none; flex-direction: column; gap: 8px; }
       #dock.show { display: flex; }
-      .card { border: 1px solid #3c342c; border-radius: 16px; background: #1c1814; padding: 12px; overflow: hidden; }
-      .card.is-in { animation: dock-in 280ms cubic-bezier(0.16, 1, 0.3, 1); }
-      .card.is-out { animation: dock-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
-      @keyframes dock-in { from { transform: translateX(110%); } to { transform: translateX(0); } }
-      @keyframes dock-out { from { transform: translateX(0); } to { transform: translateX(110%); } }
+      .card {
+        border: 1px solid #3c342c; border-radius: 16px; background: #1c1814; padding: 12px; overflow: hidden;
+        box-shadow: 0 18px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 var(--inner-highlight-strong);
+      }
+      .card.is-in { animation: dock-in 280ms var(--ease-out-expo); }
+      .card.is-out { animation: dock-out 200ms var(--ease-tactile) forwards; pointer-events: none; }
+      @keyframes dock-in { from { opacity: 0; transform: translate3d(110%, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+      @keyframes dock-out { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(110%, 0, 0); } }
       .card p { margin: 0; }
       .card .kind { color: #8c7f72; font-size: 12px; }
       .card .name { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -131,10 +171,20 @@
       .card .row button { flex: 1; height: 32px; margin: 0; border-radius: 8px; text-decoration: none; }
       .card .row .yes { flex: 1; height: 32px; margin: 0; border-radius: 8px; text-decoration: none; }
       .card .row .no { border: 1px solid #3c342c; color: #f6f1e8; }
-      .bar { height: 6px; margin-top: 8px; overflow: hidden; border-radius: 99px; background: #2a241c; }
-      .bar span { display: block; height: 100%; background: #d4a15a; }
+      .bar { position: relative; height: 6px; margin-top: 8px; overflow: hidden; border-radius: 99px; background: #2a241c; }
+      .bar span { position: relative; display: block; height: 100%; background: #d4a15a; overflow: hidden; border-radius: 99px; }
+      .bar span::after {
+        content: ""; position: absolute; inset: 0; width: 55%;
+        background: linear-gradient(90deg, transparent, rgba(255, 245, 224, 0.62), transparent);
+        transform: translate3d(-110%, 0, 0);
+        animation: bar-shimmer 1.6s var(--ease-tactile) infinite;
+      }
+      @keyframes bar-shimmer { from { transform: translate3d(-110%, 0, 0); } to { transform: translate3d(260%, 0, 0); } }
       .card button { margin-top: 8px; padding: 0; color: #d4a15a; text-decoration: underline; text-underline-offset: 2px; }
       .card button.cancel { display: block; width: 100%; height: 32px; margin-top: 10px; border-radius: 8px; text-decoration: none; }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+      }
     </style>
   </head>
   <body>

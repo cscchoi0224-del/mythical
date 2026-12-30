@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Captions, Search, SlidersHorizontal, Star } from "lucide-react";
 import { discoverCatalog, discoverLookup, discoverMagnets } from "@/lib/discover/fns";
@@ -9,6 +9,7 @@ import { mergeHits, type SourceHit, type WorkCard } from "@/lib/discover/chain";
 import { browserUrl, parseBrowser } from "@/lib/discover/sources";
 import { FilmThumb, LocalPlaceholder } from "@/components/library/thumbs";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
+import { useClosablePresence } from "@/hooks/useAnimatedPresence";
 import { classifyCode, codeInName } from "@/lib/discover/kind";
 import { filmKey, readTagBook, SHELVES } from "@/lib/tags";
 import { rankDiscover } from "@/lib/recommend";
@@ -100,6 +101,12 @@ function withSelected(list: CatalogChip[], selected: CatalogChip | null) {
 
 type CatalogItem = CatalogPage["items"][number];
 
+function revealDiscoverThumb(el: HTMLImageElement | null) {
+  if (!el) return;
+  if (el.complete && el.naturalWidth > 0) el.classList.add("is-ready");
+  else el.classList.remove("is-ready");
+}
+
 const DiscoverCard = memo(function DiscoverCard({
   item,
   mark,
@@ -112,15 +119,43 @@ const DiscoverCard = memo(function DiscoverCard({
   return (
     <button
       type="button"
-      className="min-w-0 text-left"
-      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
+      data-discover-card=""
+      className="discover-card min-w-0 text-left"
       onClick={() => onPick(item)}
     >
-      <span className="relative block overflow-hidden rounded-xl border border-line bg-ink" style={{ aspectRatio: "16 / 9", contain: "layout paint" }}>
-        {item.cover ? <img src={thumb(item.cover)} alt="" width={480} height={270} loading="lazy" decoding="async" fetchPriority="low" draggable={false} referrerPolicy="no-referrer" className="aspect-video w-full object-cover" /> : <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>}
-        {mark ? <span className="absolute left-1.5 top-1.5 rounded-full border border-line bg-ink/80 px-2 py-0.5 text-[10px] text-ivory">{mark}</span> : null}
+      <span className="discover-card-frame">
+        <span className="card-media-zoom block">
+          {item.cover ? (
+            <img
+              ref={revealDiscoverThumb}
+              src={thumb(item.cover)}
+              alt=""
+              width={480}
+              height={270}
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
+              draggable={false}
+              referrerPolicy="no-referrer"
+              className="thumb-img aspect-video h-full w-full object-cover"
+              onLoad={(event) => {
+                const img = event.currentTarget;
+                if (typeof img.decode === "function") {
+                  void img.decode().catch(() => undefined).finally(() => img.classList.add("is-ready"));
+                } else {
+                  img.classList.add("is-ready");
+                }
+              }}
+            />
+          ) : (
+            <span className="grid aspect-video place-items-center text-xs text-mist">沒有封面</span>
+          )}
+        </span>
+        {mark ? <span className="absolute left-1.5 top-1.5 z-10 rounded-full border border-white/15 bg-black/75 px-2 py-0.5 text-[10px] text-white">{mark}</span> : null}
+        <span className="card-sheen" aria-hidden="true" />
+        <span className="card-specular" aria-hidden="true" />
       </span>
-      <span className="mt-1 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>
+      <span className="mt-1.5 block truncate text-xs text-brass">{item.code || item.actresses[0] || "DMM"}</span>
       <span className="block truncate text-sm text-ivory">{item.title || "沒有標題"}</span>
       <span className="block truncate text-[11px] text-mist">{[item.maker, item.date].filter(Boolean).join(" · ")}</span>
     </button>
@@ -169,13 +204,15 @@ const DiscoverSearchBar = memo(function DiscoverSearchBar({
         <Search className="size-4" />
       </button>
       {seekOpen ? (
-        <input
-          autoFocus
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder="女優、片商、標籤或番號"
-          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
-        />
+        <div className="search-shell min-w-0 flex-1 rounded-full">
+          <input
+            autoFocus
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="女優、片商、標籤或番號"
+            className="search-input h-11 w-full rounded-full border border-line bg-ink px-4 text-sm text-ivory outline-none"
+          />
+        </div>
       ) : null}
       <button
         type="button"
@@ -221,13 +258,15 @@ const DiscoverFilterModal = memo(function DiscoverFilterModal({
   onPickGenre: (item: CatalogChip) => void;
   onClose: () => void;
 }) {
+  const { visible, requestClose } = useClosablePresence(onClose, 180);
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") requestClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   const releaseIndex = Math.max(0, RELEASES.findIndex((item) => item.id === release));
   const actresses = useMemo(() => withSelected(catalog?.actresses ?? [], actress), [catalog?.actresses, actress]);
@@ -236,10 +275,10 @@ const DiscoverFilterModal = memo(function DiscoverFilterModal({
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label="篩選" onMouseDown={onClose}>
-      <div className="rise-in max-h-full w-full max-w-[min(72rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+    <div className={`modal-backdrop fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3 ${visible ? "is-on" : ""}`} role="dialog" aria-modal="true" aria-label="篩選" onMouseDown={requestClose}>
+      <div className={`modal-panel surface-highlight max-h-full w-full max-w-[min(72rem,calc(100vw-1.5rem))] overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel ${visible ? "is-on" : ""}`} onMouseDown={(event) => event.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-end border-b border-line bg-panel px-4 py-3">
-          <button type="button" className="grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
+          <button type="button" className="grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={requestClose}>×</button>
         </div>
         <div className="grid gap-4 p-4">
           <div
@@ -492,14 +531,75 @@ export const DiscoverPage = memo(function DiscoverPage({
   const hasReset = Boolean(query || filtering);
   const totalLabel = (catalog?.total ?? 0).toLocaleString("zh-Hant");
 
-  useEffect(() => {
-    if (!sheet) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setSheet(false);
+  const scrollPauseRef = useRef({ active: false, timer: 0 });
+  const glowRef = useRef<{ card: HTMLElement | null; raf: number; x: number; y: number; target: EventTarget | null }>({
+    card: null,
+    raf: 0,
+    x: 0,
+    y: 0,
+    target: null,
+  });
+  const clearGlow = useCallback(() => {
+    const state = glowRef.current;
+    if (state.raf) {
+      cancelAnimationFrame(state.raf);
+      state.raf = 0;
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [sheet]);
+    if (state.card) {
+      state.card.classList.remove("is-glow");
+      state.card = null;
+    }
+    state.target = null;
+  }, []);
+  const handleDiscoverPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch" || scrollPauseRef.current.active) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const state = glowRef.current;
+    state.x = event.clientX;
+    state.y = event.clientY;
+    state.target = event.target;
+    if (state.raf) return;
+    state.raf = requestAnimationFrame(() => {
+      state.raf = 0;
+      if (scrollPauseRef.current.active) {
+        clearGlow();
+        return;
+      }
+      const target = state.target instanceof Element ? state.target : null;
+      const card = target ? target.closest<HTMLElement>("[data-discover-card]") : null;
+      if (!card) {
+        clearGlow();
+        return;
+      }
+      if (state.card && state.card !== card) {
+        state.card.classList.remove("is-glow");
+      }
+      state.card = card;
+      const frame = card.querySelector<HTMLElement>(".discover-card-frame") ?? card;
+      const rect = frame.getBoundingClientRect();
+      card.style.setProperty("--mx", `${Math.round(state.x - rect.left)}px`);
+      card.style.setProperty("--my", `${Math.round(state.y - rect.top)}px`);
+      card.classList.add("is-glow");
+    });
+  }, [clearGlow]);
+  const handleDiscoverScroll = useCallback((node: HTMLElement) => {
+    const state = scrollPauseRef.current;
+    if (!state.active) {
+      state.active = true;
+      node.classList.add("is-scrolling");
+      clearGlow();
+    }
+    if (state.timer) window.clearTimeout(state.timer);
+    state.timer = window.setTimeout(() => {
+      state.active = false;
+      state.timer = 0;
+      node.classList.remove("is-scrolling");
+    }, 110);
+  }, [clearGlow]);
+  useEffect(() => () => {
+    if (scrollPauseRef.current.timer) window.clearTimeout(scrollPauseRef.current.timer);
+    clearGlow();
+  }, [clearGlow]);
 
   return (
     <div className="discover-page">
@@ -511,7 +611,12 @@ export const DiscoverPage = memo(function DiscoverPage({
         onOpenFilters={handleOpenFilters}
         onReset={resetExplore}
       />
-      <div className="discover-body flex flex-col gap-4">
+      <div
+        className="discover-body flex flex-col gap-4 pt-1.5"
+        onPointerMove={handleDiscoverPointerMove}
+        onPointerLeave={clearGlow}
+        onScroll={(event) => handleDiscoverScroll(event.currentTarget)}
+      >
       <div className="flex flex-wrap items-center gap-3 text-sm text-mist">
         <span>本頁 {shown.length} 部 · DMM 共 {totalLabel} 部</span>
         <button type="button" className={`h-8 rounded-full border px-3 text-xs ${byTaste ? "glass-select" : "border-line text-ivory"}`} onClick={() => setByTaste((on) => !on)}>口味</button>
@@ -519,7 +624,7 @@ export const DiscoverPage = memo(function DiscoverPage({
         {note ? <span className="text-ivory">{note}</span> : null}
       </div>
       {shown.length ? (
-        <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
+        <div className={`grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6 ${busy ? "opacity-70" : ""}`}>
           {shown.map((item) => (
             <DiscoverCard key={item.id} item={item} mark={statusMap.get(item.id) || ""} onPick={handlePickCard} />
           ))}
@@ -1079,16 +1184,26 @@ function WorkSheet({
     };
   }, [videoEl, playerAi?.gcid, playerSrc]);
 
+  const { visible, requestClose } = useClosablePresence(onClose, 180);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") requestClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [requestClose]);
+
   return (
-    <div className="fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3" role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={onClose}>
-      <div className="rise-in max-h-full w-[min(64rem,calc(100vw-1.5rem))] min-w-0 max-w-full overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel" onMouseDown={(event) => event.stopPropagation()}>
+    <div className={`modal-backdrop fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-ink/80 p-3 ${visible ? "is-on" : ""}`} role="dialog" aria-modal="true" aria-label={code || "作品"} onMouseDown={requestClose}>
+      <div className={`modal-panel surface-highlight max-h-full w-[min(64rem,calc(100vw-1.5rem))] min-w-0 max-w-full overflow-x-hidden overflow-y-auto rounded-card border border-line bg-panel ${visible ? "is-on" : ""}`} onMouseDown={(event) => event.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-panel px-4 py-3">
           <p className="min-w-0 truncate text-sm text-brass">{code || file?.name || "檔案"}</p>
           {status ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-ivory">{status}</span> : null}
           {kind ? <span className="text-xs text-mist">{kind}</span> : null}
           {work?.verified ? <span className="text-xs text-mist">已印證</span> : null}
           {busy ? <span className="text-xs text-mist">查詢中</span> : null}
-          <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={onClose}>×</button>
+          <button type="button" className="ml-auto grid size-9 place-items-center rounded-lg text-lg text-ivory" aria-label="關閉" onClick={requestClose}>×</button>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
           <div className="flex items-center gap-1" role="group" aria-label="評分">

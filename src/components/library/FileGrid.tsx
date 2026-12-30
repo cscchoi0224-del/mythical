@@ -415,7 +415,7 @@ export const FileGrid = memo(function FileGrid({
           readFrame();
         }}
       >
-        <div className="relative w-full" style={{ height: totalHeight }}>
+        <div className="relative w-full" style={{ height: totalHeight + 16 }}>
           {indexes.map((index) => (
             <div
               key={`row-${index}`}
@@ -425,7 +425,7 @@ export const FileGrid = memo(function FileGrid({
               data-size={cardSize}
               style={{
                 ["--cols" as string]: String(cols),
-                top: index * stride,
+                top: index * stride + 8,
                 contain: "layout style",
               }}
             >

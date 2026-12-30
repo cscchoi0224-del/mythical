@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.53.zip"
-BASE_ASSET = "Mythical-Windows-8.52.zip"
-TAG = "v8.53"
-BASE_TAG = "v8.52"
+ASSET = "Mythical-Windows-8.54.zip"
+BASE_ASSET = "Mythical-Windows-8.53.zip"
+TAG = "v8.54"
+BASE_TAG = "v8.53"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,15 +141,15 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.53\n全面升級 Mythical 互動體驗與純 GPU 合成物理動效系統：\n"
-                "1. 統一物理動效語言（Motion Tokens）：在全域樣式建立 `--ease-out-expo`、`--ease-spring-snappy`、`--ease-tactile` 三組曲線，將按鈕按壓改為微縮回彈 `scale(0.97)`，並統一 `prefers-reduced-motion` 降級策略。\n"
-                "2. 片庫卡片光影景深與懸停微生動：保留 `FileCard` `memo + bridge` 零重繪架構，新增單一容器委派 + `rAF` 節流的單卡黃銅邊緣微光追蹤、封面微推進 `scale(1.035)` 與浮出景深底影、縮圖解碼完成後柔化淡入、多選黃銅光環收束壓感，以及 `content-visibility: auto` + 捲動自動暫停 hover 追蹤保障 4K 高刷流暢度。\n"
-                "3. 液態滑動膠囊與分頁切換：新增通用 `useSlidingIndicator`（僅動 `translate3d + scaleX`），套用於設定頁分頁、畫質預設與主題開關、Phoenix／Chimera 領域切換與標籤分類列，並加入 160ms 微位移淡入。\n"
-                "4. 抽屜、彈窗、多選列與右鍵選單層次進出：為 `FilmSheet`、`LibraryDialogs`、`TagFilterSheet` 與 `AiSubtitleSheet` 加上遮罩景深與反向收合卸載動畫；`SelectionBar` 改由底部彈簧進出並加上數量變動 micro-pop；右鍵選單依點擊游標計算 `transform-origin` 自然展開。\n"
-                "5. 材質層次與細節打磨：補齊明暗主題自適應 1px 頂部內反光邊線、搜尋框聚焦黃銅暈光展開、麵包屑層級箭頭與滑動膠囊，以及下載／磁力／預載進度條的純 GPU `scaleX` 流光掃過動效，同步強化淺色主題開關與時長徽章對比度。\n",
+                "8.54\n強化互動體感、修復卡片懸停裁切並補齊探索頁／視窗列／單次雙包更新：\n"
+                "1. 修復片庫卡片裁切並強化光影景深：移除外層 `contain: paint` 裁切並補足首列 8px 浮起空間，卡片懸停時完整呈現 `translate3d(0, -5px, 0) scale(1.015)` 浮起與劇院底影、2px 高亮黃銅邊緣微光、隨游標滑動的玻璃表面微反光（`.card-sheen`）與 `scale(1.06)` 封面推進，同步修正 8 欄卡片右上動作鈕不換行遮字。\n"
+                "2. 強化全站物理動效體感：按鈕按壓升級為俐落 `scale(0.94)` 與彈簧回彈；滑動膠囊（`.sliding-pill`／`.home-lane-glider`／`.shelf-rail-glider`）加強黃銅光澤與邊框立體感；彈窗／抽屜／多選列／右鍵選單與頂部 1px 內反光邊線對比更鮮明，同時全程僅動 GPU `transform`／`opacity`。\n"
+                "3. 補齊探索頁（`DiscoverPage`）全套 GPU 動效：探索卡片套用同樣的浮起陰影、封面微推進、黃銅微光追蹤與縮圖柔化淡入；篩選彈窗與作品詳情視窗（`WorkSheet`）全面升級為景深霧化遮罩＋彈性展開與反向收合再卸載。\n"
+                "4. 同步升級 Windows 頂部視窗列（`browser.html`）：統一物理動效曲線、按鈕微縮回彈、網址列聚焦黃銅暈光、分頁頂部高光邊線與下載進度流光。\n"
+                "5. 修正手動「更新」流程：按下設定頁「更新」時一次同步檢查並套用 `windows-shell.zip` 與 `windows-web.zip`，避免只換殼未換網頁包導致看不到新版介面。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.53", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.54", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -29,19 +29,20 @@
 
 :root {
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring-snappy: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --ease-spring-snappy: cubic-bezier(0.22, 1.34, 0.36, 1);
   --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
-  --dur-fast: 120ms;
-  --dur-mid: 180ms;
-  --dur-panel: 240ms;
-  --dur-cover: 320ms;
-  --inner-highlight: rgba(255, 245, 230, 0.08);
-  --inner-highlight-strong: rgba(255, 245, 230, 0.14);
-  --card-glow: rgba(212, 161, 90, 0.56);
-  --card-glow-soft: rgba(212, 161, 90, 0.18);
-  --card-shadow: 0 16px 32px -10px rgb(0 0 0 / 0.62), 0 6px 14px -4px rgb(0 0 0 / 0.42);
-  --select-halo: 0 0 0 1.5px var(--color-brass), 0 10px 26px -8px rgba(212, 161, 90, 0.34);
-  --shimmer-beam: linear-gradient(90deg, transparent 0%, rgba(255, 245, 224, 0.48) 50%, transparent 100%);
+  --dur-fast: 130ms;
+  --dur-mid: 210ms;
+  --dur-panel: 280ms;
+  --dur-cover: 360ms;
+  --inner-highlight: rgba(255, 240, 215, 0.14);
+  --inner-highlight-strong: rgba(255, 244, 224, 0.24);
+  --card-glow: rgba(252, 212, 142, 0.96);
+  --card-glow-soft: rgba(212, 161, 90, 0.44);
+  --card-sheen: rgba(255, 236, 198, 0.16);
+  --card-shadow: 0 20px 40px -10px rgb(0 0 0 / 0.78), 0 8px 22px -6px rgba(212, 161, 90, 0.26);
+  --select-halo: 0 14px 32px -6px rgba(212, 161, 90, 0.46), 0 0 20px -2px rgba(212, 161, 90, 0.34);
+  --shimmer-beam: linear-gradient(90deg, transparent 0%, rgba(255, 245, 224, 0.62) 50%, transparent 100%);
 }
 
 html[data-theme="light"] {
@@ -66,13 +67,14 @@ html[data-theme="light"] {
   --color-scrim: rgba(0, 0, 0, 0.46);
   --color-call: #1a1a1a;
   --color-call-ink: #ffffff;
-  --inner-highlight: rgba(255, 255, 255, 0.78);
-  --inner-highlight-strong: rgba(255, 255, 255, 0.94);
-  --card-glow: rgba(96, 96, 96, 0.46);
-  --card-glow-soft: rgba(96, 96, 96, 0.14);
-  --card-shadow: 0 16px 30px -10px rgb(0 0 0 / 0.2), 0 4px 12px -4px rgb(0 0 0 / 0.1);
-  --select-halo: 0 0 0 1.5px var(--color-brass-deep), 0 10px 24px -8px rgb(0 0 0 / 0.18);
-  --shimmer-beam: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.65) 50%, transparent 100%);
+  --inner-highlight: rgba(255, 255, 255, 0.85);
+  --inner-highlight-strong: rgba(255, 255, 255, 0.96);
+  --card-glow: rgba(48, 48, 48, 0.78);
+  --card-glow-soft: rgba(88, 88, 88, 0.28);
+  --card-sheen: rgba(255, 255, 255, 0.28);
+  --card-shadow: 0 20px 36px -10px rgb(0 0 0 / 0.28), 0 6px 16px -4px rgb(0 0 0 / 0.14);
+  --select-halo: 0 14px 28px -6px rgb(0 0 0 / 0.26), 0 0 16px -2px rgb(0 0 0 / 0.16);
+  --shimmer-beam: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.78) 50%, transparent 100%);
   color-scheme: light;
 }
 
@@ -103,25 +105,25 @@ html[data-theme="light"] {
   select,
   .file-hit {
     transition:
-      transform 200ms var(--ease-spring-snappy),
+      transform 260ms var(--ease-spring-snappy),
       opacity var(--dur-fast) var(--ease-tactile),
       background-color var(--dur-fast) var(--ease-tactile),
       border-color var(--dur-fast) var(--ease-tactile),
       color var(--dur-fast) var(--ease-tactile);
   }
-  button:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb),
-  [role="button"]:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb),
+  button:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card),
+  [role="button"]:hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card),
   select:hover,
   .file-hit:hover {
-    border-color: color-mix(in srgb, var(--color-brass) 64%, transparent);
+    border-color: color-mix(in srgb, var(--color-brass) 74%, transparent);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--color-brass) 52%, transparent),
-      0 0 10px color-mix(in srgb, var(--color-brass) 20%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--color-brass) 58%, transparent),
+      0 0 12px color-mix(in srgb, var(--color-brass) 24%, transparent);
   }
-  button:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb),
-  [role="button"]:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb) {
-    background-color: color-mix(in srgb, var(--color-brass) 13%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brass) 28%, transparent);
+  button:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card),
+  [role="button"]:not([class*="border"]):hover:not(:disabled):not(.msg-bubble):not(.shelf-rail-item):not(.shelf-rail-toggle):not(.sliding-tab):not(.home-lane):not(.path-crumb):not(.discover-card) {
+    background-color: color-mix(in srgb, var(--color-brass) 15%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brass) 32%, transparent);
   }
   .film-card button:hover,
   .folder-card button:hover,
@@ -131,27 +133,28 @@ html[data-theme="light"] {
     box-shadow: none;
   }
   .card-action-btn:hover {
-    background-color: color-mix(in srgb, var(--color-panel-2) 92%, var(--color-brass) 8%) !important;
-    border-color: color-mix(in srgb, var(--color-brass) 45%, transparent);
+    background-color: color-mix(in srgb, var(--color-panel-2) 86%, var(--color-brass) 14%) !important;
+    border-color: color-mix(in srgb, var(--color-brass) 62%, transparent);
+    transform: scale(1.06);
   }
-  button:not(:disabled):active:not(.msg-bubble):not(.card-main-btn),
-  [role="button"]:not(:disabled):active:not(.msg-bubble):not(.card-main-btn) {
-    transform: scale(0.97);
+  button:not(:disabled):active:not(.msg-bubble):not(.card-main-btn):not(.discover-card),
+  [role="button"]:not(:disabled):active:not(.msg-bubble):not(.card-main-btn):not(.discover-card) {
+    transform: scale(0.94);
     transition-duration: 75ms;
     transition-timing-function: var(--ease-tactile);
   }
-  .shelf-app button:not(:disabled):not(.card-main-btn),
-  .shelf-app [role="button"]:not(:disabled):not(.card-main-btn) {
+  .shelf-app button:not(:disabled):not(.card-main-btn):not(.discover-card),
+  .shelf-app [role="button"]:not(:disabled):not(.card-main-btn):not(.discover-card) {
     transition:
-      transform 220ms var(--ease-spring-snappy),
+      transform 260ms var(--ease-spring-snappy),
       opacity var(--dur-fast) var(--ease-tactile),
       background-color var(--dur-fast) var(--ease-tactile),
       border-color var(--dur-fast) var(--ease-tactile),
       color var(--dur-fast) var(--ease-tactile);
   }
-  .shelf-app button:not(:disabled):active:not(.card-main-btn),
-  .shelf-app [role="button"]:not(:disabled):active:not(.card-main-btn) {
-    transform: scale(0.97);
+  .shelf-app button:not(:disabled):active:not(.card-main-btn):not(.discover-card),
+  .shelf-app [role="button"]:not(:disabled):active:not(.card-main-btn):not(.discover-card) {
+    transform: scale(0.94);
     transition-duration: 75ms;
     transition-timing-function: var(--ease-tactile);
   }
@@ -172,27 +175,26 @@ html[data-theme="light"] {
     box-shadow: inset 0 1px 0 var(--inner-highlight);
   }
 
-  /* ── 影片／資料夾卡片：光影景深 + 邊緣高光 + 零重排容器鎖定 ── */
+  /* ── 影片／資料夾卡片：光影景深 + 邊緣高光 + 零裁切浮起 ── */
   .folder-card,
   .film-card {
     aspect-ratio: 16 / 9;
     position: relative;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 180px;
-    contain: layout style paint;
-    overflow-clip-margin: 24px;
+    contain: layout style;
   }
   .folder-card::before,
   .film-card::before {
     content: "";
     position: absolute;
-    inset: 2px 4px -2px;
+    inset: 6px 6px 2px;
     border-radius: var(--radius-card);
     box-shadow: var(--card-shadow);
     opacity: 0;
     pointer-events: none;
     z-index: 0;
-    transition: opacity 260ms var(--ease-out-expo);
+    transition:
+      opacity 280ms var(--ease-out-expo),
+      transform 280ms var(--ease-out-expo);
   }
   .card-lift {
     position: relative;
@@ -201,23 +203,23 @@ html[data-theme="light"] {
     contain: layout style paint;
     box-shadow: inset 0 1px 0 var(--inner-highlight);
     transition:
-      transform 240ms var(--ease-out-expo),
-      border-color 180ms var(--ease-tactile);
+      transform 280ms var(--ease-out-expo),
+      border-color 200ms var(--ease-out-expo);
   }
-  /* 單張懸停卡片黃銅邊緣微光（由 FileGrid 容器委派 + rAF 僅更新懸停卡片 --mx/--my） */
+  /* 單張懸停卡片黃銅邊緣微光（由容器委派 + rAF 僅更新懸停卡片 --mx/--my） */
   .card-specular {
     position: absolute;
     inset: 0;
     z-index: 25;
     border-radius: inherit;
-    padding: 1.5px;
+    padding: 2px;
     pointer-events: none;
     opacity: 0;
     background: radial-gradient(
-      220px circle at var(--mx, -200px) var(--my, -200px),
+      260px circle at var(--mx, -200px) var(--my, -200px),
       var(--card-glow),
       var(--card-glow-soft) 45%,
-      transparent 72%
+      transparent 74%
     );
     -webkit-mask:
       linear-gradient(#fff 0 0) content-box,
@@ -227,10 +229,29 @@ html[data-theme="light"] {
       linear-gradient(#fff 0 0) content-box,
       linear-gradient(#fff 0 0);
     mask-composite: exclude;
-    transition: opacity 180ms var(--ease-tactile);
+    transition: opacity 200ms var(--ease-out-expo);
+  }
+  /* 單張懸停卡片表面微反光掃描（純 opacity 切換 + 複用 --mx/--my，零重排） */
+  .card-sheen {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+      300px circle at var(--mx, -200px) var(--my, -200px),
+      var(--card-sheen),
+      transparent 66%
+    );
+    transition: opacity 220ms var(--ease-out-expo);
   }
   .film-card.is-glow .card-specular,
-  .folder-card.is-glow .card-specular {
+  .folder-card.is-glow .card-specular,
+  .discover-card.is-glow .card-specular,
+  .film-card.is-glow .card-sheen,
+  .folder-card.is-glow .card-sheen,
+  .discover-card.is-glow .card-sheen {
     opacity: 1;
   }
   /* 多選光環層（純 opacity + transform，不重繪 box-shadow） */
@@ -241,12 +262,12 @@ html[data-theme="light"] {
     border-radius: inherit;
     pointer-events: none;
     opacity: 0;
-    transform: scale(1.02);
-    box-shadow: inset 0 0 0 1.5px var(--color-brass), inset 0 1px 0 var(--inner-highlight-strong);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--color-brass) 14%, transparent), transparent 36%);
+    transform: scale(1.03);
+    box-shadow: inset 0 0 0 2px var(--color-brass), inset 0 1px 0 var(--inner-highlight-strong);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--color-brass) 20%, transparent), transparent 42%);
     transition:
-      opacity 180ms var(--ease-out-expo),
-      transform 220ms var(--ease-spring-snappy);
+      opacity 200ms var(--ease-out-expo),
+      transform 260ms var(--ease-spring-snappy);
   }
   .film-card.is-hot .card-select-ring,
   .folder-card.is-hot .card-select-ring {
@@ -263,20 +284,24 @@ html[data-theme="light"] {
   .lane:not(.is-scrolling) .film-card:hover .card-media-zoom,
   .lane:not(.is-scrolling) .film-card:focus-within .card-media-zoom,
   .lane:not(.is-scrolling) .folder-card:hover .card-media-zoom,
-  .lane:not(.is-scrolling) .folder-card:focus-within .card-media-zoom {
-    transform: scale(1.035);
+  .lane:not(.is-scrolling) .folder-card:focus-within .card-media-zoom,
+  .discover-body:not(.is-scrolling) .discover-card:hover .card-media-zoom,
+  .discover-body:not(.is-scrolling) .discover-card:focus-visible .card-media-zoom {
+    transform: scale(1.06);
   }
   .lane:not(.is-scrolling) .film-card:hover .card-lift,
   .lane:not(.is-scrolling) .film-card:focus-within .card-lift,
   .lane:not(.is-scrolling) .folder-card:hover .card-lift,
   .lane:not(.is-scrolling) .folder-card:focus-within .card-lift {
-    transform: translate3d(0, -3px, 0);
+    transform: translate3d(0, -5px, 0) scale(1.015);
+    border-color: color-mix(in srgb, var(--color-brass) 72%, transparent) !important;
   }
   .lane:not(.is-scrolling) .film-card:hover::before,
   .lane:not(.is-scrolling) .film-card:focus-within::before,
   .lane:not(.is-scrolling) .folder-card:hover::before,
   .lane:not(.is-scrolling) .folder-card:focus-within::before {
     opacity: 1;
+    transform: translate3d(0, -5px, 0) scale(1.015);
   }
   .film-card:hover,
   .film-card:focus-within,
@@ -284,28 +309,78 @@ html[data-theme="light"] {
   .folder-card:focus-within,
   .film-card.is-hot,
   .folder-card.is-hot {
-    z-index: 2;
+    z-index: 4;
+  }
+  /* 探索頁卡片：與片庫一致的光影景深與微推進 */
+  .discover-card {
+    position: relative;
+    display: block;
+    border-radius: 0.9rem;
+    transition: transform 280ms var(--ease-out-expo);
+  }
+  .discover-card-frame {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border-radius: 0.85rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-ink);
+    aspect-ratio: 16 / 9;
+    contain: layout style paint;
+    box-shadow: inset 0 1px 0 var(--inner-highlight);
+    transition:
+      transform 280ms var(--ease-out-expo),
+      border-color 200ms var(--ease-out-expo);
+  }
+  .discover-card::before {
+    content: "";
+    position: absolute;
+    inset: 6px 6px 3.8rem;
+    border-radius: 0.85rem;
+    box-shadow: var(--card-shadow);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 0;
+    transition:
+      opacity 280ms var(--ease-out-expo),
+      transform 280ms var(--ease-out-expo);
+  }
+  .discover-body:not(.is-scrolling) .discover-card:hover .discover-card-frame,
+  .discover-body:not(.is-scrolling) .discover-card:focus-visible .discover-card-frame {
+    transform: translate3d(0, -5px, 0) scale(1.015);
+    border-color: color-mix(in srgb, var(--color-brass) 72%, transparent);
+  }
+  .discover-body:not(.is-scrolling) .discover-card:hover::before,
+  .discover-body:not(.is-scrolling) .discover-card:focus-visible::before {
+    opacity: 1;
+    transform: translate3d(0, -5px, 0) scale(1.015);
+  }
+  .discover-card:active .discover-card-frame {
+    transform: scale(0.975);
+    transition-duration: 75ms;
+    transition-timing-function: var(--ease-tactile);
   }
   /* 多選收束壓感 */
   .film-card.is-hot .card-lift,
   .folder-card.is-hot .card-lift {
-    transform: scale(0.98);
-    border-color: var(--color-brass);
+    transform: scale(0.975);
+    border-color: var(--color-brass) !important;
     transition-timing-function: var(--ease-spring-snappy);
   }
   .lane:not(.is-scrolling) .film-card.is-hot:hover .card-lift,
   .lane:not(.is-scrolling) .folder-card.is-hot:hover .card-lift {
-    transform: translate3d(0, -2px, 0) scale(0.985);
+    transform: translate3d(0, -3px, 0) scale(0.985);
   }
   .film-card.is-hot::before,
   .folder-card.is-hot::before {
     box-shadow: var(--select-halo);
-    opacity: 0.9;
+    opacity: 1;
+    transform: scale(0.975);
   }
   /* 按下主封面微縮壓感 */
   .film-card:has(.card-main-btn:active) .card-lift,
   .folder-card:has(.card-main-btn:active) .card-lift {
-    transform: scale(0.985);
+    transform: scale(0.975);
     transition-duration: 75ms;
     transition-timing-function: var(--ease-tactile);
   }
@@ -318,19 +393,23 @@ html[data-theme="light"] {
     will-change: transform;
   }
   /* 捲動時暫停卡片 hover 命中與高光追蹤，保障大列表 120fps */
-  .lane.is-scrolling [data-file-card] {
+  .lane.is-scrolling [data-file-card],
+  .discover-body.is-scrolling [data-discover-card] {
     pointer-events: none;
   }
-  .lane.is-scrolling .card-specular {
+  .lane.is-scrolling .card-specular,
+  .lane.is-scrolling .card-sheen,
+  .discover-body.is-scrolling .card-specular,
+  .discover-body.is-scrolling .card-sheen {
     opacity: 0 !important;
   }
   /* 縮圖解碼完成後柔和淡入 */
   .thumb-img {
     opacity: 0;
-    transform: scale(1.02);
+    transform: scale(1.03);
     transition:
-      opacity 260ms var(--ease-out-expo),
-      transform 320ms var(--ease-out-expo);
+      opacity 280ms var(--ease-out-expo),
+      transform 340ms var(--ease-out-expo);
   }
   .thumb-img.is-ready {
     opacity: 1;
@@ -339,19 +418,19 @@ html[data-theme="light"] {
   /* 右上角動作按鈕與左上角星標：懸停優雅淡入滑入 */
   .card-actions {
     transition:
-      opacity 180ms var(--ease-out-expo),
-      transform 220ms var(--ease-out-expo);
+      opacity 200ms var(--ease-out-expo),
+      transform 240ms var(--ease-spring-snappy);
   }
   .card-star-btn {
     transition:
-      opacity 180ms var(--ease-out-expo),
-      transform 220ms var(--ease-spring-snappy),
+      opacity 200ms var(--ease-out-expo),
+      transform 240ms var(--ease-spring-snappy),
       background-color var(--dur-fast) var(--ease-tactile);
   }
   @media (min-width: 1024px) {
     .card-actions {
       opacity: 0;
-      transform: translate3d(0, -4px, 0);
+      transform: translate3d(0, -6px, 0) scale(0.95);
     }
     .lane:not(.is-scrolling) .film-card:hover .card-actions,
     .lane:not(.is-scrolling) .film-card:focus-within .card-actions,
@@ -360,17 +439,17 @@ html[data-theme="light"] {
     .film-card.is-hot .card-actions,
     .folder-card.is-hot .card-actions {
       opacity: 1;
-      transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0) scale(1);
     }
     .card-star-btn:not(.is-starred) {
       opacity: 0;
-      transform: translate3d(0, -4px, 0);
+      transform: translate3d(0, -6px, 0) scale(0.9);
     }
     .lane:not(.is-scrolling) .film-card:hover .card-star-btn,
     .lane:not(.is-scrolling) .film-card:focus-within .card-star-btn,
     .film-card.is-hot .card-star-btn {
       opacity: 1;
-      transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0) scale(1);
     }
   }
   .film-card > .card-lift > button:first-child > .aspect-video::after,
@@ -482,7 +561,7 @@ html[data-theme="light"] {
     animation: rise-in 200ms var(--ease-out-expo) both;
   }
   .tab-pane-in {
-    animation: tab-pane-in 160ms var(--ease-out-expo) both;
+    animation: tab-pane-in 220ms var(--ease-out-expo) both;
   }
 
   /* ── 液態滑動膠囊指示器（useSlidingIndicator） ── */
@@ -498,16 +577,18 @@ html[data-theme="light"] {
     left: 0;
     z-index: 0;
     border-radius: var(--pill-radius, 0.6rem);
-    background: linear-gradient(180deg, rgb(212 168 96 / 0.36), rgb(92 58 24 / 0.24) 48%, rgb(28 18 10 / 0.38));
+    background: linear-gradient(180deg, rgb(224 176 102 / 0.44), rgb(104 66 26 / 0.3) 48%, rgb(34 22 12 / 0.46));
     box-shadow:
-      inset 0 1px 0 rgb(255 226 176 / 0.48),
-      inset 0 -1px 0 rgb(8 5 2 / 0.28);
+      inset 0 1px 0 rgb(255 232 188 / 0.58),
+      inset 0 -1px 0 rgb(8 5 2 / 0.34),
+      inset 0 0 0 1px rgb(212 161 90 / 0.52),
+      0 2px 12px rgb(212 161 90 / 0.2);
     transform-origin: 0 50%;
     pointer-events: none;
     will-change: transform;
     transition:
-      transform 260ms var(--ease-spring-snappy),
-      opacity 160ms var(--ease-out-expo);
+      transform 300ms var(--ease-spring-snappy),
+      opacity 180ms var(--ease-out-expo);
   }
   .sliding-pill.is-instant {
     transition: none;
@@ -516,10 +597,11 @@ html[data-theme="light"] {
     opacity: 0;
   }
   html[data-theme="light"] .sliding-pill {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.96), rgb(235 235 235 / 0.92));
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.98), rgb(236 236 236 / 0.95));
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.96),
-      0 1px 3px rgb(0 0 0 / 0.1);
+      inset 0 1px 0 rgb(255 255 255 / 0.98),
+      inset 0 0 0 1px rgb(0 0 0 / 0.08),
+      0 2px 8px rgb(0 0 0 / 0.12);
   }
   .sliding-tab {
     position: relative;
@@ -534,22 +616,22 @@ html[data-theme="light"] {
   /* ── 抽屜與彈窗層次進出（僅動 opacity + transform） ── */
   .modal-backdrop {
     opacity: 0;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: opacity 180ms var(--ease-out-expo);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: opacity 220ms var(--ease-out-expo);
   }
   .modal-backdrop.is-on {
     opacity: 1;
   }
   .modal-panel {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.96);
+    transform: translate3d(0, 14px, 0) scale(0.94);
     box-shadow:
-      0 24px 56px -12px rgb(0 0 0 / 0.62),
+      0 28px 64px -12px rgb(0 0 0 / 0.72),
       inset 0 1px 0 var(--inner-highlight-strong);
     transition:
-      opacity 180ms var(--ease-out-expo),
-      transform 240ms var(--ease-spring-snappy);
+      opacity 220ms var(--ease-out-expo),
+      transform 280ms var(--ease-spring-snappy);
   }
   .modal-panel.is-on {
     opacity: 1;
@@ -557,19 +639,19 @@ html[data-theme="light"] {
   }
   .modal-panel:not(.is-on) {
     transition:
-      opacity 150ms var(--ease-tactile),
-      transform 160ms var(--ease-tactile);
+      opacity 160ms var(--ease-tactile),
+      transform 170ms var(--ease-tactile);
   }
   html[data-theme="light"] .modal-panel {
     box-shadow:
-      0 24px 52px -12px rgb(0 0 0 / 0.22),
+      0 26px 56px -12px rgb(0 0 0 / 0.24),
       inset 0 1px 0 var(--inner-highlight-strong);
   }
   .drawer-veil {
     opacity: 0;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: opacity 180ms var(--ease-out-expo);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: opacity 220ms var(--ease-out-expo);
   }
   .drawer-veil.is-on {
     opacity: 1;
@@ -577,25 +659,25 @@ html[data-theme="light"] {
   .drawer-sheet {
     transform: translate3d(100%, 0, 0);
     box-shadow:
-      -18px 0 44px rgb(0 0 0 / 0.45),
+      -20px 0 48px rgb(0 0 0 / 0.52),
       inset 0 1px 0 var(--inner-highlight-strong);
-    transition: transform 280ms var(--ease-out-expo);
+    transition: transform 320ms var(--ease-out-expo);
   }
   .drawer-sheet.is-on {
     transform: translate3d(0, 0, 0);
   }
   .popover-panel {
     opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.95);
+    transform: translate3d(0, -10px, 0) scale(0.92);
     transform-origin: top right;
-    backdrop-filter: blur(16px) saturate(1.2);
-    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    backdrop-filter: blur(18px) saturate(1.25);
+    -webkit-backdrop-filter: blur(18px) saturate(1.25);
     box-shadow:
-      0 18px 36px -8px rgb(0 0 0 / 0.56),
+      0 22px 42px -8px rgb(0 0 0 / 0.64),
       inset 0 1px 0 var(--inner-highlight-strong);
     transition:
-      opacity 160ms var(--ease-out-expo),
-      transform 220ms var(--ease-spring-snappy);
+      opacity 180ms var(--ease-out-expo),
+      transform 260ms var(--ease-spring-snappy);
   }
   .popover-panel.is-on {
     opacity: 1;
@@ -603,10 +685,10 @@ html[data-theme="light"] {
   }
   .sheet-full {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.985);
+    transform: translate3d(0, 18px, 0) scale(0.975);
     transition:
-      opacity 180ms var(--ease-out-expo),
-      transform 240ms var(--ease-out-expo);
+      opacity 220ms var(--ease-out-expo),
+      transform 280ms var(--ease-out-expo);
   }
   .sheet-full.is-on {
     opacity: 1;
@@ -617,19 +699,19 @@ html[data-theme="light"] {
   .search-shell {
     position: relative;
     transform-origin: right center;
-    animation: search-expand 220ms var(--ease-out-expo) both;
+    animation: search-expand 260ms var(--ease-out-expo) both;
   }
   .search-shell::after {
     content: "";
     position: absolute;
     inset: -1px;
-    border-radius: 0.6rem;
+    border-radius: inherit;
     pointer-events: none;
     opacity: 0;
     box-shadow:
-      0 0 0 1.5px color-mix(in srgb, var(--color-brass) 75%, transparent),
-      0 0 18px color-mix(in srgb, var(--color-brass) 26%, transparent);
-    transition: opacity 200ms var(--ease-out-expo);
+      0 0 0 1.5px color-mix(in srgb, var(--color-brass) 85%, transparent),
+      0 0 22px color-mix(in srgb, var(--color-brass) 34%, transparent);
+    transition: opacity 220ms var(--ease-out-expo);
   }
   .search-shell:focus-within::after {
     opacity: 1;
@@ -637,8 +719,8 @@ html[data-theme="light"] {
   .search-input {
     box-shadow: inset 0 1px 0 var(--inner-highlight);
     transition:
-      border-color 160ms var(--ease-out-expo),
-      background-color 160ms var(--ease-out-expo);
+      border-color 180ms var(--ease-out-expo),
+      background-color 180ms var(--ease-out-expo);
   }
   .search-input:focus {
     outline: none;
@@ -925,20 +1007,22 @@ html:not([data-theme="light"]) .settings-shell::before {
   left: 0.2rem;
   width: calc((100% - 0.4rem) / 5);
   border-radius: 999px;
-  background: linear-gradient(180deg, rgb(212 168 96 / 0.34), rgb(92 58 24 / 0.22) 46%, rgb(28 18 10 / 0.36));
+  background: linear-gradient(180deg, rgb(224 176 102 / 0.44), rgb(104 66 26 / 0.28) 46%, rgb(34 22 12 / 0.44));
   box-shadow:
-    inset 0 1px 0 rgb(255 226 176 / 0.46),
-    inset 0 -1px 0 rgb(8 5 2 / 0.28),
-    inset 0 0 0 1px rgb(212 161 90 / 0.4);
+    inset 0 1px 0 rgb(255 232 188 / 0.56),
+    inset 0 -1px 0 rgb(8 5 2 / 0.34),
+    inset 0 0 0 1px rgb(212 161 90 / 0.52),
+    0 2px 12px rgb(212 161 90 / 0.2);
   transform: translate3d(calc(var(--lane, 0) * 100%), 0, 0);
-  transition: transform 240ms var(--ease-spring-snappy);
+  transition: transform 300ms var(--ease-spring-snappy);
   pointer-events: none;
 }
 html[data-theme="light"] .home-lane-glider {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.96), rgb(235 235 235 / 0.92));
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.98), rgb(235 235 235 / 0.94));
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.96),
-    0 1px 3px rgb(0 0 0 / 0.1);
+    inset 0 1px 0 rgb(255 255 255 / 0.98),
+    inset 0 0 0 1px rgb(0 0 0 / 0.08),
+    0 2px 8px rgb(0 0 0 / 0.12);
 }
 .home-lane {
   position: relative;
@@ -978,15 +1062,15 @@ html[data-theme="light"] .home-lane-glider {
   border: 0;
   border-radius: 1.25rem;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 8%, transparent), transparent 22%),
+    linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 10%, transparent), transparent 24%),
     color-mix(in srgb, var(--color-panel) 84%, transparent);
-  backdrop-filter: blur(18px) saturate(1.2);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
   box-shadow:
-    0 22px 46px -10px rgb(0 0 0 / 0.62),
+    0 24px 50px -10px rgb(0 0 0 / 0.68),
     inset 0 1px 0 var(--inner-highlight-strong),
-    inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 10%, transparent);
-  animation: menu-pop 180ms var(--ease-spring-snappy) both;
+    inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 12%, transparent);
+  animation: menu-pop 220ms var(--ease-spring-snappy) both;
 }
 html[data-theme="light"] .file-menu {
   background:
@@ -1015,7 +1099,7 @@ html[data-theme="light"] .file-menu {
 }
 .path-crumb:hover:not(.is-here) {
   color: var(--color-ivory);
-  background-color: color-mix(in srgb, var(--color-brass) 10%, transparent);
+  background-color: color-mix(in srgb, var(--color-brass) 12%, transparent);
 }
 .path-crumb.is-here {
   color: var(--color-ivory);
@@ -1030,7 +1114,7 @@ html[data-theme="light"] .file-menu {
     inset 0 0 0 1px rgb(212 161 90 / 0.4);
 }
 .crumb-enter {
-  animation: crumb-enter 180ms var(--ease-out-expo) both;
+  animation: crumb-enter 220ms var(--ease-out-expo) both;
 }
 .icon-tip {
   position: relative;
@@ -1090,30 +1174,32 @@ html[data-theme="light"] .file-menu {
   right: 0.15rem;
   height: 2.75rem;
   border-radius: 0.85rem;
-  background: linear-gradient(180deg, rgb(212 168 96 / 0.34), rgb(92 58 24 / 0.22) 46%, rgb(28 18 10 / 0.36));
+  background: linear-gradient(180deg, rgb(224 176 102 / 0.42), rgb(104 66 26 / 0.26) 46%, rgb(34 22 12 / 0.42));
   box-shadow:
-    inset 0 1px 0 rgb(255 226 176 / 0.46),
-    inset 0 -1px 0 rgb(8 5 2 / 0.28),
-    inset 0 0 0 1px rgb(212 161 90 / 0.4);
+    inset 0 1px 0 rgb(255 232 188 / 0.56),
+    inset 0 -1px 0 rgb(8 5 2 / 0.34),
+    inset 0 0 0 1px rgb(212 161 90 / 0.5),
+    0 2px 12px rgb(212 161 90 / 0.18);
   transform: translate3d(0, calc(var(--lane, 0) * 2.9rem), 0);
-  transition: transform 240ms var(--ease-spring-snappy), opacity 160ms var(--ease-out-expo);
+  transition: transform 300ms var(--ease-spring-snappy), opacity 180ms var(--ease-out-expo);
   pointer-events: none;
 }
 html[data-theme="light"] .shelf-rail-glider {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.96), rgb(235 235 235 / 0.92));
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.98), rgb(235 235 235 / 0.94));
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.96),
-    0 1px 3px rgb(0 0 0 / 0.1);
+    inset 0 1px 0 rgb(255 255 255 / 0.98),
+    inset 0 0 0 1px rgb(0 0 0 / 0.08),
+    0 2px 8px rgb(0 0 0 / 0.12);
 }
 .shelf-rail-glider.is-off { opacity: 0; }
 .glass-select {
   border-color: transparent;
-  background: linear-gradient(180deg, rgb(212 168 96 / 0.34), rgb(92 58 24 / 0.22) 46%, rgb(28 18 10 / 0.36));
+  background: linear-gradient(180deg, rgb(224 176 102 / 0.42), rgb(104 66 26 / 0.26) 46%, rgb(34 22 12 / 0.42));
   color: var(--color-ivory);
   box-shadow:
-    inset 0 1px 0 rgb(255 226 176 / 0.46),
-    inset 0 -1px 0 rgb(8 5 2 / 0.28),
-    inset 0 0 0 1px rgb(212 161 90 / 0.4);
+    inset 0 1px 0 rgb(255 232 188 / 0.56),
+    inset 0 -1px 0 rgb(8 5 2 / 0.34),
+    inset 0 0 0 1px rgb(212 161 90 / 0.48);
 }
 html[data-theme="light"] .glass-select {
   background: linear-gradient(180deg, rgb(255 255 255 / 0.96), rgb(235 235 235 / 0.92));
@@ -1134,10 +1220,10 @@ html[data-theme="light"] .switch-track.glass-select {
 /* ── 多選底部懸浮工具列（彈簧進出 + 數量微跳動 + 單層毛玻璃） ── */
 .selection-dock-wrap {
   opacity: 0;
-  transform: translate3d(0, 22px, 0) scale(0.96);
+  transform: translate3d(0, 32px, 0) scale(0.92);
   transition:
-    opacity 180ms var(--ease-out-expo),
-    transform 260ms var(--ease-spring-snappy);
+    opacity 220ms var(--ease-out-expo),
+    transform 320ms var(--ease-spring-snappy);
 }
 .selection-dock-wrap.is-on {
   opacity: 1;
@@ -1146,8 +1232,8 @@ html[data-theme="light"] .switch-track.glass-select {
 .selection-dock-wrap:not(.is-on) {
   pointer-events: none;
   transition:
-    opacity 150ms var(--ease-tactile),
-    transform 170ms var(--ease-tactile);
+    opacity 160ms var(--ease-tactile),
+    transform 180ms var(--ease-tactile);
 }
 .selection-dock {
   display: flex;
@@ -1158,32 +1244,32 @@ html[data-theme="light"] .switch-track.glass-select {
   max-width: 100%;
   pointer-events: auto;
   margin: 0;
-  padding: 0.22rem 0.6rem;
+  padding: 0.25rem 0.65rem;
   border: 0;
   border-radius: 999px;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 9%, transparent), transparent 26%),
+    linear-gradient(180deg, color-mix(in srgb, var(--color-brass) 14%, transparent), transparent 32%),
     color-mix(in srgb, var(--color-panel) 84%, transparent);
-  backdrop-filter: blur(16px) saturate(1.25);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
   box-shadow:
-    0 14px 36px -6px rgb(0 0 0 / 0.52),
+    0 18px 42px -6px rgb(0 0 0 / 0.62),
     inset 0 1px 0 var(--inner-highlight-strong),
-    inset 0 0 0 1px color-mix(in srgb, var(--color-ivory) 12%, transparent);
+    inset 0 0 0 1px color-mix(in srgb, var(--color-brass) 34%, transparent);
   font-size: 0.875rem;
 }
 html[data-theme="light"] .selection-dock {
   background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.94), rgb(244 244 244 / 0.88));
+    linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(244 244 244 / 0.9));
   box-shadow:
-    0 14px 32px -8px rgb(0 0 0 / 0.18),
+    0 16px 36px -8px rgb(0 0 0 / 0.22),
     inset 0 1px 0 var(--inner-highlight-strong),
     inset 0 0 0 1px rgb(0 0 0 / 0.1);
 }
 .selection-count-pop {
   display: inline-block;
   font-variant-numeric: tabular-nums;
-  animation: count-pop 240ms var(--ease-spring-snappy) both;
+  animation: count-pop 280ms var(--ease-spring-snappy) both;
 }
 .shelf-pane.has-dock .lane > .relative {
   padding-bottom: 3.4rem;
@@ -1381,32 +1467,32 @@ html[data-theme="light"] .selection-dock {
   to { opacity: 0; }
 }
 @keyframes rise-in {
-  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.95); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 @keyframes tab-pane-in {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes menu-pop {
-  from { opacity: 0; transform: scale(0.92); }
+  from { opacity: 0; transform: scale(0.88); }
   to { opacity: 1; transform: scale(1); }
 }
 @keyframes popover-drop {
-  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.97); }
+  from { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.94); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 @keyframes search-expand {
-  from { opacity: 0; transform: scaleX(0.88) translate3d(8px, 0, 0); }
+  from { opacity: 0; transform: scaleX(0.82) translate3d(12px, 0, 0); }
   to { opacity: 1; transform: scaleX(1) translate3d(0, 0, 0); }
 }
 @keyframes count-pop {
-  0% { transform: scale(0.86); }
-  55% { transform: scale(1.16); }
+  0% { transform: scale(0.76); }
+  55% { transform: scale(1.24); }
   100% { transform: scale(1); }
 }
 @keyframes crumb-enter {
-  from { opacity: 0; transform: translate3d(-6px, 0, 0); }
+  from { opacity: 0; transform: translate3d(-10px, 0, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes progress-shimmer {
@@ -1421,23 +1507,23 @@ html[data-theme="light"] .selection-dock {
 .realm-stage {
   opacity: 1;
   transform: none;
-  transition: opacity 150ms var(--ease-out-expo), transform 180ms var(--ease-out-expo);
+  transition: opacity 180ms var(--ease-out-expo), transform 220ms var(--ease-out-expo);
 }
 .realm-stage.is-off {
   opacity: 0;
-  transform: translate3d(0, 6px, 0) scale(0.992);
+  transform: translate3d(0, 8px, 0) scale(0.988);
 }
 .realm-enter {
-  animation: realm-enter 180ms var(--ease-out-expo);
+  animation: realm-enter 220ms var(--ease-out-expo);
 }
 @keyframes realm-enter {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 .realm-pane {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 150ms var(--ease-out-expo);
+  transition: opacity 180ms var(--ease-out-expo);
 }
 .realm-pane.is-on {
   opacity: 1;
@@ -1511,35 +1597,35 @@ html[data-theme="light"] .selection-dock {
 }
 
 @keyframes mist-rise {
-  from { opacity: 0; transform: translate3d(0, 0.4rem, 0); }
+  from { opacity: 0; transform: translate3d(0, 0.5rem, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.mist-rise { animation: mist-rise 180ms var(--ease-out-expo); }
+.mist-rise { animation: mist-rise 220ms var(--ease-out-expo); }
 
 @keyframes mist-sheet {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
-.mist-sheet { animation: mist-sheet 220ms var(--ease-out-expo); }
+.mist-sheet { animation: mist-sheet 260ms var(--ease-out-expo); }
 
 @keyframes mist-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-.mist-fade { animation: mist-fade 160ms var(--ease-out-expo); }
+.mist-fade { animation: mist-fade 200ms var(--ease-out-expo); }
 
 @keyframes mist-drawer {
+  from { opacity: 0; transform: translate3d(0.9rem, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.mist-drawer { animation: mist-drawer 240ms var(--ease-out-expo); }
+
+@keyframes mist-pop {
   from { opacity: 0; transform: translate3d(0.75rem, 0, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.mist-drawer { animation: mist-drawer 200ms var(--ease-out-expo); }
-
-@keyframes mist-pop {
-  from { opacity: 0; transform: translate3d(0.6rem, 0, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
-}
 @media (max-width: 767px) {
-  .mist-thread { animation: mist-pop 200ms var(--ease-out-expo); }
+  .mist-thread { animation: mist-pop 240ms var(--ease-out-expo); }
 }
 
 @keyframes mist-pulse {
@@ -1561,7 +1647,8 @@ html[data-theme="light"] .selection-dock {
     opacity: 1 !important;
     transform: none !important;
   }
-  .card-specular {
+  .card-specular,
+  .card-sheen {
     display: none !important;
   }
   .progress-fill.is-active::after,

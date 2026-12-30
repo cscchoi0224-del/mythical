@@ -225,61 +225,62 @@ export const FileCard = memo(function FileCard({
         </button>
       ) : null}
       <div
-        className={`card-actions pointer-events-none absolute top-2 right-2 z-20 flex flex-wrap justify-end gap-1 max-lg:left-auto ${file.kind === "drive#file" ? "lg:left-10" : "lg:left-2"}`}
+        className="card-actions pointer-events-none absolute top-2 right-2 z-20 flex flex-nowrap items-center justify-end gap-1"
       >
         <button
           type="button"
           aria-label="選單"
           title="選單"
-          className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-7"
+          className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-6"
           onClick={(event) => {
             event.stopPropagation();
             const rect = event.currentTarget.getBoundingClientRect();
             bridge.current?.onOpenMenuButton(file, rect.left, rect.bottom + 6);
           }}
         >
-          <Menu className="size-3.5" />
+          <Menu className="size-3.5 lg:size-3" />
         </button>
         <button
           type="button"
           aria-label="選取"
           title="選取"
-          className={`card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border lg:size-7 ${selected ? "border-brass bg-brass/25 text-brass" : "border-white/10 bg-black/75 text-white"}`}
+          className={`card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border lg:size-6 ${selected ? "border-brass bg-brass/25 text-brass" : "border-white/10 bg-black/75 text-white"}`}
           onClick={(event) => {
             event.stopPropagation();
             bridge.current?.onToggle(file.id);
           }}
         >
-          <Check className={`size-3.5 ${selected ? "text-brass" : ""}`} />
+          <Check className={`size-3.5 lg:size-3 ${selected ? "text-brass" : ""}`} />
         </button>
         {view !== "local" ? (
           <button
             type="button"
             aria-label="重新命名"
             title="重新命名"
-            className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-7"
+            className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-6"
             onClick={(event) => {
               event.stopPropagation();
               bridge.current?.onRename(file);
             }}
           >
-            <Pencil className="size-3.5" />
+            <Pencil className="size-3.5 lg:size-3" />
           </button>
         ) : null}
         {view === "pins" && !pinAt ? (
           <button
             type="button"
             aria-label="移出常用"
-            className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-7"
+            className="card-action-btn pointer-events-auto grid size-8 place-items-center rounded-lg border border-white/10 bg-black/75 text-white lg:size-6"
             onClick={(event) => {
               event.stopPropagation();
               bridge.current?.onUnpin(file.id);
             }}
           >
-            <X className="size-3.5" />
+            <X className="size-3.5 lg:size-3" />
           </button>
         ) : null}
       </div>
+      <span className="card-sheen" aria-hidden="true" />
       <span className="card-select-ring" aria-hidden="true" />
       <span className="card-specular" aria-hidden="true" />
       </div>

@@ -89,7 +89,7 @@ export function SearchBox({
     );
   }
   return (
-    <div ref={root} className="shelf-search search-shell relative min-w-0 flex-1 sm:max-w-md">
+    <div ref={root} className="shelf-search search-shell relative min-w-0 flex-1 rounded-lg sm:max-w-md">
       <Search className="pointer-events-none absolute top-3 left-3 z-10 size-4 text-mist" />
       <input
         ref={field}
