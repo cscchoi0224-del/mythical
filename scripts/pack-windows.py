@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.56.zip"
-BASE_ASSET = "Mythical-Windows-8.55.zip"
-TAG = "v8.56"
-BASE_TAG = "v8.55"
+ASSET = "Mythical-Windows-8.57.zip"
+BASE_ASSET = "Mythical-Windows-8.56.zip"
+TAG = "v8.57"
+BASE_TAG = "v8.56"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,13 +141,13 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.56\n為片庫與探索頁滾動頂緣加入 GPU 合成透明羽化過渡，消除檔案卡片與頂部欄之間的生硬切斷：\n"
-                "1. 頂部透明羽化遮罩（`mask-image`）：使用純 CSS `@property --lane-fade` + `mask-image` 漸層遮罩，讓捲動經過頂部欄的影片與資料夾卡片在 34px 內平滑淡出，完全不遮擋底下的 4K 動態丁達爾光線。\n"
-                "2. 頂端防誤傷與順滑進出：未滾動時（`scrollTop <= 2`）遮罩自動收合為 `0px`，確保最頂端第一排卡片 100% 銳利清晰；一開始往下捲動即以 `180ms` 阻尼曲線平滑展開羽化。\n"
-                "3. 雙頁同步套用與 4K 高刷流暢度：同時覆蓋片庫（`.lane-mask`）與探索頁（`.discover-body`），僅在滾動容器外層做單次 GPU alpha 合成，零 React 重繪、零重排。\n",
+                "8.57\n統一磁力、分享與下載分頁視覺風格，全面對齊主頁面黑金透光玻璃質感：\n"
+                "1. 磁力分頁（`MagnetsPage`）：升級為半透明黑金玻璃表單與任務卡片（透出 4K 動態丁達爾光線）、黃銅聚焦光暈輸入框、狀態膠囊標籤、質感空狀態與滾動頂部羽化遮罩（`lane-mask`）。\n"
+                "2. 下載分頁（`DownloadsPage`）：同步升級為半透明玻璃卡片、黃銅狀態膠囊（完成／下載中／失敗）、`glass-chip` 操作按鈕、質感空狀態與滾動頂部羽化遮罩。\n"
+                "3. 分享抽屜（`ShareDialog`）：升級為毛玻璃半透明右側抽屜、黃銅光暈輸入框、膠囊「全部儲存」按鈕與獨立透光檔案卡片列。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.56", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.57", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

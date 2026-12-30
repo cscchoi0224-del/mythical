@@ -10,6 +10,7 @@ export function VirtualRows<T>({
   className,
   gap = 0,
   overscan = 6,
+  onScroll,
 }: {
   items: T[];
   estimate: number;
@@ -18,6 +19,7 @@ export function VirtualRows<T>({
   className?: string;
   gap?: number;
   overscan?: number;
+  onScroll?: (node: HTMLDivElement) => void;
 }) {
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -30,7 +32,11 @@ export function VirtualRows<T>({
   });
   const rows = virtualizer.getVirtualItems();
   return (
-    <div ref={parentRef} className={className}>
+    <div
+      ref={parentRef}
+      className={className}
+      onScroll={onScroll ? (event) => onScroll(event.currentTarget) : undefined}
+    >
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {rows.map((row) => (
           <div

@@ -448,7 +448,7 @@ export const ShareDrawer = memo(function ShareDrawer({
 
   return (
     <div
-      className={`drawer-veil fixed inset-0 z-30 flex justify-end bg-ink/70 ${on ? "is-on" : ""}`}
+      className={`drawer-veil fixed inset-0 z-30 flex justify-end bg-ink/70 backdrop-blur-xs ${on ? "is-on" : ""}`}
       role="dialog"
       aria-modal="true"
     >
@@ -458,67 +458,88 @@ export const ShareDrawer = memo(function ShareDrawer({
         aria-label="關閉"
         onClick={onClose}
       />
-      <aside className={`drawer-sheet h-full w-full overflow-y-auto border-l border-line bg-panel p-5 sm:max-w-md ${on ? "is-on" : ""}`}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-display text-2xl">分享</h2>
+      <aside className={`drawer-sheet surface-highlight flex h-full w-full flex-col border-l border-line/70 bg-panel/85 shadow-[0_24px_60px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:max-w-md ${on ? "is-on" : ""}`}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line/60 px-5 py-4">
+          <div>
+            <h2 className="font-display text-xl tracking-wide text-ivory">分享</h2>
+            <p className="mt-0.5 text-xs text-mist">貼上 PikPak 分享連結或代碼即可預覽並儲存</p>
+          </div>
           <button
             type="button"
-            className="grid size-11 place-items-center"
+            className="grid size-9 shrink-0 place-items-center rounded-xl glass-chip text-mist hover:text-ivory"
             aria-label="關閉"
             onClick={onClose}
           >
-            <X />
+            <X className="size-4" />
           </button>
         </div>
-        <div className="space-y-3">
-          <textarea
-            value={link}
-            onChange={(event) => setLink(event.target.value)}
-            placeholder="貼上分享連結"
-            className="h-24 w-full rounded-lg border border-line bg-ink p-3 text-sm"
-          />
-          <input
-            value={pass}
-            onChange={(event) => setPass(event.target.value)}
-            placeholder="提取碼（如有）"
-            className="h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm"
-          />
-          {error ? <p className="text-sm text-danger">{error}</p> : null}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void openShare()}
-            className="h-11 rounded-lg glass-select px-4 font-semibold text-brass"
-          >
-            {busy ? "打開中" : "打開"}
-          </button>
-          {session ? (
-            <div className="space-y-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+          <div className="surface-highlight space-y-3 rounded-2xl border border-line/70 bg-panel-2/45 p-3.5">
+            <textarea
+              value={link}
+              onChange={(event) => setLink(event.target.value)}
+              placeholder="貼上分享連結或分享代碼…"
+              className="h-24 w-full resize-none rounded-xl border border-line/70 bg-ink/60 p-3 text-sm text-ivory placeholder:text-faint outline-none transition-[border-color,box-shadow,background-color] duration-200 focus:border-brass/75 focus:bg-ink/80 focus:shadow-[0_0_0_1.5px_rgba(212,161,90,0.35),0_0_18px_rgba(212,161,90,0.16)]"
+            />
+            <div className="flex gap-2">
+              <input
+                value={pass}
+                onChange={(event) => setPass(event.target.value)}
+                placeholder="提取碼（如有）"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-line/70 bg-ink/60 px-3.5 text-sm text-ivory placeholder:text-faint outline-none transition-[border-color,box-shadow,background-color] duration-200 focus:border-brass/75 focus:bg-ink/80 focus:shadow-[0_0_0_1.5px_rgba(212,161,90,0.35),0_0_18px_rgba(212,161,90,0.16)]"
+              />
               <button
                 type="button"
-                className="text-sm text-brass"
-                onClick={() => void onSaveFiles(session.shareId, session.passCodeToken, session.files.map((file) => file.id))}
+                disabled={busy}
+                onClick={() => void openShare()}
+                className="h-11 shrink-0 rounded-xl glass-select px-5 text-sm font-semibold text-brass disabled:opacity-40"
               >
-                全部儲存
+                {busy ? "打開中…" : "打開"}
               </button>
-              {session.files.map((file) => (
-                <div key={file.id} className="flex items-center justify-between gap-2 border-t border-line py-2">
-                  <button
-                    type="button"
-                    className="min-w-0 truncate text-left text-sm"
-                    onClick={() => onOpenFile(file)}
+            </div>
+            {error ? (
+              <p className="rounded-xl border border-danger/35 bg-danger/10 px-3 py-2 text-xs text-danger">
+                {error}
+              </p>
+            ) : null}
+          </div>
+          {session ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs tabular-nums text-mist">
+                  共 {session.files.length} 個檔案
+                </span>
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center rounded-full glass-select px-3.5 text-xs font-semibold text-brass"
+                  onClick={() => void onSaveFiles(session.shareId, session.passCodeToken, session.files.map((file) => file.id))}
+                >
+                  全部儲存
+                </button>
+              </div>
+              <div className="space-y-2">
+                {session.files.map((file) => (
+                  <div
+                    key={file.id}
+                    className="surface-highlight flex items-center justify-between gap-3 rounded-xl border border-line/70 bg-panel-2/45 px-3.5 py-2.5 transition-colors duration-200 hover:border-brass/45"
                   >
-                    {file.name}
-                  </button>
-                  <button
-                    type="button"
-                    className="h-9 shrink-0 text-sm text-brass"
-                    onClick={() => void onSaveFiles(session.shareId, session.passCodeToken, [file.id])}
-                  >
-                    儲存
-                  </button>
-                </div>
-              ))}
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 truncate text-left text-sm text-ivory hover:text-brass"
+                      onClick={() => onOpenFile(file)}
+                    >
+                      {file.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="h-8 shrink-0 rounded-lg glass-chip px-3 text-xs font-medium text-brass hover:border-brass/50"
+                      onClick={() => void onSaveFiles(session.shareId, session.passCodeToken, [file.id])}
+                    >
+                      儲存
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
         </div>
