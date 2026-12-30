@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.51.zip"
-BASE_ASSET = "Mythical-Windows-8.50.zip"
-TAG = "v8.51"
-BASE_TAG = "v8.50"
+ASSET = "Mythical-Windows-8.52.zip"
+BASE_ASSET = "Mythical-Windows-8.51.zip"
+TAG = "v8.52"
+BASE_TAG = "v8.51"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.51\n同時保留 ArtCNN C4F16 DS 與深度優化的 C4F32 DS：\n1. 新增並保留「ArtCNN 極致去噪銳化（C4F32 DS）」選項（含 SDR 與 NVIDIA HDR 專用 MAIN 版），與輕量版 C4F16 DS 並存。\n2. 針對 D3D11 SM 5.0 深度優化 C4F32 DS：將 compute workgroup 由 12x16 調整為 8x8，groupshared 記憶體由 32.2KB（98.4% 上限）降至 12.8KB（39%），大幅提升 GPU 佔用率與編譯穩定度。\n3. 修復背景著色器預編譯（warmCache）並統一持久化 --gpu-shader-cache-dir，選中 C4F32 DS 後背景自動預編譯，進入影片可直接命中快取不再卡死。\n",
+                "8.52\n深度重構 ArtCNN C4F32 DS 計算管線以消除 D3D11 播放卡頓：\n1. 將 C4F32 DS 的 5 個 32 通道卷積層拆分為 2×16 通道雙階段子層（shared 記憶體再減半至 6.4KB、每執行緒暫存器由 68+ 降至 52），徹底消除 D3D11 SM 5.0 的暫存器溢出（register spill）與指令快取抖動，畫質與原模型位元級一致。\n2. 開啟 ArtCNN + NVIDIA HDR 時同步套用輕量色度縮放（cscale/dscale=bilinear）、關閉 dither 並加大 swapchain-depth=4，且避免 ewa_lanczossharp 重複縮放搶佔 GPU。\n3. 修復 SVP 模式下 warmCache 誤用 vo=gpu 導致快取未命中的問題，統一改用 gpu-next 預編譯。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.51", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.52", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

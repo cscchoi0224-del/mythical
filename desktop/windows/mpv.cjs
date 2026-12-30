@@ -92,7 +92,7 @@ function scaleOf(scale) {
 
 function effectiveScale(body) {
   if (!wantPicture(body)) return "bilinear";
-  if (wantNvidiaSr(body) && wantNvidiaHdr(body)) return "bilinear";
+  if (wantNvidiaHdr(body) && (wantNvidiaSr(body) || body?.shader === "artcnn-ds-32")) return "bilinear";
   return scaleOf(body?.scale) || "bilinear";
 }
 
@@ -607,6 +607,7 @@ function svpRenderArgs(body) {
   const hdr = wantNvidiaHdr(body);
   const picOn = wantPicture(body);
   const sr = wantNvidiaSr(body);
+  const heavyShader = picOn && (body?.shader === "artcnn" || body?.shader === "artcnn-ds" || body?.shader === "artcnn-ds-32");
   const args = [
     "--vo=gpu-next",
     "--gpu-api=d3d11",
@@ -617,7 +618,7 @@ function svpRenderArgs(body) {
     "--deband=no",
     `--target-colorspace-hint=${hdr ? "auto" : "no"}`,
     ...(hdr ? ["--inverse-tone-mapping=no"] : []),
-    ...(hdr && sr ? ["--cscale=bilinear", "--dscale=bilinear", "--dither=no", "--swapchain-depth=4"] : []),
+    ...(hdr && (sr || heavyShader) ? ["--cscale=bilinear", "--dscale=bilinear", "--dither=no", "--swapchain-depth=4"] : []),
     "--target-prim=auto",
     "--target-trc=auto",
     "--d3d11-output-format=auto",
@@ -1143,11 +1144,11 @@ function warmCache(body) {
   const shaders = svpOn ? svpShaderFiles(target) : shaderFiles(target);
   const hdrOn = wantNvidiaHdr(target);
   const srOn = wantNvidiaSr(target);
-  const vo = svpOn ? "gpu" : (hdrOn || target.renderer !== "gpu" ? "gpu-next" : "gpu");
+  const vo = svpOn || hdrOn || target.renderer !== "gpu" ? "gpu-next" : "gpu";
   const gpuApi = svpOn || hdrOn || srOn || (wantPicture(target) && target.dlss5) ? "d3d11" : gpuApiOf(target);
   const key = `${vo}-${gpuApi}-${shaders.map((file) => path.basename(file)).join("+") || "base"}`;
   if (warmingKeys.has(key)) return;
-  const stamp = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", `shader-warmed-v2-${key.replace(/[^a-z0-9._+-]/gi, "_").slice(0, 80)}`);
+  const stamp = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", `shader-warmed-v3-${key.replace(/[^a-z0-9._+-]/gi, "_").slice(0, 80)}`);
   try { if (fs.existsSync(stamp)) return; } catch { return; }
   const mpv = findMpv(target);
   const hasShaders = shaders.length > 0;
