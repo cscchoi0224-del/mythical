@@ -162,7 +162,7 @@ function shaderFiles(body) {
   if (hdr) {
     const hdrGroups = {
       artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
-      "artcnn-ds": ["ArtCNN_C4F32_DS_MAIN.glsl"],
+      "artcnn-ds": ["ArtCNN_C4F16_DS_MAIN.glsl"],
       anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     };
     const names = [...(hdrGroups[body?.shader] || [])];
@@ -174,7 +174,7 @@ function shaderFiles(body) {
   }
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
-    "artcnn-ds": ["ArtCNN_C4F32_DS.glsl"],
+    "artcnn-ds": ["ArtCNN_C4F16_DS.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     krig: ["KrigBilateral.glsl"],
     cfl: ["CfL_Prediction.glsl"],
@@ -565,7 +565,7 @@ function svpShaderFiles(body) {
   if (hdr) {
     const hdrGroups = {
       artcnn: ["ArtCNN_C4F16_MAIN.glsl"],
-      "artcnn-ds": ["ArtCNN_C4F32_DS_MAIN.glsl"],
+      "artcnn-ds": ["ArtCNN_C4F16_DS_MAIN.glsl"],
       anime4k: ["Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
     };
     for (const name of hdrGroups[body?.shader] || []) pushFile(name);
@@ -580,7 +580,7 @@ function svpShaderFiles(body) {
   }
   const groups = {
     artcnn: ["ArtCNN_C4F16.glsl"],
-    "artcnn-ds": ["ArtCNN_C4F32_DS.glsl"],
+    "artcnn-ds": ["ArtCNN_C4F16_DS.glsl"],
     anime4k: ["Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_VL.glsl", "Anime4K_Upscale_CNN_x2_VL.glsl", "Anime4K_AutoDownscalePre_x2.glsl", "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"],
   };
   for (const name of groups[body?.shader] || []) pushFile(name);

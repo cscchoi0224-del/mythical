@@ -33,7 +33,7 @@ const DENOISE_OPTIONS: [PictureProfile["denoise"], string][] = [
 const SHADER_OPTIONS: [PictureProfile["shader"], string][] = [
   ["off", "關閉"],
   ["artcnn", "ArtCNN 寫實增強"],
-  ["artcnn-ds", "ArtCNN 去噪銳化（C4F32 DS）"],
+  ["artcnn-ds", "ArtCNN 去噪銳化（C4F16 DS）"],
   ["anime4k", "Anime4K 動漫增強"],
   ["light", "輕度內建銳化"],
   ["strong", "強力內建銳化"],

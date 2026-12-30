@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.49.zip"
-BASE_ASSET = "Mythical-Windows-8.48.zip"
-TAG = "v8.49"
-BASE_TAG = "v8.48"
+ASSET = "Mythical-Windows-8.50.zip"
+BASE_ASSET = "Mythical-Windows-8.49.zip"
+TAG = "v8.50"
+BASE_TAG = "v8.49"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,10 +141,10 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.49\n畫質增強新增 ArtCNN 去噪銳化（C4F32 DS）與 HDR 相容 CAS 銳化選項：\n1. 著色器新增「ArtCNN 去噪銳化（C4F32 DS）」（含 SDR 與 NVIDIA HDR 專用 MAIN 版），針對壓縮 1080p 影片提供更強的去塊去噪與細節銳化。\n2. 銳化新增「CAS 銳化（HDR 相容）」並支援四段強度調節，可在 NVIDIA HDR 10-bit PQ 管線下安全增強畫面立體感。\n",
+                "8.50\n修正開啟 ArtCNN 去噪銳化時進入影片卡死的問題：\n1. 將過重的 ArtCNN_C4F32_DS（761KB，D3D11 FXC 編譯會卡死）改換為輕量高效的官方 ArtCNN_C4F16_DS（213KB，含 SDR 與 NVIDIA HDR 專用 MAIN 版），開啟速度與流暢度與 C4F16 相同，同時保留去噪銳化畫質。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.49", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.50", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
