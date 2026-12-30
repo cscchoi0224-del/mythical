@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.64.zip"
-BASE_ASSET = "Mythical-Windows-8.63.zip"
-TAG = "v8.64"
-BASE_TAG = "v8.63"
+ASSET = "Mythical-Windows-8.65.zip"
+BASE_ASSET = "Mythical-Windows-8.64.zip"
+TAG = "v8.65"
+BASE_TAG = "v8.64"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,14 +141,13 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.64\n新增「手機存取」加密閘道，只要電腦開著，手機即可當作網頁／PWA 使用 Phoenix：\n"
-                "1. 端對端與靜態加密安全（`mobile-crypto.cjs` / `mobile-gateway.cjs`）：使用 Windows DPAPI 保護主金鑰、AES-256-GCM 加密憑證保險庫與 HttpOnly 會話 Cookie、PBKDF2-HMAC-SHA256 零明文挑戰密碼驗證、單次有效井號配對 QR Code、5 次錯誤漸進鎖定與一鍵踢除手機裝置。\n"
-                "2. 雙連線模式（`mobile-access-panel.tsx` / `tunnel.cjs`）：設定頁新增「手機存取」面板，支援家用 Wi-Fi 區網直連（超快原畫）與 Cloudflare 外網 HTTPS 加密通道，本機離線產生 SVG QR Code。\n"
-                "3. 免重登同步與電腦本地硬碟串流（`mobile-client.ts` / `Library.tsx`）：掃碼自動同步 PikPak 登入與標籤庫；手機可直接瀏覽、縮圖、檢視與播放電腦本地硬碟影片（支援 HTTP Range 拉條與電腦端 FFmpeg 即時相容轉碼）。\n"
-                "4. 手機觸控與 PWA 體驗（`FileCard.tsx` / `VideoPlayer.tsx` / `__root.tsx`）：支援長按卡片開啟選單、觸控裝置顯示操作按鈕、播放器安全區適配與「加入主畫面」全螢幕支援。\n",
+                "8.65\n修正手機存取在區網 Wi-Fi 與外網 HTTPS 無法連線的問題：\n"
+                "1. 外網通道 DNS 就緒驗證（`tunnel.cjs`）：建立 Cloudflare 外網通道後，會等待邊緣節點註冊並實際完成 HTTPS 連通測試才顯示 QR Code，避免 iPhone Safari 過早掃碼導致「找不到伺服器」並快取 DNS 失敗。\n"
+                "2. Windows 防火牆自動偵測與一鍵放行（`mobile-gateway.cjs` / `mobile-access-panel.tsx`）：區網分頁直接顯示防火牆狀態並提供「一鍵放行防火牆」（TCP 47891–47905），解決 Windows 預設攔截手機區網連線的問題。\n"
+                "3. 區網 IP 過濾優化（`mobile-gateway.cjs`）：排除 Clash/Mihomo FakeIP（`198.18.x.x`）、CGNAT（`100.64.x.x`）與各類虛擬 VPN 介面，優先選擇真實 Wi-Fi／乙太網區網 IP。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.64", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.65", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

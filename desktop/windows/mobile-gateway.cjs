@@ -12,7 +12,8 @@ const { openMobileTunnel, stopMobileTunnel, mobileTunnelState } = require("./tun
 
 const BASE_PORT = 47891;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-const VIRTUAL_IFACE = /vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|tailscale|zerotier|hamachi|loopback|utun|tun|tap|br-/i;
+const VIRTUAL_IFACE = /vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|tailscale|zerotier|hamachi|loopback|utun|tun|tap|br-|clash|mihomo|meta|wintun|wireguard|openvpn|nord|surfshark|proton|sing|nekobox|v2ray|radmin/i;
+const FIREWALL_RULE_NAME = "Phoenix Mobile Access";
 
 const VIDEO_MIME = {
   ".mp4": "video/mp4",
@@ -60,7 +61,57 @@ let gatewayServer = null;
 let gatewayPort = 0;
 let currentUserData = "";
 let tunnelError = "";
+let tunnelWarning = "";
+let firewallAllowed = null;
 let cachedFfmpeg;
+
+function checkWindowsFirewall() {
+  if (process.platform !== "win32") return Promise.resolve(true);
+  return new Promise((resolve) => {
+    try {
+      const proc = spawn("netsh.exe", ["advfirewall", "firewall", "show", "rule", `name=${FIREWALL_RULE_NAME}`], {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      let out = "";
+      proc.stdout?.on("data", (buf) => { out += buf.toString(); });
+      proc.on("exit", (code) => {
+        const ok = code === 0 && out.includes(FIREWALL_RULE_NAME);
+        firewallAllowed = ok;
+        resolve(ok);
+      });
+      proc.on("error", () => resolve(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function allowWindowsFirewall() {
+  if (process.platform !== "win32") return Promise.resolve({ ok: true, allowed: true });
+  return new Promise((resolve) => {
+    try {
+      const cmd = `advfirewall firewall delete rule name="${FIREWALL_RULE_NAME}" >nul 2>&1 & netsh advfirewall firewall add rule name="${FIREWALL_RULE_NAME}" dir=in action=allow protocol=TCP localport=47891-47905 profile=any`;
+      const ps = `Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','netsh ${cmd.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden -Wait`;
+      const proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      proc.on("exit", () => {
+        void checkWindowsFirewall().then((allowed) => {
+          resolve({
+            ok: allowed,
+            allowed,
+            message: allowed ? "已放行 Windows 防火牆連接埠（47891–47905）。" : "未完成防火牆放行（可能取消了管理員權限視窗）。",
+          });
+        });
+      });
+      proc.on("error", () => resolve({ ok: false, allowed: false, message: "無法呼叫 Windows 防火牆設定。" }));
+    } catch {
+      resolve({ ok: false, allowed: false, message: "無法呼叫 Windows 防火牆設定。" });
+    }
+  });
+}
 
 function findFfmpeg() {
   if (cachedFfmpeg !== undefined) return cachedFfmpeg;
@@ -82,6 +133,14 @@ function findFfmpeg() {
   return cachedFfmpeg;
 }
 
+function isFakeOrCgnat(ip) {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4) return true;
+  if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return true; // Clash/Mihomo FakeIP
+  if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true; // CGNAT / Tailscale
+  return false;
+}
+
 function getLanUrls(port) {
   if (!port) return [];
   const nets = os.networkInterfaces();
@@ -91,7 +150,7 @@ function getLanUrls(port) {
     for (const item of list || []) {
       if (!item || item.internal || item.family !== "IPv4") continue;
       const ip = String(item.address || "");
-      if (!ip || ip.startsWith("169.254.") || ip.startsWith("127.")) continue;
+      if (!ip || ip.startsWith("169.254.") || ip.startsWith("127.") || isFakeOrCgnat(ip)) continue;
       const url = `http://${ip}:${port}`;
       if (VIRTUAL_IFACE.test(name)) fallback.push({ name, ip, url });
       else preferred.push({ name, ip, url });
@@ -920,12 +979,15 @@ function ensureStore(userData) {
 async function initMobileGateway(userData) {
   const store = ensureStore(userData);
   const cfg = store.getConfigSummary();
+  void checkWindowsFirewall();
   if (!cfg.enabled) return getMobileStatus(userData);
   const started = await listenGateway();
   if (started.ok && cfg.publicTunnel) {
     tunnelError = "";
+    tunnelWarning = "";
     void openMobileTunnel(userData, started.port).then((res) => {
       if (!res?.ok) tunnelError = res?.message || "公開通道建立失敗。";
+      else if (res?.warning) tunnelWarning = res.warning;
     });
   }
   return getMobileStatus(userData);
@@ -943,21 +1005,31 @@ async function setMobileAccess(userData, patch = {}) {
     stopMobileTunnel();
     closeGateway();
     tunnelError = "";
+    tunnelWarning = "";
     return { ok: true, status: getMobileStatus(userData) };
   }
   const started = await listenGateway();
   if (!started.ok) {
     return { ok: false, message: started.message || "無法啟動手機存取服務。" };
   }
+  await checkWindowsFirewall();
   if (cfg.publicTunnel) {
     tunnelError = "";
+    tunnelWarning = "";
     const tun = await openMobileTunnel(userData, started.port);
     if (!tun?.ok) tunnelError = tun?.message || "公開通道建立失敗。";
+    else if (tun?.warning) tunnelWarning = tun.warning;
   } else {
     stopMobileTunnel();
     tunnelError = "";
+    tunnelWarning = "";
   }
   return { ok: true, status: getMobileStatus(userData) };
+}
+
+async function allowMobileFirewall(userData) {
+  const res = await allowWindowsFirewall();
+  return { ...res, status: getMobileStatus(userData) };
 }
 
 function getMobileStatus(userData) {
@@ -966,6 +1038,7 @@ function getMobileStatus(userData) {
   const vault = store.getVaultSummary();
   const tunnel = mobileTunnelState();
   const running = Boolean(gatewayServer && gatewayPort);
+  if (firewallAllowed === null) void checkWindowsFirewall();
   return {
     ok: true,
     enabled: cfg.enabled,
@@ -975,7 +1048,10 @@ function getMobileStatus(userData) {
     lanUrls: running ? getLanUrls(gatewayPort) : [],
     publicUrl: tunnel.url || "",
     tunnelBusy: tunnel.busy,
+    tunnelVerified: tunnel.verified,
     tunnelError,
+    tunnelWarning,
+    firewallAllowed: firewallAllowed === true,
     dpapi: cfg.dpapi,
     passcode: cfg.passcodeDisplay,
     passcodeUpdatedAt: cfg.passcodeUpdatedAt,
@@ -1019,6 +1095,7 @@ module.exports = {
   issueMobilePairTicket,
   revokeMobileSessions,
   syncMobileVault,
+  allowMobileFirewall,
   stopMobileGateway,
   resolveInsideRoot,
 };

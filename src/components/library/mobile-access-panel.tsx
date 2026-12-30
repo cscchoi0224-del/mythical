@@ -41,6 +41,8 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
   const [customPass, setCustomPass] = useState("");
   const [copied, setCopied] = useState<"" | "url" | "pass">("");
   const [syncing, setSyncing] = useState(false);
+  const [firewallBusy, setFirewallBusy] = useState(false);
+  const [firewallNote, setFirewallNote] = useState("");
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   const bridge = desktopBridge();
@@ -186,6 +188,20 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
     }
   }
 
+  async function handleAllowFirewall() {
+    if (!bridge?.mobileFirewallAllow) return;
+    setFirewallBusy(true);
+    setFirewallNote("");
+    try {
+      const res = await bridge.mobileFirewallAllow();
+      if (res?.status) setStatus(res.status);
+      else await refreshStatus();
+      if (res?.message) setFirewallNote(res.message);
+    } finally {
+      setFirewallBusy(false);
+    }
+  }
+
   const remainSec = ticketExp ? Math.max(0, Math.ceil((ticketExp - nowTick) / 1000)) : 0;
   const remainLabel = remainSec > 0 ? `${Math.floor(remainSec / 60)}:${String(remainSec % 60).padStart(2, "0")}` : "已過期";
 
@@ -290,7 +306,7 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
               </div>
 
               {netTab === "lan" ? (
-                <div className="space-y-2 rounded-xl border border-line/60 bg-panel/50 p-3">
+                <div className="space-y-2.5 rounded-xl border border-line/60 bg-panel/50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-ivory">區網直連網址</span>
                     {activeLanUrl ? (
@@ -329,8 +345,31 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
                   ) : (
                     <p className="text-mist">找不到區網 IPv4 位址，請確認電腦已連上 Wi-Fi 或區域網路。</p>
                   )}
+
+                  {/* Windows Firewall Check + One-Click Allow */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/60 bg-ink/55 px-2.5 py-2">
+                    <span className={`text-[11px] ${status.firewallAllowed ? "text-ivory" : "text-brass"}`}>
+                      {status.firewallAllowed
+                        ? "Windows 防火牆已放行（47891–47905）"
+                        : "尚未放行 Windows 防火牆（預設會攔截手機區網連線）"}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={firewallBusy}
+                      onClick={() => void handleAllowFirewall()}
+                      className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium ${
+                        status.firewallAllowed
+                          ? "border border-line bg-panel text-mist hover:text-ivory"
+                          : "glass-select text-brass"
+                      }`}
+                    >
+                      <ShieldCheck className="size-3" />
+                      {firewallBusy ? "設定中…" : status.firewallAllowed ? "重新檢查" : "一鍵放行防火牆"}
+                    </button>
+                  </div>
+                  {firewallNote ? <p className="text-[11px] text-ivory">{firewallNote}</p> : null}
                   <p className="text-[11px] text-mist">
-                    手機與電腦連在同一個 Wi-Fi 時使用，串流電腦硬碟 4K 影片完全不繞外網、延遲最低。
+                    手機需與電腦連在同一個 Wi-Fi（若 iPhone 仍無法開啟，請檢查 iPhone「設定 → 隱私權與安全性 → 區域網路」並關閉路由器 AP 隔離）。
                   </p>
                 </div>
               ) : (
@@ -358,10 +397,18 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
                     </button>
                   </div>
                   {status.tunnelError ? <p className="text-danger">{status.tunnelError}</p> : null}
+                  {status.tunnelWarning ? <p className="text-brass">{status.tunnelWarning}</p> : null}
                   {status.publicUrl ? (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-mist">外網 HTTPS 網址</span>
+                        <span className="inline-flex items-center gap-1.5 text-mist">
+                          外網 HTTPS 網址
+                          {status.tunnelVerified ? (
+                            <span className="rounded-full border border-brass/40 bg-brass/10 px-1.5 py-0.5 text-[10px] text-brass">
+                              DNS 已生效
+                            </span>
+                          ) : null}
+                        </span>
                         <button
                           type="button"
                           onClick={() => copyText(status.publicUrl, "url")}
@@ -376,7 +423,7 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
                       </code>
                     </div>
                   ) : status.publicTunnel ? (
-                    <p className="text-ivory">正在建立外網 HTTPS 網址（首次使用會自動下載 cloudflared）…</p>
+                    <p className="text-ivory">正在建立外網通道並等待 Cloudflare DNS 生效（約 5–15 秒，驗證完成後會自動顯示 QR Code）…</p>
                   ) : (
                     <p className="text-mist">開啟上方開關即可自動建立免費的臨時 HTTPS 加密通道。</p>
                   )}

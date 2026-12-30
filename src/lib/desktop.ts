@@ -98,7 +98,10 @@ export type MobileAccessStatus = {
   lanUrls: MobileLanUrl[];
   publicUrl: string;
   tunnelBusy: boolean;
+  tunnelVerified?: boolean;
   tunnelError: string;
+  tunnelWarning?: string;
+  firewallAllowed?: boolean;
   dpapi: boolean;
   passcode: string;
   passcodeUpdatedAt: number;
@@ -146,6 +149,7 @@ type DesktopBridge = {
     tagBook?: unknown;
     localFolder?: { path: string; name: string } | null;
   }) => Promise<{ ok?: boolean; vault?: MobileVaultSummary }>;
+  mobileFirewallAllow?: () => Promise<{ ok?: boolean; allowed?: boolean; message?: string; status?: MobileAccessStatus }>;
   mediaFallback?: (url: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   localPlayUrl?: (filePath: string) => Promise<{ ok?: boolean; url?: string; message?: string }>;
   saveQueue?: (cards: unknown) => Promise<{ ok?: boolean }>;
@@ -182,8 +186,8 @@ export function desktopBridge(): DesktopBridge | null {
   return bridge?.desktop ? bridge : null;
 }
 
-export const APP_VERSION = "8.64";
-export const APP_BUILD = "304";
+export const APP_VERSION = "8.65";
+export const APP_BUILD = "305";
 
 const SHELL_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-shell.zip`;
 const WEB_RELEASE = `https://github.com/cscchoi0224-del/mythical/releases/download/v${APP_VERSION}/windows-web.zip`;
