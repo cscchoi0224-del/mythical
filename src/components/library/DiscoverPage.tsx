@@ -613,7 +613,7 @@ export const DiscoverPage = memo(function DiscoverPage({
         onReset={resetExplore}
       />
       <div
-        className="discover-body flex flex-col gap-4 pt-1.5"
+        className="discover-body flex flex-col gap-4 px-2 pt-1.5"
         onPointerMove={handleDiscoverPointerMove}
         onPointerLeave={clearGlow}
         onScroll={(event) => handleDiscoverScroll(event.currentTarget)}

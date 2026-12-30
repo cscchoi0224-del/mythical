@@ -422,7 +422,7 @@ export const FileGrid = memo(function FileGrid({
               key={`row-${index}`}
               data-index={index}
               ref={index === start ? measureRow : undefined}
-              className="shelf-grid absolute left-0 w-full"
+              className="shelf-grid absolute inset-x-0 px-2"
               data-size={cardSize}
               style={{
                 ["--cols" as string]: String(cols),

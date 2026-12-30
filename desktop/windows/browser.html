@@ -168,10 +168,13 @@
       .favslot.open { max-width: min(560px, 48vw); opacity: 1; pointer-events: auto; }
       .favbar {
         display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: flex-start;
-        gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #3c342c transparent;
+        gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto;
       }
       .favbar::-webkit-scrollbar { height: 4px; }
-      .favbar::-webkit-scrollbar-thumb { background: #3c342c; border-radius: 99px; }
+      .favbar::-webkit-scrollbar-track { background: transparent; }
+      .favbar::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+      .favbar:hover::-webkit-scrollbar-thumb { background: rgba(212, 161, 90, 0.45); }
+      .favbar::-webkit-scrollbar-thumb:hover { background: rgba(212, 161, 90, 0.78); }
       .fav { height: 26px; max-width: 160px; flex: 0 0 auto; border-radius: 7px; display: inline-flex; align-items: center; padding: 0 8px; color: #d7cbbd; white-space: nowrap; }
       .fav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .app img { width: 18px; height: 18px; border-radius: 4px; }

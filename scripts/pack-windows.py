@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.57.zip"
-BASE_ASSET = "Mythical-Windows-8.56.zip"
-TAG = "v8.57"
-BASE_TAG = "v8.56"
+ASSET = "Mythical-Windows-8.58.zip"
+BASE_ASSET = "Mythical-Windows-8.57.zip"
+TAG = "v8.58"
+BASE_TAG = "v8.57"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,13 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.57\n統一磁力、分享與下載分頁視覺風格，全面對齊主頁面黑金透光玻璃質感：\n"
-                "1. 磁力分頁（`MagnetsPage`）：升級為半透明黑金玻璃表單與任務卡片（透出 4K 動態丁達爾光線）、黃銅聚焦光暈輸入框、狀態膠囊標籤、質感空狀態與滾動頂部羽化遮罩（`lane-mask`）。\n"
-                "2. 下載分頁（`DownloadsPage`）：同步升級為半透明玻璃卡片、黃銅狀態膠囊（完成／下載中／失敗）、`glass-chip` 操作按鈕、質感空狀態與滾動頂部羽化遮罩。\n"
-                "3. 分享抽屜（`ShareDialog`）：升級為毛玻璃半透明右側抽屜、黃銅光暈輸入框、膠囊「全部儲存」按鈕與獨立透光檔案卡片列。\n",
+                "8.58\n修復片庫／探索頁最左與最右卡片懸停裁切，並全面改為「滑鼠移至邊緣才顯示」的全域自動隱藏捲動條：\n"
+                "1. 修復卡片邊緣懸停裁切：為片庫（`FileGrid.tsx`）與探索頁（`DiscoverPage.tsx`）加上左右 `8px` 呼吸留白，最左／最右排卡片懸停放大與黃銅微光邊框不再被容器裁切。\n"
+                "2. 全域自動隱藏捲動條：所有捲動條預設完全透明隱藏（不佔位跳動），僅在滑鼠移至捲動條邊緣或直接懸停／拖曳時才浮現黃銅色捲動條（涵蓋片庫、探索頁、磁力、下載、分享、設定頁與頂部書籤列）。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.57", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.58", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])
