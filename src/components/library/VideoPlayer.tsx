@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Captions, RefreshCw, X } from "lucide-react";
+import { Captions, MonitorPlay, RefreshCw, X } from "lucide-react";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
+import { MpvRemotePlayer } from "@/components/library/MpvRemotePlayer";
 import { MediaVideo } from "@/components/media-video";
 import { getMobileGatewayState } from "@/lib/mobile-client";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
@@ -32,8 +33,10 @@ export function WebPlayer({
   const [note, setNote] = useState("");
   const [prefTick, setPrefTick] = useState(0);
   const [transcode, setTranscode] = useState(false);
+  const [mpvRemote, setMpvRemote] = useState(false);
   const mobileState = getMobileGatewayState();
   const canTranscode = mobileState.mobileGateway && mobileState.transcodeAvailable;
+  const canMpvStream = mobileState.mobileGateway && mobileState.mpvStreamAvailable;
 
   useEffect(() => {
     const bump = () => setPrefTick((n) => n + 1);
@@ -48,6 +51,7 @@ export function WebPlayer({
     setNote("");
     setDetected("");
     setTranscode(false);
+    setMpvRemote(false);
   }, [item?.url, prefTick]);
 
   useEffect(() => {
@@ -101,6 +105,17 @@ export function WebPlayer({
   }, [videoEl, item?.url]);
 
   if (!item) return null;
+  if (mpvRemote) {
+    return (
+      <MpvRemotePlayer
+        url={item.url}
+        title={item.title || "影片"}
+        defaultQuality={mobileState.mode === "public" ? "720p30" : "1080p60"}
+        onBackToWeb={() => setMpvRemote(false)}
+        onClose={onClose}
+      />
+    );
+  }
   return (
     <div
       className="fixed inset-0 z-40 flex flex-col bg-ink pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
@@ -111,6 +126,17 @@ export function WebPlayer({
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <p className="min-w-0 truncate text-sm text-ivory">{item.title || "影片"}</p>
         <div className="flex items-center gap-1.5">
+          {canMpvStream ? (
+            <button
+              type="button"
+              onClick={() => setMpvRemote(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-brass/50 bg-brass/10 px-2.5 text-xs font-semibold text-brass"
+              title="在電腦端用 MPV（含 SVP 補幀與畫質增強）渲染並串流到手機"
+            >
+              <MonitorPlay className="size-3.5" />
+              MPV 串流
+            </button>
+          ) : null}
           {canTranscode ? (
             <button
               type="button"

@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.66.zip"
-BASE_ASSET = "Mythical-Windows-8.65.zip"
-TAG = "v8.66"
-BASE_TAG = "v8.65"
+ASSET = "Mythical-Windows-8.67.zip"
+BASE_ASSET = "Mythical-Windows-8.66.zip"
+TAG = "v8.67"
+BASE_TAG = "v8.66"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,13 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.66\n升級手機存取外網多線路自動備援與 Windows 防火牆放行：\n"
-                "1. 外網 HTTPS 多線路自動切換（`tunnel.cjs`）：依序自動測試 `localhost.run`（內建 OpenSSH、萬用字元 DNS 零延遲）→ `Pinggy`（Port 443 穿透）→ `Cloudflare`（IPv4 自動協議），僅顯示通過實測 HTTPS 連通的線路，並支援面板一鍵「換線路」。\n"
-                "2. Windows 防火牆徹底放行（`mobile-gateway.cjs`）：改用 PowerShell `New-NetFirewallRule` 腳本，同步放行 TCP 47891–47905 連接埠與 `Mythical.exe` 程式規則，並自動清除 Windows 可能殘留的程式封鎖規則。\n"
-                "3. 即時裝置狀態刷新（`mobile-access-panel.tsx`）：面板開啟時每 3 秒自動更新已連線手機裝置清單與外網線路狀態。\n",
+                "8.67\n新增手機端「電腦 MPV 串流與遠端遙控」（方案一）：\n"
+                "1. 電腦端 MPV 渲染擷取＋NVENC 硬體串流（`mpv-stream.cjs` / `mobile-gateway.cjs`）：手機端可一鍵啟動電腦 MPV 播放雲端或本地影片（完整套用 SVP 60fps 補幀、ArtCNN／Anime4K 著色器、RTX VSR 與 AI 字幕），並透過 DXGI `ddagrab` + `h264_nvenc`（自動備援 `gdigrab` / `libx264`）即時串流回手機瀏覽器。\n"
+                "2. 手機 MPV 遙控播放器（`MpvRemotePlayer.tsx` / `VideoPlayer.tsx`）：內建四檔畫質切換（`720p`、`1080p60`、`2K60`、`4K60`）、即時進度條拖曳、暫停／播放、±10 秒快轉、字幕開關、靜音與停止電腦 MPV。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.66", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.67", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

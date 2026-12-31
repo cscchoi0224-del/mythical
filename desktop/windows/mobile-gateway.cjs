@@ -7,6 +7,14 @@ const { listDirectory, makeDirectory } = require("./download.cjs");
 const { localServiceState } = require("./local-server.cjs");
 const { safeTarget } = require("./media-proxy.cjs");
 const { createMobileAuthStore } = require("./mobile-crypto.cjs");
+const {
+  getMpvRemoteStatus,
+  launchMpvForMobile,
+  controlMpvRemote,
+  streamMpvCapture,
+  stopMpvCapture,
+  probeFfmpegCapabilities,
+} = require("./mpv-stream.cjs");
 const { thumbs } = require("./thumb.cjs");
 const { openMobileTunnel, stopMobileTunnel, mobileTunnelState } = require("./tunnel.cjs");
 
@@ -731,6 +739,7 @@ async function handleGatewayRequest(req, res) {
 
   if (method === "GET" && pathname === "/api/mobile/bootstrap") {
     const vault = store.getVault();
+    const caps = probeFfmpegCapabilities();
     sendJson(res, 200, {
       ok: true,
       mobileGateway: true,
@@ -743,8 +752,89 @@ async function handleGatewayRequest(req, res) {
         ? { available: true, name: vault.localFolder.name || "本地" }
         : { available: false, name: "" },
       transcodeAvailable: Boolean(findFfmpeg()),
+      mpvStreamAvailable: Boolean(caps.available && process.platform === "win32"),
+      mpvNvenc: Boolean(caps.nvenc),
       updatedAt: vault.updatedAt || 0,
     });
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/mobile/mpv/play") {
+    let body;
+    try { body = await readJsonBody(req, 32 * 1024); } catch {
+      sendJson(res, 400, { ok: false, message: "格式不正確。" });
+      return;
+    }
+    let target = "";
+    if (body.localPath) {
+      const root = store.getVault().localFolder?.path || "";
+      const full = resolveInsideRoot(root, String(body.localPath));
+      if (!full) {
+        sendJson(res, 403, { ok: false, message: "本地檔案路徑不在允許範圍內。" });
+        return;
+      }
+      target = full;
+    } else if (body.url) {
+      const rawUrl = String(body.url);
+      if (rawUrl.startsWith("/api/mobile/local/stream")) {
+        try {
+          const parsedLocal = new URL(rawUrl, "http://127.0.0.1");
+          const rel = parsedLocal.searchParams.get("p") || "";
+          const root = store.getVault().localFolder?.path || "";
+          const full = resolveInsideRoot(root, rel);
+          if (!full) {
+            sendJson(res, 403, { ok: false, message: "本地檔案路徑不在允許範圍內。" });
+            return;
+          }
+          target = full;
+        } catch {
+          sendJson(res, 400, { ok: false, message: "本地串流位址無效。" });
+          return;
+        }
+      } else {
+        const parsed = safeTarget(rawUrl);
+        if (!parsed) {
+          sendJson(res, 400, { ok: false, message: "不允許的影片來源網址。" });
+          return;
+        }
+        target = parsed.toString();
+      }
+    } else {
+      sendJson(res, 400, { ok: false, message: "缺少影片位址。" });
+      return;
+    }
+    try {
+      const launched = await launchMpvForMobile(currentUserData, {
+        url: target,
+        title: String(body.title || "影片"),
+      });
+      sendJson(res, launched.ok ? 200 : 500, launched);
+    } catch (error) {
+      sendJson(res, 500, { ok: false, message: error instanceof Error ? error.message : "無法啟動電腦 MPV。" });
+    }
+    return;
+  }
+
+  if (method === "GET" && pathname === "/api/mobile/mpv/status") {
+    const status = await getMpvRemoteStatus();
+    sendJson(res, 200, status);
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/mobile/mpv/control") {
+    let body;
+    try { body = await readJsonBody(req, 16 * 1024); } catch {
+      sendJson(res, 400, { ok: false, message: "格式不正確。" });
+      return;
+    }
+    const result = await controlMpvRemote(String(body.action || ""), body.value);
+    sendJson(res, result.ok ? 200 : 400, result);
+    return;
+  }
+
+  if (method === "GET" && pathname === "/api/mobile/mpv/stream") {
+    const quality = String(url.searchParams.get("q") || "1080p60");
+    streamMpvCapture(req, res, quality);
     return;
   }
 
@@ -1118,6 +1208,7 @@ function syncMobileVault(userData, patch = {}) {
 }
 
 function stopMobileGateway() {
+  stopMpvCapture();
   stopMobileTunnel();
   closeGateway();
 }

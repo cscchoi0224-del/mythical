@@ -9,6 +9,8 @@ export type MobileGatewayState = {
   mode: "lan" | "public" | string;
   localFolder: { available: boolean; name: string };
   transcodeAvailable: boolean;
+  mpvStreamAvailable: boolean;
+  mpvNvenc: boolean;
 };
 
 let state: MobileGatewayState = {
@@ -17,6 +19,8 @@ let state: MobileGatewayState = {
   mode: "",
   localFolder: { available: false, name: "" },
   transcodeAvailable: false,
+  mpvStreamAvailable: false,
+  mpvNvenc: false,
 };
 
 let bootstrapped = false;
@@ -131,6 +135,8 @@ export async function bootstrapMobileGateway(): Promise<MobileGatewayState> {
           name: String(data.localFolder?.name || "本地"),
         },
         transcodeAvailable: Boolean(data.transcodeAvailable),
+        mpvStreamAvailable: Boolean(data.mpvStreamAvailable),
+        mpvNvenc: Boolean(data.mpvNvenc),
       };
 
       if (data.creds && data.creds.accessToken) {

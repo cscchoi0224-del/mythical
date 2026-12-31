@@ -122,3 +122,17 @@ test("resolveInsideRoot blocks traversal, null bytes, empty roots, and symlink e
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("mpv-stream buildCaptureArgs selects NVENC/ddagrab and falls back to libx264/gdigrab cleanly", () => {
+  const mpvStream = require("../../desktop/windows/mpv-stream.cjs");
+  const nvArgs = mpvStream.buildCaptureArgs("1080p60", { available: true, nvenc: true, ddagrab: true, audioDevice: "Stereo Mix" });
+  assert.ok(nvArgs.includes("h264_nvenc"));
+  assert.ok(nvArgs.some((a: string) => a.includes("ddagrab=framerate=60")));
+  assert.ok(nvArgs.includes("audio=Stereo Mix"));
+  assert.ok(nvArgs.includes("aac"));
+
+  const fbArgs = mpvStream.buildCaptureArgs("720p30", { available: true, nvenc: false, ddagrab: false, audioDevice: "" });
+  assert.ok(fbArgs.includes("libx264"));
+  assert.ok(fbArgs.includes("gdigrab"));
+  assert.ok(fbArgs.includes("-an"));
+});
