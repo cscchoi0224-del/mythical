@@ -3,7 +3,7 @@ local options = require("mp.options")
 local utils = require("mp.utils")
 local unpack = table.unpack or unpack
 
-local o = { on = "no", hdr = "no", svp = "no", hold = "no" }
+local o = { on = "no", hdr = "no", svp = "no", hold = "no", sdr = "no" }
 options.read_options(o, "phoenix-sr")
 
 local SCRUB_GRACE_SEC = 1.0
@@ -205,6 +205,13 @@ end
 local schedule_apply
 
 local function sync_colorspace()
+  if o.sdr == "yes" then
+    set_if_diff("target-colorspace-hint", "no")
+    set_if_diff("target-prim", "bt.709")
+    set_if_diff("target-trc", "bt.1886")
+    set_if_diff("d3d11-output-format", "rgba8")
+    return
+  end
   if effective_hdr() then
     set_if_diff("target-colorspace-hint", hdr_legacy and "yes" or "auto")
     set_if_diff("inverse-tone-mapping", "no")
@@ -281,14 +288,30 @@ local function format_scale(value)
   return s
 end
 
+local function source_is_hdr()
+  local g = tostring(mp.get_property("video-params/gamma") or ""):lower()
+  return g == "pq" or g == "hlg"
+end
+
+local function source_is_high_bitdepth()
+  local fmt = tostring(mp.get_property("video-params/pixelformat") or ""):lower()
+  return fmt:find("10", 1, true) ~= nil or fmt:find("12", 1, true) ~= nil or fmt:find("16", 1, true) ~= nil
+end
+
 local function nvidia_filter(allow_hdr)
-  local want_hdr = allow_hdr ~= false and effective_hdr()
+  local src_hdr = source_is_hdr()
+  local src_10bit = source_is_high_bitdepth()
+  local want_hdr = allow_hdr ~= false and effective_hdr() and not src_hdr
   if o.on ~= "yes" and not want_hdr then return "" end
   local bits = {}
   if want_hdr and hdr_legacy then
     bits[#bits + 1] = "format=x2bgr10"
   end
-  if o.on == "yes" then
+  local need_sr = false
+  -- Only apply NVIDIA VSR when actually upscaling an 8-bit SDR video.
+  -- Running 1:1 d3d11vpp=scaling-mode=nvidia on 4K (2160p) or 10-bit/HDR sources
+  -- causes NVIDIA VideoProcessorBlt to output solid magenta (#FF00FF).
+  if o.on == "yes" and not src_hdr and not src_10bit then
     local vw = incoming_width()
     local ow = osd_w
     if ow < 64 then ow = mp.get_property_number("osd-width") or 0 end
@@ -299,12 +322,14 @@ local function nvidia_filter(allow_hdr)
         factor = math.floor(factor * 100 + 0.5) / 100
         if factor >= 1.05 then
           bits[#bits + 1] = "scale=" .. format_scale(factor)
+          bits[#bits + 1] = "scaling-mode=nvidia"
+          need_sr = true
         end
       end
     end
-    bits[#bits + 1] = "scaling-mode=nvidia"
   end
   if want_hdr then bits[#bits + 1] = "nvidia-true-hdr=yes" end
+  if not need_sr and not want_hdr then return "" end
   return "d3d11vpp=" .. table.concat(bits, ":")
 end
 
@@ -739,11 +764,16 @@ mp.register_script_message("phoenix-prepare-switch", function()
   mark_switching()
 end)
 
-mp.register_script_message("phoenix-sr", function(on, hdr, hold)
+mp.register_script_message("phoenix-sr", function(on, hdr, hold, sdr)
   closing = false
   hdr_unsupported = false
   o.on = on == "yes" and "yes" or "no"
   o.hdr = hdr == "yes" and "yes" or "no"
+  if sdr ~= nil then
+    o.sdr = sdr == "yes" and "yes" or "no"
+  else
+    o.sdr = "no"
+  end
   if hold ~= nil then
     o.hold = (hold == "yes" or o.hdr == "yes") and "yes" or "no"
   elseif o.hdr == "yes" then
@@ -820,6 +850,8 @@ end)
 
 mp.observe_property("width", "number", function(_, value)
   vid_w = tonumber(value) or 0
+  if applying or closing or minimized or scrubbing or switching then return end
+  if vid_w >= 64 then schedule_apply(0.25) end
 end)
 
 mp.observe_property("video-out-params/w", "number", function(_, value)

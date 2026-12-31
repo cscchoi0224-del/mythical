@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.70.zip"
-BASE_ASSET = "Mythical-Windows-8.69.zip"
-TAG = "v8.70"
-BASE_TAG = "v8.69"
+ASSET = "Mythical-Windows-8.71.zip"
+BASE_ASSET = "Mythical-Windows-8.70.zip"
+TAG = "v8.71"
+BASE_TAG = "v8.70"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.70\n修復部分 4K／HDR 影片在手機 MPV 串流出現紫屏的問題並優化頂部按鈕排版：\n"
-                "1. 串流模式強制 8-bit SDR `rgba8` 輸出與切換重設（`mpv.cjs` / `mpv-stream.cjs`）：手機串流啟動 MPV 時自動關閉 Windows HDR／True HDR 並鎖定 `rgba8` BT.709 輸出（完整保留 SVP 60fps 補幀、著色器、RTX VSR 與 AI 字幕），同時在切換影片時重設 DXGI 擷取會話並加上明確 BT.709 色彩標記，避免 4K／HDR 影片觸發 DXGI 10-bit 紫屏。\n"
-                "2. 新增一鍵「紫屏切換／GDI相容」擷取模式（`mobile-gateway.cjs` / `MpvRemotePlayer.tsx`）：若電腦系統常駐開啟 Windows HDR，點一下即可切換成 DWM GDI 相容擷取；同時修復手機頂部「全螢幕」與「網頁播」按鈕文字折行問題。\n",
+                "8.71\n根治電腦與手機端播放 4K（2160p）／10-bit／HDR 影片時 MPV 本體出現純紫屏的問題：\n"
+                "1. 修復 `phoenix-sr.lua` 在 4K／10-bit／HDR 影片上誤掛 1:1 `d3d11vpp=scaling-mode=nvidia` 的 bug：先前即使影片已是 4K 不需放大（或為 10-bit / 原生 HDR），仍會硬掛 `d3d11vpp=scaling-mode=nvidia`，導致 NVIDIA `VideoProcessorBlt` 輸出純洋紅（`#FF00FF`）紫屏；現改為僅在 8-bit SDR 且確實需要放大（`factor >= 1.05`）時才套用 NVIDIA VSR，其餘影片直接交由 `gpu-next` 與著色器原生 16-bit 渲染。\n"
+                "2. 修復 `phoenix-sr.lua` 覆寫手機串流 `rgba8` SDR 色彩設定的問題，並將 `mobileStream` 納入 `runtimeSignature`。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.70", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.71", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

@@ -543,6 +543,7 @@ function runtimeSignature(body) {
     b.closeOnEnd ? 1 : 0,
     b.autoplay === false ? 0 : 1,
     b.theme === "light" ? "light" : "dark",
+    b.mobileStream ? 1 : 0,
     svp ? svpShaderFiles(b) : shaderFiles(b),
   ]);
 }
@@ -843,7 +844,7 @@ function runtimeList(body, svp = wantSvp(body)) {
     ]);
     if (hdrOn) list.push(["set", "inverse-tone-mapping", "no"]);
     if (scale) list.push(["set", "scale", scale]);
-    list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
+    list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no", body.mobileStream ? "yes" : "no"]);
     list.push(["script-message", "phoenix-picture", JSON.stringify({
       shaders: svpShaderFiles(body),
       sharp: "",
@@ -882,7 +883,7 @@ function runtimeList(body, svp = wantSvp(body)) {
   list.push(["set", "target-trc", body.mobileStream ? "bt.1886" : "auto"]);
   list.push(["set", "d3d11-output-format", body.mobileStream ? "rgba8" : "auto"]);
   list.push(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
-  list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
+  list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no", body.mobileStream ? "yes" : "no"]);
   if (wantSvp(body)) {
     list.push(["script-message", "phoenix-picture", JSON.stringify({
       shaders: shaderFiles(body),
