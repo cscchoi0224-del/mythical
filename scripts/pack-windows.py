@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.69.zip"
-BASE_ASSET = "Mythical-Windows-8.68.zip"
-TAG = "v8.69"
-BASE_TAG = "v8.68"
+ASSET = "Mythical-Windows-8.70.zip"
+BASE_ASSET = "Mythical-Windows-8.69.zip"
+TAG = "v8.70"
+BASE_TAG = "v8.69"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.69\n修復手機端電腦 MPV 串流的「全螢幕播放」與「SVP 4 模式時間軸／暫停／跳轉遙控」：\n"
-                "1. 修復 SVP 4 模式無法遙控時間軸／暫停／跳轉（`phoenix-cmd.lua` / `mpv.cjs` / `mpv-stream.cjs`）：SVP 4 會獨佔 `\\\\.\\pipe\\mpvpipe`，改由 `phoenix-cmd.lua` 即時匯出播放狀態（進度、總長、暫停、音量、字幕）並透過 `sendCmds` 執行暫停、拖曳時間軸、±10 秒快轉與字幕切換，毫秒級回應。\n"
-                "2. 新增手機全螢幕與沉浸模式（`MpvRemotePlayer.tsx`）：頂部與底部控制列皆新增「全螢幕」按鈕，iPhone Safari 呼叫原生 `webkitEnterFullscreen()`，Android／桌面全螢幕保留遙控列；另支援輕觸畫面隱藏／顯示上下工具列。\n",
+                "8.70\n修復部分 4K／HDR 影片在手機 MPV 串流出現紫屏的問題並優化頂部按鈕排版：\n"
+                "1. 串流模式強制 8-bit SDR `rgba8` 輸出與切換重設（`mpv.cjs` / `mpv-stream.cjs`）：手機串流啟動 MPV 時自動關閉 Windows HDR／True HDR 並鎖定 `rgba8` BT.709 輸出（完整保留 SVP 60fps 補幀、著色器、RTX VSR 與 AI 字幕），同時在切換影片時重設 DXGI 擷取會話並加上明確 BT.709 色彩標記，避免 4K／HDR 影片觸發 DXGI 10-bit 紫屏。\n"
+                "2. 新增一鍵「紫屏切換／GDI相容」擷取模式（`mobile-gateway.cjs` / `MpvRemotePlayer.tsx`）：若電腦系統常駐開啟 Windows HDR，點一下即可切換成 DWM GDI 相容擷取；同時修復手機頂部「全螢幕」與「網頁播」按鈕文字折行問題。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.69", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.70", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

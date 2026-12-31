@@ -137,6 +137,8 @@ test("mpv-stream buildCaptureArgs selects NVENC/ddagrab HLS and falls back to li
   assert.ok(nvHlsArgs.includes("audio=Stereo Mix"));
   assert.ok(nvHlsArgs.includes("aac"));
   assert.ok(nvHlsArgs.includes("hls"));
+  assert.ok(nvHlsArgs.some((a: string) => a.includes("out_color_matrix=bt709")));
+  assert.ok(nvHlsArgs.includes("-colorspace"));
   assert.ok(nvHlsArgs.some((a: string) => a.includes("temp_file")));
   assert.ok(nvHlsArgs.some((a: string) => a.endsWith("index.m3u8")));
 
@@ -151,6 +153,13 @@ test("mpv-stream buildCaptureArgs selects NVENC/ddagrab HLS and falls back to li
   assert.equal(ladder[0].audioDevice, "Stereo Mix");
   assert.equal(ladder[ladder.length - 1].label, "gdigrab+x264");
   assert.equal(ladder[ladder.length - 1].audioDevice, "");
+
+  const gdiLadder = mpvStream.buildFallbackCandidates(
+    { available: true, nvenc: true, ddagrab: true, audioDevice: "" },
+    { captureMode: "gdi" },
+  );
+  assert.equal(gdiLadder[0].label, "gdigrab+nvenc");
+  assert.equal(gdiLadder.some((c: { ddagrab: boolean }) => c.ddagrab), false);
 
   const mpvMod = require("../../desktop/windows/mpv.cjs");
   assert.ok(mpvMod.cmdPaths().state.endsWith("phoenix-mpv-state.json"));

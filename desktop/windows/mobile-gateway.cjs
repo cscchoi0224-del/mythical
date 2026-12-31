@@ -837,7 +837,8 @@ async function handleGatewayRequest(req, res) {
   if (method === "GET" && pathname === "/api/mobile/mpv/hls/index.m3u8") {
     const quality = String(url.searchParams.get("q") || "1080p60");
     const rev = String(url.searchParams.get("r") || "");
-    await serveMpvHlsPlaylist(req, res, quality, rev);
+    const mode = String(url.searchParams.get("m") || "auto");
+    await serveMpvHlsPlaylist(req, res, quality, rev, mode);
     return;
   }
 
@@ -849,7 +850,8 @@ async function handleGatewayRequest(req, res) {
 
   if (method === "GET" && pathname === "/api/mobile/mpv/stream") {
     const quality = String(url.searchParams.get("q") || "1080p60");
-    streamMpvCapture(req, res, quality);
+    const mode = String(url.searchParams.get("m") || "auto");
+    streamMpvCapture(req, res, quality, mode);
     return;
   }
 

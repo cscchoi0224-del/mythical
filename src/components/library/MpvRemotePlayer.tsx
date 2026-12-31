@@ -75,6 +75,7 @@ export function MpvRemotePlayer({
   }, []);
 
   const [quality, setQuality] = useState<QualityId>(defaultQuality);
+  const [captureMode, setCaptureMode] = useState<"auto" | "gdi">("auto");
   const [streamRev, setStreamRev] = useState(1);
   const [launching, setLaunching] = useState(true);
   const [buffering, setBuffering] = useState(false);
@@ -260,8 +261,9 @@ export function MpvRemotePlayer({
     setImmersive((v) => !v);
   }
 
-  function reconnectStream(nextQuality?: QualityId) {
+  function reconnectStream(nextQuality?: QualityId, nextMode?: "auto" | "gdi") {
     if (nextQuality) setQuality(nextQuality);
+    if (nextMode) setCaptureMode(nextMode);
     setError("");
     setBuffering(true);
     setStreamRev((n) => n + 1);
@@ -269,8 +271,8 @@ export function MpvRemotePlayer({
 
   const streamSrc = !launching && !error
     ? supportsNativeHls
-      ? `/api/mobile/mpv/hls/index.m3u8?q=${quality}&r=${streamRev}`
-      : `/api/mobile/mpv/stream?q=${quality}&r=${streamRev}`
+      ? `/api/mobile/mpv/hls/index.m3u8?q=${quality}&m=${captureMode}&r=${streamRev}`
+      : `/api/mobile/mpv/stream?q=${quality}&m=${captureMode}&r=${streamRev}`
     : "";
   const shownTime = seeking !== null ? seeking : status.time;
   const maxDuration = Math.max(1, Math.floor(status.duration || 0));
@@ -288,23 +290,33 @@ export function MpvRemotePlayer({
     >
       {/* Top Bar (hidden in immersive mode) */}
       {!immersive ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 bg-panel/85 px-3 py-2 backdrop-blur-md">
-          <div className="flex min-w-0 items-center gap-2">
-            <MonitorPlay className="size-4 shrink-0 text-brass" />
-            <p className="min-w-0 truncate text-sm font-medium text-ivory">{status.title || title || "影片"}</p>
-            <span className="shrink-0 rounded-full border border-brass/40 bg-brass/10 px-2 py-0.5 text-[10px] font-medium text-brass">
-              {badgeText}
-            </span>
+        <div className="flex flex-col gap-2 border-b border-line/60 bg-panel/85 px-3 py-2 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <MonitorPlay className="size-4 shrink-0 text-brass" />
+              <p className="min-w-0 truncate text-sm font-medium text-ivory">{status.title || title || "影片"}</p>
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-brass/40 bg-brass/10 px-2 py-0.5 text-[10px] font-medium text-brass">
+                {badgeText}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label="關閉"
+              onClick={onClose}
+              className="grid size-8 shrink-0 place-items-center rounded-lg text-ivory"
+            >
+              <X className="size-5" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-1 rounded-lg border border-line/70 bg-ink/60 p-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-0.5 rounded-lg border border-line/70 bg-ink/60 p-0.5">
               {QUALITIES.map((q) => (
                 <button
                   key={q.id}
                   type="button"
                   onClick={() => reconnectStream(q.id)}
-                  className={`h-7 rounded-md px-2 text-[11px] font-medium ${
+                  className={`h-7 whitespace-nowrap rounded-md px-2 text-[11px] font-medium ${
                     quality === q.id ? "glass-select text-brass" : "text-mist hover:text-ivory"
                   }`}
                 >
@@ -313,33 +325,39 @@ export function MpvRemotePlayer({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={enterNativeFullscreen}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-brass/40 bg-brass/10 px-2.5 text-xs font-medium text-brass"
-              aria-label="全螢幕"
-              title="全螢幕播放"
-            >
-              {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-              全螢幕
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => reconnectStream(undefined, captureMode === "gdi" ? "auto" : "gdi")}
+                className={`h-7 shrink-0 whitespace-nowrap rounded-lg border px-2 text-[11px] font-medium ${
+                  captureMode === "gdi"
+                    ? "border-brass/50 bg-brass/15 text-brass"
+                    : "border-line bg-ink/60 text-mist hover:text-ivory"
+                }`}
+                title="若遇到紫屏或色彩異常，可切換相容擷取模式"
+              >
+                {captureMode === "gdi" ? "GDI相容" : "紫屏切換"}
+              </button>
 
-            <button
-              type="button"
-              onClick={onBackToWeb}
-              className="h-8 rounded-lg border border-line bg-ink/60 px-2.5 text-xs text-mist hover:text-ivory"
-            >
-              切回網頁播
-            </button>
+              <button
+                type="button"
+                onClick={enterNativeFullscreen}
+                className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-brass/40 bg-brass/10 px-2.5 text-[11px] font-medium text-brass"
+                aria-label="全螢幕"
+                title="全螢幕播放"
+              >
+                {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                全螢幕
+              </button>
 
-            <button
-              type="button"
-              aria-label="關閉"
-              onClick={onClose}
-              className="grid size-9 shrink-0 place-items-center rounded-lg text-ivory"
-            >
-              <X className="size-5" />
-            </button>
+              <button
+                type="button"
+                onClick={onBackToWeb}
+                className="h-7 shrink-0 whitespace-nowrap rounded-lg border border-line bg-ink/60 px-2.5 text-[11px] text-mist hover:text-ivory"
+              >
+                網頁播
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

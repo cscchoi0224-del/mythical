@@ -280,9 +280,19 @@ async function getMpvRemoteStatus() {
 }
 
 async function launchMpvForMobile(userData, { url, title, referrer }) {
+  // Reset any previous capture session so DXGI Desktop Duplication never holds a stale
+  // swapchain handle across video/resolution/colorspace switches (which causes solid magenta).
+  stopMpvCapture();
   const prefs = readWarmPrefs(userData);
   const body = {
     ...prefs,
+    // Mobile HLS streams are 8-bit SDR BT.709; forcing SDR in MPV prevents Windows HDR /
+    // 10-bit swapchain switches and NVIDIA True HDR d3d11vpp from causing magenta capture frames
+    // while keeping SVP 60fps interpolation, shaders, RTX VSR, and AI subtitles active.
+    hdr: false,
+    nvidiaHdr: false,
+    openHdr: false,
+    mobileStream: true,
     urls: [url],
     titles: [String(title || "影片")],
     fullscreen: true,
@@ -412,7 +422,7 @@ function buildCaptureArgs(qualityId, caps, options = {}) {
     args.push(
       "-init_hw_device", "d3d11va",
       "-filter_complex",
-      `ddagrab=framerate=${preset.fps}:draw_mouse=0:output_fmt=bgra,hwdownload,format=bgra,scale='min(${preset.width},iw)':-2:flags=fast_bilinear,format=yuv420p[vout]`,
+      `ddagrab=framerate=${preset.fps}:draw_mouse=0:output_fmt=bgra,hwdownload,format=bgra,scale='min(${preset.width},iw)':-2:flags=fast_bilinear:out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]`,
     );
   } else {
     args.push(
@@ -420,7 +430,7 @@ function buildCaptureArgs(qualityId, caps, options = {}) {
       "-framerate", String(preset.fps),
       "-draw_mouse", "0",
       "-i", "desktop",
-      "-vf", `scale='min(${preset.width},iw)':-2:flags=fast_bilinear,format=yuv420p`,
+      "-vf", `scale='min(${preset.width},iw)':-2:flags=fast_bilinear:out_color_matrix=bt709:out_range=tv,format=yuv420p`,
     );
   }
 
@@ -464,6 +474,14 @@ function buildCaptureArgs(qualityId, caps, options = {}) {
     );
   }
 
+  // Explicit BT.709 SDR tags so iOS VideoToolbox never misreads color matrix/range
+  args.push(
+    "-colorspace", "bt709",
+    "-color_primaries", "bt709",
+    "-color_trc", "bt709",
+    "-color_range", "tv",
+  );
+
   if (caps.audioDevice) {
     args.push("-c:a", "aac", "-ac", "2", "-b:a", "192k");
   } else {
@@ -491,9 +509,10 @@ function buildCaptureArgs(qualityId, caps, options = {}) {
   return args;
 }
 
-function buildFallbackCandidates(caps) {
+function buildFallbackCandidates(caps, options = {}) {
+  const forceGdi = options.captureMode === "gdi";
   const raw = [];
-  if (caps.ddagrab && caps.nvenc) {
+  if (!forceGdi && caps.ddagrab && caps.nvenc) {
     raw.push({ ddagrab: true, nvenc: true, audioDevice: caps.audioDevice || "", label: "ddagrab+nvenc" });
     if (caps.audioDevice) raw.push({ ddagrab: true, nvenc: true, audioDevice: "", label: "ddagrab+nvenc" });
   }
@@ -580,13 +599,15 @@ function tryStartHlsCandidate(ffmpeg, qualityId, candidate, session) {
   });
 }
 
-function ensureMpvHls(qualityId = "1080p60", rev = "") {
+function ensureMpvHls(qualityId = "1080p60", rev = "", captureMode = "auto") {
   const normalizedQuality = QUALITY_PRESETS[qualityId] ? qualityId : "1080p60";
+  const normalizedMode = captureMode === "gdi" ? "gdi" : "auto";
   const revKey = String(rev || "");
   if (
     hlsSession &&
     !hlsSession.cancelled &&
     hlsSession.qualityId === normalizedQuality &&
+    hlsSession.captureMode === normalizedMode &&
     (!revKey || hlsSession.rev === revKey) &&
     (!hlsSession.proc || hlsSession.proc.exitCode === null)
   ) {
@@ -607,6 +628,7 @@ function ensureMpvHls(qualityId = "1080p60", rev = "") {
   const session = {
     id: ++hlsSeq,
     qualityId: normalizedQuality,
+    captureMode: normalizedMode,
     rev: revKey,
     dir: HLS_DIR,
     proc: null,
@@ -618,7 +640,7 @@ function ensureMpvHls(qualityId = "1080p60", rev = "") {
   hlsSession = session;
 
   session.readyPromise = (async () => {
-    const candidates = buildFallbackCandidates(caps);
+    const candidates = buildFallbackCandidates(caps, { captureMode: normalizedMode });
     let lastErr = "無法啟動畫面擷取。";
     for (const candidate of candidates) {
       if (session.cancelled || hlsSession !== session) {
@@ -652,8 +674,8 @@ function ensureMpvHls(qualityId = "1080p60", rev = "") {
   return session.readyPromise;
 }
 
-async function serveMpvHlsPlaylist(req, res, qualityId = "1080p60", rev = "") {
-  const ready = await ensureMpvHls(qualityId, rev);
+async function serveMpvHlsPlaylist(req, res, qualityId = "1080p60", rev = "", captureMode = "auto") {
+  const ready = await ensureMpvHls(qualityId, rev, captureMode);
   if (!ready.ok) {
     res.writeHead(502, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ ok: false, message: ready.error || "無法啟動 MPV HLS 串流。" }));
@@ -702,7 +724,7 @@ function serveMpvHlsSegment(req, res, filename) {
   fs.createReadStream(full).pipe(res);
 }
 
-function streamMpvCapture(req, res, qualityId = "1080p60") {
+function streamMpvCapture(req, res, qualityId = "1080p60", captureMode = "auto") {
   const ffmpeg = findFfmpeg();
   const caps = probeFfmpegCapabilities();
   if (!ffmpeg || !caps.available) {
@@ -715,8 +737,9 @@ function streamMpvCapture(req, res, qualityId = "1080p60") {
   stopMpvCapture();
   lastCaptureError = "";
 
-  const args = buildCaptureArgs(qualityId, caps, { format: "mp4" });
-  activeCaptureMode = caps.ddagrab && caps.nvenc ? "ddagrab+nvenc" : caps.nvenc ? "gdigrab+nvenc" : "gdigrab+x264";
+  const effectiveCaps = captureMode === "gdi" ? { ...caps, ddagrab: false } : caps;
+  const args = buildCaptureArgs(qualityId, effectiveCaps, { format: "mp4" });
+  activeCaptureMode = effectiveCaps.ddagrab && effectiveCaps.nvenc ? "ddagrab+nvenc" : effectiveCaps.nvenc ? "gdigrab+nvenc" : "gdigrab+x264";
   res.writeHead(200, {
     "Content-Type": "video/mp4",
     "Cache-Control": "private, no-store",

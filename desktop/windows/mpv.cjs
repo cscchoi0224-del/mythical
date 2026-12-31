@@ -836,9 +836,9 @@ function runtimeList(body, svp = wantSvp(body)) {
       ["set", "deband", "no"],
       ["set", "sharpen", picOn ? (shaderAmount(body?.shader) || "0") : "0"],
       ["set", "target-colorspace-hint", hdrOn ? "auto" : "no"],
-      ["set", "target-prim", "auto"],
-      ["set", "target-trc", "auto"],
-      ["set", "d3d11-output-format", "auto"],
+      ["set", "target-prim", body.mobileStream ? "bt.709" : "auto"],
+      ["set", "target-trc", body.mobileStream ? "bt.1886" : "auto"],
+      ["set", "d3d11-output-format", body.mobileStream ? "rgba8" : "auto"],
       ["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"],
     ]);
     if (hdrOn) list.push(["set", "inverse-tone-mapping", "no"]);
@@ -878,9 +878,9 @@ function runtimeList(body, svp = wantSvp(body)) {
   list.push(["set", "video-sync", "audio"]);
   list.push(["set", "target-colorspace-hint", hdrOn ? "auto" : "no"]);
   if (hdrOn) list.push(["set", "inverse-tone-mapping", "no"]);
-  list.push(["set", "target-prim", "auto"]);
-  list.push(["set", "target-trc", "auto"]);
-  list.push(["set", "d3d11-output-format", "auto"]);
+  list.push(["set", "target-prim", body.mobileStream ? "bt.709" : "auto"]);
+  list.push(["set", "target-trc", body.mobileStream ? "bt.1886" : "auto"]);
+  list.push(["set", "d3d11-output-format", body.mobileStream ? "rgba8" : "auto"]);
   list.push(["script-message", "phoenix-theme", body.theme === "light" ? "light" : "dark"]);
   list.push(["script-message", "phoenix-sr", srOn ? "yes" : "no", hdrOn ? "yes" : "no", holdOn ? "yes" : "no"]);
   if (wantSvp(body)) {
