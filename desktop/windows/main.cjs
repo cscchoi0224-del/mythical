@@ -28,6 +28,7 @@ const {
   revokeMobileSessions,
   syncMobileVault,
   allowMobileFirewall,
+  reconnectMobileTunnel,
   stopMobileGateway,
 } = require("./mobile-gateway.cjs");
 
@@ -466,6 +467,7 @@ ipcMain.handle("pianxia:mobile-pair-ticket", () => issueMobilePairTicket(app.get
 ipcMain.handle("pianxia:mobile-revoke", (_event, body) => revokeMobileSessions(app.getPath("userData"), body || {}));
 ipcMain.handle("pianxia:mobile-sync-push", (_event, patch) => syncMobileVault(app.getPath("userData"), patch || {}));
 ipcMain.handle("pianxia:mobile-firewall", () => allowMobileFirewall(app.getPath("userData")));
+ipcMain.handle("pianxia:mobile-tunnel-reconnect", () => reconnectMobileTunnel(app.getPath("userData")));
 
 ipcMain.handle("pianxia:home", (_event, url) => {
   const judged = classifyHome(url);

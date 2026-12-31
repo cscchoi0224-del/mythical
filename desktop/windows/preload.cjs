@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld("pianxia", {
   mobileRevoke: (body) => ipcRenderer.invoke("pianxia:mobile-revoke", body),
   mobileSyncPush: (patch) => ipcRenderer.invoke("pianxia:mobile-sync-push", patch),
   mobileFirewallAllow: () => ipcRenderer.invoke("pianxia:mobile-firewall"),
+  mobileTunnelReconnect: () => ipcRenderer.invoke("pianxia:mobile-tunnel-reconnect"),
   mediaFallback: (url) => ipcRenderer.invoke("pianxia:media-fallback", url),
   localPlayUrl: (filePath) => ipcRenderer.invoke("pianxia:local-play", filePath),
   saveQueue: (cards) => ipcRenderer.invoke("pianxia:queue-save", cards),

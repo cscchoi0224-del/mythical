@@ -15,6 +15,19 @@ function binaryPath(userData) {
   return path.join(userData, "cloudflared.exe");
 }
 
+function findSsh() {
+  if (process.platform === "win32") {
+    const sysRoot = process.env.SystemRoot || "C:\\Windows";
+    const candidates = [
+      path.join(sysRoot, "System32", "OpenSSH", "ssh.exe"),
+      path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "usr", "bin", "ssh.exe"),
+      "ssh.exe",
+    ];
+    return candidates.find((p) => p === "ssh.exe" || fs.existsSync(p)) || "ssh.exe";
+  }
+  return "/usr/bin/ssh";
+}
+
 function download(url, dest, left = 5) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
@@ -68,6 +81,15 @@ async function ensureBinary(userData) {
   return downloading;
 }
 
+function killProc(proc) {
+  if (!proc || proc.killed || !proc.pid) return;
+  if (process.platform === "win32") {
+    try { spawn("taskkill.exe", ["/PID", String(proc.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); } catch { /* already gone */ }
+    return;
+  }
+  try { proc.kill(); } catch { /* already gone */ }
+}
+
 function probeHttpsReady(urlStr, timeoutMs = 4500) {
   return new Promise((resolve) => {
     let done = false;
@@ -97,131 +119,192 @@ function probeHttpsReady(urlStr, timeoutMs = 4500) {
 
 function createTunnelSlot() {
   let child = null;
-  let candidateUrl = "";
   let publicUrl = "";
-  let registered = false;
+  let providerName = "";
   let verified = false;
   let targetPort = 0;
   let starting = null;
-  let lastLog = "";
 
   function alive() {
     return Boolean(child && !child.killed && child.exitCode == null);
   }
 
-  function watch(proc) {
-    const take = (buf) => {
-      const text = buf.toString();
-      const found = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-      if (found) candidateUrl = found[0];
-      if (/Registered tunnel connection/i.test(text)) registered = true;
-      const line = text.trim().split(/\r?\n/).pop();
-      if (line) lastLog = line.slice(0, 240);
-    };
-    proc.stdout?.on("data", take);
-    proc.stderr?.on("data", take);
-    proc.on("exit", () => {
-      if (child === proc) {
-        child = null;
-        candidateUrl = "";
-        publicUrl = "";
-        registered = false;
-        verified = false;
-        targetPort = 0;
-      }
-    });
-  }
-
   function stop() {
     const proc = child;
     child = null;
-    candidateUrl = "";
     publicUrl = "";
-    registered = false;
+    providerName = "";
     verified = false;
     targetPort = 0;
-    lastLog = "";
-    if (!proc || proc.killed || !proc.pid) return;
-    if (process.platform === "win32") {
-      try { spawn("taskkill.exe", ["/PID", String(proc.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); } catch { /* already gone */ }
-      return;
+    killProc(proc);
+  }
+
+  async function tryProvider({ name, cmd, args, urlRegex, readyRegex, probePath, urlTimeoutMs, probeTimeoutMs }) {
+    let proc;
+    try {
+      proc = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      return { ok: false, message: `${name} 無法啟動。` };
     }
-    try { proc.kill(); } catch { /* already gone */ }
+    let foundUrl = "";
+    let registered = !readyRegex;
+    let lastLog = "";
+    const onData = (buf) => {
+      const text = buf.toString();
+      const match = text.match(urlRegex);
+      if (match && !foundUrl) foundUrl = match[0];
+      if (readyRegex && readyRegex.test(text)) registered = true;
+      const line = text.trim().split(/\r?\n/).pop();
+      if (line) lastLog = line.slice(0, 200);
+    };
+    proc.stdout?.on("data", onData);
+    proc.stderr?.on("data", onData);
+
+    const isUp = () => Boolean(proc && !proc.killed && proc.exitCode == null);
+    const urlDeadline = Date.now() + (urlTimeoutMs || 15000);
+    while (Date.now() < urlDeadline && isUp()) {
+      if (foundUrl) break;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+
+    if (!foundUrl || !isUp()) {
+      killProc(proc);
+      return { ok: false, message: lastLog || `${name} 未能取得公開網址。` };
+    }
+
+    if (probePath) {
+      const probeUrl = `${foundUrl.replace(/\/+$/, "")}${probePath}`;
+      const probeDeadline = Date.now() + (probeTimeoutMs || 16000);
+      while (Date.now() < probeDeadline && isUp()) {
+        if (registered || Date.now() > probeDeadline - 10000) {
+          const ok = await probeHttpsReady(probeUrl, 4000);
+          if (ok) {
+            return { ok: true, proc, url: foundUrl, provider: name, verified: true };
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+      killProc(proc);
+      return { ok: false, message: `${name} 連通測試失敗（DNS 或節點無法連線）。` };
+    }
+
+    return { ok: true, proc, url: foundUrl, provider: name, verified: true };
   }
 
   async function open(userData, port, options = {}) {
     const wanted = Number(port) || 0;
     const probePath = typeof options.probePath === "string" ? options.probePath : "";
+    const multiProvider = Boolean(options.multiProvider);
+    const force = Boolean(options.force);
     if (!wanted) return { ok: false, message: "本機服務沒有開。請先用本機模式打開 Phoenix。" };
-    if (alive() && publicUrl && targetPort === wanted) return { ok: true, url: publicUrl, verified };
-    if (alive() && targetPort !== wanted) stop();
+    if (!force && alive() && publicUrl && targetPort === wanted) {
+      return { ok: true, url: publicUrl, provider: providerName, verified };
+    }
+    if (alive()) stop();
     if (starting) return starting;
+
     starting = (async () => {
       try {
-        if (!alive()) {
+        const nullHostFile = process.platform === "win32" ? "NUL" : "/dev/null";
+        const sshBin = findSsh();
+        const attempts = [];
+
+        if (multiProvider) {
+          // 1. localhost.run via built-in OpenSSH (instant wildcard *.lhr.life DNS, zero propagation delay)
+          attempts.push(async () =>
+            tryProvider({
+              name: "localhost.run",
+              cmd: sshBin,
+              args: [
+                "-T",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", `UserKnownHostsFile=${nullHostFile}`,
+                "-o", "ServerAliveInterval=25",
+                "-o", "ServerAliveCountMax=3",
+                "-o", "ExitOnForwardFailure=yes",
+                "-o", "ConnectTimeout=10",
+                "-R", `80:127.0.0.1:${wanted}`,
+                "nokey@localhost.run",
+              ],
+              urlRegex: /https:\/\/[a-z0-9-]+\.lhr\.life/i,
+              probePath,
+              urlTimeoutMs: 14000,
+              probeTimeoutMs: 14000,
+            }),
+          );
+
+          // 2. pinggy.io over port 443 (works even when ISP/router blocks port 22)
+          attempts.push(async () =>
+            tryProvider({
+              name: "Pinggy",
+              cmd: sshBin,
+              args: [
+                "-T",
+                "-p", "443",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", `UserKnownHostsFile=${nullHostFile}`,
+                "-o", "ServerAliveInterval=25",
+                "-o", "ServerAliveCountMax=3",
+                "-o", "ExitOnForwardFailure=yes",
+                "-o", "ConnectTimeout=10",
+                "-R0:127.0.0.1:" + wanted,
+                "a.pinggy.io",
+              ],
+              urlRegex: /https:\/\/[a-z0-9-]+\.a\.free\.pinggy\.link/i,
+              probePath,
+              urlTimeoutMs: 14000,
+              probeTimeoutMs: 14000,
+            }),
+          );
+        }
+
+        // 3. Cloudflare Quick Tunnel (auto protocol + IPv4 edge)
+        attempts.push(async () => {
           const exe = await ensureBinary(userData);
-          candidateUrl = "";
-          publicUrl = "";
-          registered = false;
-          verified = false;
-          lastLog = "";
-          targetPort = wanted;
-          const proc = spawn(exe, [
-            "tunnel",
-            "--url", `http://127.0.0.1:${wanted}`,
-            "--no-autoupdate",
-            "--protocol", "http2",
-          ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-          child = proc;
-          watch(proc);
-        }
+          return tryProvider({
+            name: "Cloudflare",
+            cmd: exe,
+            args: [
+              "tunnel",
+              "--url", `http://127.0.0.1:${wanted}`,
+              "--no-autoupdate",
+              "--edge-ip-version", "4",
+            ],
+            urlRegex: /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i,
+            readyRegex: /Registered tunnel connection/i,
+            probePath,
+            urlTimeoutMs: 25000,
+            probeTimeoutMs: 22000,
+          });
+        });
 
-        // Phase 1: Wait for cloudflared to emit the trycloudflare URL
-        const urlDeadline = Date.now() + 35000;
-        while (Date.now() < urlDeadline) {
-          if (candidateUrl) break;
-          if (!alive()) break;
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-        if (!candidateUrl || !alive()) {
-          return { ok: false, message: "公開網址沒有建立。請檢查網路或 VPN／代理設定後再試。" };
-        }
-
-        // Phase 2: Wait for Cloudflare edge registration + DNS/HTTPS reachability
-        if (probePath) {
-          const readyDeadline = Date.now() + 30000;
-          let probeUrl = `${candidateUrl.replace(/\/+$/, "")}${probePath}`;
-          let registeredAt = registered ? Date.now() : 0;
-          while (Date.now() < readyDeadline && alive()) {
-            if (registered && !registeredAt) registeredAt = Date.now();
-            // Give Cloudflare DNS ~2.5s after registration before first probe to avoid negative DNS caching
-            if (registered || Date.now() > readyDeadline - 22000) {
-              const reachable = await probeHttpsReady(probeUrl, 4000);
-              if (reachable) {
-                verified = true;
-                publicUrl = candidateUrl;
-                return { ok: true, url: publicUrl, verified: true };
+        const errors = [];
+        for (const runAttempt of attempts) {
+          const result = await runAttempt();
+          if (result.ok && result.proc && result.url) {
+            child = result.proc;
+            publicUrl = result.url;
+            providerName = result.provider || "";
+            verified = Boolean(result.verified);
+            targetPort = wanted;
+            result.proc.on("exit", () => {
+              if (child === result.proc) {
+                child = null;
+                publicUrl = "";
+                providerName = "";
+                verified = false;
+                targetPort = 0;
               }
-            }
-            await new Promise((resolve) => setTimeout(resolve, 1500));
+            });
+            return { ok: true, url: publicUrl, provider: providerName, verified };
           }
-          // Even if local PC proxy/DNS couldn't probe trycloudflare.com, expose URL after registration
-          if (alive() && candidateUrl) {
-            publicUrl = candidateUrl;
-            verified = false;
-            return {
-              ok: true,
-              url: publicUrl,
-              verified: false,
-              warning: "外網通道已建立，但本機暫時無法預檢 DNS。若手機顯示「找不到伺服器」，請稍等 10 秒再重新整理，或改用家用 Wi-Fi 區網。",
-            };
-          }
-          return { ok: false, message: lastLog || "外網通道未能連線至 Cloudflare 伺服器。" };
+          if (result.message) errors.push(result.message);
         }
 
-        publicUrl = candidateUrl;
-        verified = true;
-        return { ok: true, url: publicUrl, verified: true };
+        return {
+          ok: false,
+          message: `所有外網線路皆無法連通（${errors.slice(0, 2).join(" / ") || "請檢查電腦網路或 VPN 設定"}）。`,
+        };
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : "沒有建立公開網址。" };
       } finally {
@@ -235,6 +318,7 @@ function createTunnelSlot() {
     open,
     stop,
     url: () => (alive() ? publicUrl : ""),
+    provider: () => (alive() ? providerName : ""),
     busy: () => Boolean(starting),
     verified: () => Boolean(alive() && publicUrl && verified),
   };
@@ -253,8 +337,8 @@ function stopGrokTunnel() {
   grokSlot.stop();
 }
 
-async function openMobileTunnel(userData, port) {
-  return mobileSlot.open(userData, port, { probePath: "/mobile-auth" });
+async function openMobileTunnel(userData, port, force = false) {
+  return mobileSlot.open(userData, port, { probePath: "/mobile-auth", multiProvider: true, force });
 }
 
 function stopMobileTunnel() {
@@ -264,6 +348,7 @@ function stopMobileTunnel() {
 function mobileTunnelState() {
   return {
     url: mobileSlot.url(),
+    provider: mobileSlot.provider(),
     busy: mobileSlot.busy(),
     verified: mobileSlot.verified(),
   };

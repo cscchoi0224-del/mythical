@@ -80,17 +80,15 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
     });
   }, [open, bridge, refreshStatus, refreshTicket]);
 
-  // Poll while tunnel is starting or panel is open
+  // Poll live status (sessions + tunnel readiness) while panel is open
   useEffect(() => {
     if (!open || !status?.enabled) return;
     const interval = window.setInterval(() => {
       setNowTick(Date.now());
-      if (status.publicTunnel && (!status.publicUrl || status.tunnelBusy)) {
-        void refreshStatus();
-      }
-    }, 2000);
+      void refreshStatus();
+    }, 3000);
     return () => window.clearInterval(interval);
-  }, [open, status?.enabled, status?.publicTunnel, status?.publicUrl, status?.tunnelBusy, refreshStatus]);
+  }, [open, status?.enabled, refreshStatus]);
 
   const activeLanUrl = status?.lanUrls?.[lanIndex]?.url || status?.lanUrls?.[0]?.url || "";
   const activeBaseUrl = netTab === "public" ? status?.publicUrl || "" : activeLanUrl;
@@ -199,6 +197,21 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
       if (res?.message) setFirewallNote(res.message);
     } finally {
       setFirewallBusy(false);
+    }
+  }
+
+  async function handleReconnectTunnel() {
+    if (!bridge?.mobileTunnelReconnect) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await bridge.mobileTunnelReconnect();
+      if (res?.status) setStatus(res.status);
+      else await refreshStatus();
+      if (res?.ok) await refreshTicket();
+      else if (res?.message) setError(res.message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -376,8 +389,8 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
                 <div className="space-y-2.5 rounded-xl border border-line/60 bg-panel/50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <p className="font-medium text-ivory">Cloudflare 外網 HTTPS 通道</p>
-                      <p className="text-[11px] text-mist">TLS 1.3 全程加密，出門用行動網路也能開啟</p>
+                      <p className="font-medium text-ivory">外網 HTTPS 加密通道（多線路自動切換）</p>
+                      <p className="text-[11px] text-mist">自動挑選可連通線路（localhost.run / Pinggy / Cloudflare），出門 4G/5G 也能開</p>
                     </div>
                     <button
                       type="button"
@@ -400,32 +413,59 @@ export function MobileAccessPanel({ open }: { open: boolean }) {
                   {status.tunnelWarning ? <p className="text-brass">{status.tunnelWarning}</p> : null}
                   {status.publicUrl ? (
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-mist">
                           外網 HTTPS 網址
+                          {status.tunnelProvider ? (
+                            <span className="rounded-full border border-line/80 bg-ink/60 px-1.5 py-0.5 text-[10px] text-ivory">
+                              {status.tunnelProvider}
+                            </span>
+                          ) : null}
                           {status.tunnelVerified ? (
                             <span className="rounded-full border border-brass/40 bg-brass/10 px-1.5 py-0.5 text-[10px] text-brass">
-                              DNS 已生效
+                              已驗證可連通
                             </span>
                           ) : null}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => copyText(status.publicUrl, "url")}
-                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-brass"
-                        >
-                          {copied === "url" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                          {copied === "url" ? "已複製" : "複製網址"}
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleReconnectTunnel()}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-line/70 bg-ink/60 px-2 text-[11px] text-mist hover:text-ivory"
+                          >
+                            <RefreshCw className="size-3" />
+                            換線路
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyText(status.publicUrl, "url")}
+                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-brass"
+                          >
+                            {copied === "url" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                            {copied === "url" ? "已複製" : "複製網址"}
+                          </button>
+                        </div>
                       </div>
                       <code className="block break-all rounded-lg border border-line/60 bg-ink/70 px-3 py-2 font-mono text-[11px] text-ivory">
                         {status.publicUrl}
                       </code>
                     </div>
                   ) : status.publicTunnel ? (
-                    <p className="text-ivory">正在建立外網通道並等待 Cloudflare DNS 生效（約 5–15 秒，驗證完成後會自動顯示 QR Code）…</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-ivory">正在測試外網加密線路並驗證 HTTPS 連通…</p>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReconnectTunnel()}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-ink/60 px-2.5 text-[11px] text-brass"
+                      >
+                        <RefreshCw className="size-3" />
+                        重試
+                      </button>
+                    </div>
                   ) : (
-                    <p className="text-mist">開啟上方開關即可自動建立免費的臨時 HTTPS 加密通道。</p>
+                    <p className="text-mist">開啟上方開關即可自動建立免費的加密 HTTPS 外網通道。</p>
                   )}
                 </div>
               )}

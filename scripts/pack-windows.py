@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.65.zip"
-BASE_ASSET = "Mythical-Windows-8.64.zip"
-TAG = "v8.65"
-BASE_TAG = "v8.64"
+ASSET = "Mythical-Windows-8.66.zip"
+BASE_ASSET = "Mythical-Windows-8.65.zip"
+TAG = "v8.66"
+BASE_TAG = "v8.65"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,13 +141,13 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.65\n修正手機存取在區網 Wi-Fi 與外網 HTTPS 無法連線的問題：\n"
-                "1. 外網通道 DNS 就緒驗證（`tunnel.cjs`）：建立 Cloudflare 外網通道後，會等待邊緣節點註冊並實際完成 HTTPS 連通測試才顯示 QR Code，避免 iPhone Safari 過早掃碼導致「找不到伺服器」並快取 DNS 失敗。\n"
-                "2. Windows 防火牆自動偵測與一鍵放行（`mobile-gateway.cjs` / `mobile-access-panel.tsx`）：區網分頁直接顯示防火牆狀態並提供「一鍵放行防火牆」（TCP 47891–47905），解決 Windows 預設攔截手機區網連線的問題。\n"
-                "3. 區網 IP 過濾優化（`mobile-gateway.cjs`）：排除 Clash/Mihomo FakeIP（`198.18.x.x`）、CGNAT（`100.64.x.x`）與各類虛擬 VPN 介面，優先選擇真實 Wi-Fi／乙太網區網 IP。\n",
+                "8.66\n升級手機存取外網多線路自動備援與 Windows 防火牆放行：\n"
+                "1. 外網 HTTPS 多線路自動切換（`tunnel.cjs`）：依序自動測試 `localhost.run`（內建 OpenSSH、萬用字元 DNS 零延遲）→ `Pinggy`（Port 443 穿透）→ `Cloudflare`（IPv4 自動協議），僅顯示通過實測 HTTPS 連通的線路，並支援面板一鍵「換線路」。\n"
+                "2. Windows 防火牆徹底放行（`mobile-gateway.cjs`）：改用 PowerShell `New-NetFirewallRule` 腳本，同步放行 TCP 47891–47905 連接埠與 `Mythical.exe` 程式規則，並自動清除 Windows 可能殘留的程式封鎖規則。\n"
+                "3. 即時裝置狀態刷新（`mobile-access-panel.tsx`）：面板開啟時每 3 秒自動更新已連線手機裝置清單與外網線路狀態。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.65", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.66", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

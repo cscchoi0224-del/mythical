@@ -90,24 +90,43 @@ function checkWindowsFirewall() {
 function allowWindowsFirewall() {
   if (process.platform !== "win32") return Promise.resolve({ ok: true, allowed: true });
   return new Promise((resolve) => {
+    const scriptPath = path.join(os.tmpdir(), `phoenix-fw-${process.pid}-${Date.now()}.ps1`);
     try {
-      const cmd = `advfirewall firewall delete rule name="${FIREWALL_RULE_NAME}" >nul 2>&1 & netsh advfirewall firewall add rule name="${FIREWALL_RULE_NAME}" dir=in action=allow protocol=TCP localport=47891-47905 profile=any`;
-      const ps = `Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','netsh ${cmd.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden -Wait`;
+      const exe = String(process.execPath || "").replace(/'/g, "''");
+      const ruleName = FIREWALL_RULE_NAME.replace(/'/g, "''");
+      const appRuleName = `${FIREWALL_RULE_NAME} App`.replace(/'/g, "''");
+      const lines = [
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        `Remove-NetFirewallRule -DisplayName '${ruleName}'`,
+        `Remove-NetFirewallRule -DisplayName '${appRuleName}'`,
+        `New-NetFirewallRule -DisplayName '${ruleName}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 47891-47905 -Profile Any | Out-Null`,
+        exe ? `Get-NetFirewallApplicationFilter -Program '${exe}' | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule` : "",
+        exe ? `New-NetFirewallRule -DisplayName '${appRuleName}' -Direction Inbound -Action Allow -Program '${exe}' -Protocol TCP -Profile Any | Out-Null` : "",
+      ].filter(Boolean);
+      fs.writeFileSync(scriptPath, lines.join("\r\n"), "utf8");
+      const ps = `Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','${scriptPath.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden -Wait`;
       const proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], {
         windowsHide: true,
         stdio: "ignore",
       });
       proc.on("exit", () => {
+        try { fs.rmSync(scriptPath, { force: true }); } catch { /* ignore */ }
         void checkWindowsFirewall().then((allowed) => {
           resolve({
             ok: allowed,
             allowed,
-            message: allowed ? "已放行 Windows 防火牆連接埠（47891–47905）。" : "未完成防火牆放行（可能取消了管理員權限視窗）。",
+            message: allowed
+              ? "已放行 Windows 防火牆連接埠（47891–47905）並清除程式封鎖規則。"
+              : "未完成防火牆放行（可能取消了管理員權限視窗）。",
           });
         });
       });
-      proc.on("error", () => resolve({ ok: false, allowed: false, message: "無法呼叫 Windows 防火牆設定。" }));
+      proc.on("error", () => {
+        try { fs.rmSync(scriptPath, { force: true }); } catch { /* ignore */ }
+        resolve({ ok: false, allowed: false, message: "無法呼叫 Windows 防火牆設定。" });
+      });
     } catch {
+      try { fs.rmSync(scriptPath, { force: true }); } catch { /* ignore */ }
       resolve({ ok: false, allowed: false, message: "無法呼叫 Windows 防火牆設定。" });
     }
   });
@@ -1032,6 +1051,20 @@ async function allowMobileFirewall(userData) {
   return { ...res, status: getMobileStatus(userData) };
 }
 
+async function reconnectMobileTunnel(userData) {
+  const store = ensureStore(userData);
+  const cfg = store.getConfigSummary();
+  if (!cfg.enabled || !gatewayPort) {
+    return { ok: false, message: "請先開啟手機存取。", status: getMobileStatus(userData) };
+  }
+  tunnelError = "";
+  tunnelWarning = "";
+  const tun = await openMobileTunnel(userData, gatewayPort, true);
+  if (!tun?.ok) tunnelError = tun?.message || "外網通道建立失敗。";
+  else if (tun?.warning) tunnelWarning = tun.warning;
+  return { ok: Boolean(tun?.ok), message: tunnelError || "", status: getMobileStatus(userData) };
+}
+
 function getMobileStatus(userData) {
   const store = ensureStore(userData);
   const cfg = store.getConfigSummary();
@@ -1047,6 +1080,7 @@ function getMobileStatus(userData) {
     publicTunnel: cfg.publicTunnel,
     lanUrls: running ? getLanUrls(gatewayPort) : [],
     publicUrl: tunnel.url || "",
+    tunnelProvider: tunnel.provider || "",
     tunnelBusy: tunnel.busy,
     tunnelVerified: tunnel.verified,
     tunnelError,
@@ -1096,6 +1130,7 @@ module.exports = {
   revokeMobileSessions,
   syncMobileVault,
   allowMobileFirewall,
+  reconnectMobileTunnel,
   stopMobileGateway,
   resolveInsideRoot,
 };
