@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Captions,
   MonitorPlay,
@@ -32,6 +32,8 @@ type MpvStatus = {
   subVisible: boolean;
   nvenc: boolean;
   hasAudio: boolean;
+  captureMode: string;
+  captureError: string;
 };
 
 function fmtTime(sec: number) {
@@ -57,11 +59,18 @@ export function MpvRemotePlayer({
   onBackToWeb: () => void;
   onClose: () => void;
 }) {
+  const supportsNativeHls = useMemo(() => {
+    if (typeof document === "undefined") return false;
+    const v = document.createElement("video");
+    return Boolean(v.canPlayType("application/vnd.apple.mpegurl") || v.canPlayType("application/x-mpegURL"));
+  }, []);
+
   const [quality, setQuality] = useState<QualityId>(defaultQuality);
   const [streamRev, setStreamRev] = useState(1);
   const [launching, setLaunching] = useState(true);
+  const [buffering, setBuffering] = useState(false);
   const [error, setError] = useState("");
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(supportsNativeHls);
   const [seeking, setSeeking] = useState<number | null>(null);
   const [status, setStatus] = useState<MpvStatus>({
     active: false,
@@ -73,6 +82,8 @@ export function MpvRemotePlayer({
     subVisible: true,
     nvenc: false,
     hasAudio: false,
+    captureMode: "",
+    captureError: "",
   });
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -100,12 +111,13 @@ export function MpvRemotePlayer({
           nvenc: Boolean(data.nvenc),
           hasAudio: Boolean(data.hasAudio),
         }));
-        // Give MPV ~900ms to open fullscreen window before starting capture
+        // Give MPV ~1000ms to open fullscreen window before starting capture
         window.setTimeout(() => {
           if (!alive) return;
           setLaunching(false);
+          setBuffering(true);
           setStreamRev((n) => n + 1);
-        }, 900);
+        }, 1000);
       })
       .catch(() => {
         if (alive) {
@@ -121,10 +133,10 @@ export function MpvRemotePlayer({
   const pollStatus = useCallback(async () => {
     try {
       const res = await fetch("/api/mobile/mpv/status", { credentials: "same-origin" });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = await res.json();
-      if (!data?.ok) return;
-      setStatus({
+      if (!data?.ok) return null;
+      const next: MpvStatus = {
         active: Boolean(data.active),
         time: Number(data.time) || 0,
         duration: Number(data.duration) || 0,
@@ -134,9 +146,13 @@ export function MpvRemotePlayer({
         subVisible: data.subVisible !== false,
         nvenc: Boolean(data.nvenc),
         hasAudio: Boolean(data.hasAudio),
-      });
+        captureMode: String(data.captureMode || ""),
+        captureError: String(data.captureError || ""),
+      };
+      setStatus(next);
+      return next;
     } catch {
-      /* ignore transient poll failures */
+      return null;
     }
   }, [title]);
 
@@ -160,8 +176,22 @@ export function MpvRemotePlayer({
     }
   }
 
-  const streamSrc = !launching && !error ? `/api/mobile/mpv/stream?q=${quality}&r=${streamRev}` : "";
+  function reconnectStream(nextQuality?: QualityId) {
+    if (nextQuality) setQuality(nextQuality);
+    setError("");
+    setBuffering(true);
+    setStreamRev((n) => n + 1);
+  }
+
+  const streamSrc = !launching && !error
+    ? supportsNativeHls
+      ? `/api/mobile/mpv/hls/index.m3u8?q=${quality}&r=${streamRev}`
+      : `/api/mobile/mpv/stream?q=${quality}&r=${streamRev}`
+    : "";
   const shownTime = seeking !== null ? seeking : status.time;
+  const badgeText = status.nvenc
+    ? supportsNativeHls ? "MPV · NVENC · HLS" : "MPV · NVENC"
+    : supportsNativeHls ? "MPV · HLS" : "MPV 串流";
 
   return (
     <div
@@ -176,7 +206,7 @@ export function MpvRemotePlayer({
           <MonitorPlay className="size-4 shrink-0 text-brass" />
           <p className="min-w-0 truncate text-sm font-medium text-ivory">{status.title || title || "影片"}</p>
           <span className="shrink-0 rounded-full border border-brass/40 bg-brass/10 px-2 py-0.5 text-[10px] font-medium text-brass">
-            {status.nvenc ? "MPV · NVENC" : "MPV 串流"}
+            {badgeText}
           </span>
         </div>
 
@@ -186,10 +216,7 @@ export function MpvRemotePlayer({
               <button
                 key={q.id}
                 type="button"
-                onClick={() => {
-                  setQuality(q.id);
-                  setStreamRev((n) => n + 1);
-                }}
+                onClick={() => reconnectStream(q.id)}
                 className={`h-7 rounded-md px-2 text-[11px] font-medium ${
                   quality === q.id ? "glass-select text-brass" : "text-mist hover:text-ivory"
                 }`}
@@ -226,15 +253,24 @@ export function MpvRemotePlayer({
             <p className="text-sm text-ivory">正在電腦端啟動 MPV（含 SVP 補幀與畫質增強）…</p>
           </div>
         ) : error ? (
-          <div className="space-y-3 px-6 text-center">
-            <p className="text-sm text-danger">{error}</p>
-            <button
-              type="button"
-              onClick={onBackToWeb}
-              className="h-9 rounded-lg border border-line bg-panel px-4 text-xs text-ivory"
-            >
-              返回手機網頁播放
-            </button>
+          <div className="max-w-md space-y-3 px-6 text-center">
+            <p className="text-sm text-danger whitespace-pre-wrap break-words">{error}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => reconnectStream()}
+                className="h-9 rounded-lg glass-select px-4 text-xs font-medium text-brass"
+              >
+                重試串流
+              </button>
+              <button
+                type="button"
+                onClick={onBackToWeb}
+                className="h-9 rounded-lg border border-line bg-panel px-4 text-xs text-ivory"
+              >
+                返回手機網頁播放
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -246,14 +282,42 @@ export function MpvRemotePlayer({
               playsInline
               muted={muted}
               className="h-full w-full object-contain"
+              onPlaying={() => setBuffering(false)}
+              onCanPlay={() => {
+                setBuffering(false);
+                void videoRef.current?.play().catch(() => {});
+              }}
               onError={() => {
-                setError("MPV 串流中斷。請確認電腦端已安裝 FFmpeg 且 MPV 視窗未被最小化。");
+                setBuffering(false);
+                void pollStatus().then((latest) => {
+                  const detail = latest?.captureError?.trim();
+                  setError(
+                    detail
+                      ? `MPV 串流中斷：${detail}`
+                      : "MPV 串流中斷。請確認電腦螢幕未鎖定，且可點「重試串流」重新建立連線。",
+                  );
+                });
               }}
             />
+            {buffering ? (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50">
+                <RefreshCw className="size-6 animate-spin text-brass" />
+                <p className="text-xs text-ivory">正在擷取電腦 MPV 畫面並建立串流…</p>
+              </div>
+            ) : null}
             {!status.hasAudio ? (
               <p className="pointer-events-none absolute top-3 left-3 rounded-lg bg-black/75 px-2.5 py-1 text-[11px] text-mist">
                 純畫面串流（若需同步聲音，請在 Windows 聲音設定啟用「立體聲混音」或 VB-Cable）
               </p>
+            ) : muted ? (
+              <button
+                type="button"
+                onClick={() => setMuted(false)}
+                className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-lg border border-brass/50 bg-black/80 px-3 py-1.5 text-xs font-medium text-brass"
+              >
+                <VolumeX className="size-3.5" />
+                點此開啟聲音
+              </button>
             ) : null}
           </>
         )}
@@ -340,7 +404,7 @@ export function MpvRemotePlayer({
             </button>
             <button
               type="button"
-              onClick={() => setStreamRev((n) => n + 1)}
+              onClick={() => reconnectStream()}
               className="grid size-10 place-items-center rounded-xl border border-line bg-ink/60 text-ivory"
               aria-label="重連畫面"
               title="重新連線串流畫面"

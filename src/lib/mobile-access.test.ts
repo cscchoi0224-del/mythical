@@ -123,16 +123,32 @@ test("resolveInsideRoot blocks traversal, null bytes, empty roots, and symlink e
   }
 });
 
-test("mpv-stream buildCaptureArgs selects NVENC/ddagrab and falls back to libx264/gdigrab cleanly", () => {
+test("mpv-stream buildCaptureArgs selects NVENC/ddagrab HLS and falls back to libx264/gdigrab cleanly", () => {
   const mpvStream = require("../../desktop/windows/mpv-stream.cjs");
-  const nvArgs = mpvStream.buildCaptureArgs("1080p60", { available: true, nvenc: true, ddagrab: true, audioDevice: "Stereo Mix" });
-  assert.ok(nvArgs.includes("h264_nvenc"));
-  assert.ok(nvArgs.some((a: string) => a.includes("ddagrab=framerate=60")));
-  assert.ok(nvArgs.includes("audio=Stereo Mix"));
-  assert.ok(nvArgs.includes("aac"));
+  const nvHlsArgs = mpvStream.buildCaptureArgs(
+    "1080p60",
+    { available: true, nvenc: true, ddagrab: true, audioDevice: "Stereo Mix" },
+    { format: "hls", hlsDir: "/tmp/test-hls" },
+  );
+  assert.ok(nvHlsArgs.includes("-init_hw_device"));
+  assert.ok(nvHlsArgs.includes("d3d11va"));
+  assert.ok(nvHlsArgs.includes("h264_nvenc"));
+  assert.ok(nvHlsArgs.some((a: string) => a.includes("ddagrab=framerate=60:draw_mouse=0:output_fmt=bgra")));
+  assert.ok(nvHlsArgs.includes("audio=Stereo Mix"));
+  assert.ok(nvHlsArgs.includes("aac"));
+  assert.ok(nvHlsArgs.includes("hls"));
+  assert.ok(nvHlsArgs.some((a: string) => a.includes("temp_file")));
+  assert.ok(nvHlsArgs.some((a: string) => a.endsWith("index.m3u8")));
 
   const fbArgs = mpvStream.buildCaptureArgs("720p30", { available: true, nvenc: false, ddagrab: false, audioDevice: "" });
   assert.ok(fbArgs.includes("libx264"));
   assert.ok(fbArgs.includes("gdigrab"));
   assert.ok(fbArgs.includes("-an"));
+  assert.ok(fbArgs.includes("mp4"));
+
+  const ladder = mpvStream.buildFallbackCandidates({ available: true, nvenc: true, ddagrab: true, audioDevice: "Stereo Mix" });
+  assert.equal(ladder[0].label, "ddagrab+nvenc");
+  assert.equal(ladder[0].audioDevice, "Stereo Mix");
+  assert.equal(ladder[ladder.length - 1].label, "gdigrab+x264");
+  assert.equal(ladder[ladder.length - 1].audioDevice, "");
 });

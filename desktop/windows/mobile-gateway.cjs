@@ -11,6 +11,8 @@ const {
   getMpvRemoteStatus,
   launchMpvForMobile,
   controlMpvRemote,
+  serveMpvHlsPlaylist,
+  serveMpvHlsSegment,
   streamMpvCapture,
   stopMpvCapture,
   probeFfmpegCapabilities,
@@ -829,6 +831,19 @@ async function handleGatewayRequest(req, res) {
     }
     const result = await controlMpvRemote(String(body.action || ""), body.value);
     sendJson(res, result.ok ? 200 : 400, result);
+    return;
+  }
+
+  if (method === "GET" && pathname === "/api/mobile/mpv/hls/index.m3u8") {
+    const quality = String(url.searchParams.get("q") || "1080p60");
+    const rev = String(url.searchParams.get("r") || "");
+    await serveMpvHlsPlaylist(req, res, quality, rev);
+    return;
+  }
+
+  if (method === "GET" && pathname.startsWith("/api/mobile/mpv/hls/")) {
+    const filename = pathname.slice("/api/mobile/mpv/hls/".length);
+    serveMpvHlsSegment(req, res, filename);
     return;
   }
 

@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.67.zip"
-BASE_ASSET = "Mythical-Windows-8.66.zip"
-TAG = "v8.67"
-BASE_TAG = "v8.66"
+ASSET = "Mythical-Windows-8.68.zip"
+BASE_ASSET = "Mythical-Windows-8.67.zip"
+TAG = "v8.68"
+BASE_TAG = "v8.67"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.67\n新增手機端「電腦 MPV 串流與遠端遙控」（方案一）：\n"
-                "1. 電腦端 MPV 渲染擷取＋NVENC 硬體串流（`mpv-stream.cjs` / `mobile-gateway.cjs`）：手機端可一鍵啟動電腦 MPV 播放雲端或本地影片（完整套用 SVP 60fps 補幀、ArtCNN／Anime4K 著色器、RTX VSR 與 AI 字幕），並透過 DXGI `ddagrab` + `h264_nvenc`（自動備援 `gdigrab` / `libx264`）即時串流回手機瀏覽器。\n"
-                "2. 手機 MPV 遙控播放器（`MpvRemotePlayer.tsx` / `VideoPlayer.tsx`）：內建四檔畫質切換（`720p`、`1080p60`、`2K60`、`4K60`）、即時進度條拖曳、暫停／播放、±10 秒快轉、字幕開關、靜音與停止電腦 MPV。\n",
+                "8.68\n修復 iPhone Safari 播放電腦 MPV 串流中斷問題：\n"
+                "1. 原生 HLS 串流支援（`mpv-stream.cjs` / `mobile-gateway.cjs` / `MpvRemotePlayer.tsx`）：iOS Safari 原生不支援無結尾的 fragmented MP4 直播流，改為 1 秒分片 HLS（`.m3u8` + `.ts` + `temp_file` 原子寫入）並在加密 Session Cookie 保護下提供，iPhone 開啟即播。\n"
+                "2. Windows `ddagrab` 擷取修復＋自動降級備援：補上 `-init_hw_device d3d11va` 與 `output_fmt=bgra`（解決 HDR／10-bit 螢幕下 `ddagrab` 立即退出的問題），並加入 `ddagrab + NVENC` → `gdigrab + NVENC` → `gdigrab + libx264` 自動切換機制與實際 FFmpeg 錯誤回報。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.67", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.68", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

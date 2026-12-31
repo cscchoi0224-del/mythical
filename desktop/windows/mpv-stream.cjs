@@ -1,6 +1,7 @@
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
+const os = require("node:os");
 const path = require("node:path");
 const mpvMod = require("./mpv.cjs");
 
@@ -11,11 +12,17 @@ const QUALITY_PRESETS = {
   "4k60": { id: "4k60", label: "4K 60fps", width: 3840, height: 2160, fps: 60, bitrate: "32M", maxrate: "42M", bufsize: "64M" },
 };
 
-const PIPES = ["\\\\.\\pipe\\mpvpipe", "\\\\.\\pipe\\phoenix-mpv"];
+const PIPES = ["\\\\.\\pipe\\mpvpipe", "\\\\.\\pipe\\phoenix-mpv", "\\\\.\\pipe\\phoenix-dock"];
+const HLS_DIR = path.join(os.tmpdir(), "phoenix-mpv-hls");
+const HLS_IDLE_MS = 45_000;
 
 let cachedFfmpeg;
 let cachedCaps = null;
 let activeCapture = null;
+let hlsSession = null;
+let hlsSeq = 0;
+let lastCaptureError = "";
+let activeCaptureMode = "";
 let lastLaunchInfo = { title: "", startedAt: 0 };
 
 function findFfmpeg() {
@@ -179,9 +186,17 @@ async function getMpvRemoteStatus() {
     ["get_property", "media-title"],
     ["get_property", "sub-visibility"],
   ]);
+  const base = {
+    ok: true,
+    captureAvailable: caps.available,
+    nvenc: caps.nvenc,
+    hasAudio: Boolean(caps.audioDevice),
+    captureMode: activeCaptureMode,
+    captureError: lastCaptureError,
+  };
   if (!res) {
     return {
-      ok: true,
+      ...base,
       active: false,
       time: 0,
       duration: 0,
@@ -189,9 +204,6 @@ async function getMpvRemoteStatus() {
       volume: 100,
       title: lastLaunchInfo.title || "",
       subVisible: true,
-      captureAvailable: caps.available,
-      nvenc: caps.nvenc,
-      hasAudio: Boolean(caps.audioDevice),
     };
   }
   const time = Number(res.get(1)?.data);
@@ -201,7 +213,7 @@ async function getMpvRemoteStatus() {
   const title = String(res.get(5)?.data || lastLaunchInfo.title || "");
   const subVisible = res.get(6)?.data !== false;
   return {
-    ok: true,
+    ...base,
     active: true,
     time: Number.isFinite(time) ? time : 0,
     duration: Number.isFinite(duration) ? duration : 0,
@@ -209,9 +221,6 @@ async function getMpvRemoteStatus() {
     volume: Number.isFinite(volume) ? volume : 100,
     title,
     subVisible,
-    captureAvailable: caps.available,
-    nvenc: caps.nvenc,
-    hasAudio: Boolean(caps.audioDevice),
   };
 }
 
@@ -228,6 +237,7 @@ async function launchMpvForMobile(userData, { url, title, referrer }) {
   const result = await mpvMod.play(body);
   if (result?.ok) {
     lastLaunchInfo = { title: String(title || "影片"), startedAt: Date.now() };
+    lastCaptureError = "";
   }
   const caps = probeFfmpegCapabilities();
   return {
@@ -278,24 +288,53 @@ async function controlMpvRemote(action, value) {
   return { ok: false, message: "不支援的控制指令。" };
 }
 
-function stopMpvCapture() {
-  const cur = activeCapture;
-  activeCapture = null;
-  if (!cur) return;
-  try { cur.kill("SIGTERM"); } catch { /* ignore */ }
+function killProc(proc) {
+  if (!proc) return;
+  try { proc.kill("SIGTERM"); } catch { /* ignore */ }
   setTimeout(() => {
-    try { if (cur.exitCode == null) cur.kill("SIGKILL"); } catch { /* ignore */ }
+    try { if (proc.exitCode == null) proc.kill("SIGKILL"); } catch { /* ignore */ }
   }, 1200);
 }
 
-function buildCaptureArgs(qualityId, caps) {
+function cleanHlsDir(dir = HLS_DIR) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const entry of fs.readdirSync(dir)) {
+      if (/\.(m3u8|ts|tmp)$/i.test(entry)) {
+        try { fs.unlinkSync(path.join(dir, entry)); } catch { /* ignore */ }
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+function stopHlsSession() {
+  const cur = hlsSession;
+  hlsSession = null;
+  activeCaptureMode = "";
+  if (!cur) return;
+  cur.cancelled = true;
+  if (cur.idleTimer) clearInterval(cur.idleTimer);
+  killProc(cur.proc);
+}
+
+function stopMpvCapture() {
+  stopHlsSession();
+  const cur = activeCapture;
+  activeCapture = null;
+  killProc(cur);
+}
+
+function buildCaptureArgs(qualityId, caps, options = {}) {
   const preset = QUALITY_PRESETS[qualityId] || QUALITY_PRESETS["1080p60"];
+  const format = options.format === "hls" ? "hls" : "mp4";
+  const gop = format === "hls" ? preset.fps : preset.fps * 2;
   const args = ["-hide_banner", "-loglevel", "error"];
 
   if (caps.ddagrab) {
     args.push(
+      "-init_hw_device", "d3d11va",
       "-filter_complex",
-      `ddagrab=framerate=${preset.fps}:draw_mouse=0,hwdownload,format=bgra,scale='min(${preset.width},iw)':-2:flags=fast_bilinear,format=yuv420p[vout]`,
+      `ddagrab=framerate=${preset.fps}:draw_mouse=0:output_fmt=bgra,hwdownload,format=bgra,scale='min(${preset.width},iw)':-2:flags=fast_bilinear,format=yuv420p[vout]`,
     );
   } else {
     args.push(
@@ -325,9 +364,11 @@ function buildCaptureArgs(qualityId, caps) {
       "-b:v", preset.bitrate,
       "-maxrate", preset.maxrate,
       "-bufsize", preset.bufsize,
-      "-g", String(preset.fps * 2),
+      "-g", String(gop),
       "-bf", "0",
+      "-forced-idr", "1",
       "-profile:v", "high",
+      "-pix_fmt", "yuv420p",
     );
   } else {
     args.push(
@@ -337,7 +378,11 @@ function buildCaptureArgs(qualityId, caps) {
       "-b:v", preset.bitrate,
       "-maxrate", preset.maxrate,
       "-bufsize", preset.bufsize,
-      "-g", String(preset.fps * 2),
+      "-g", String(gop),
+      "-keyint_min", String(gop),
+      "-sc_threshold", "0",
+      "-profile:v", "main",
+      "-pix_fmt", "yuv420p",
     );
   }
 
@@ -347,12 +392,236 @@ function buildCaptureArgs(qualityId, caps) {
     args.push("-an");
   }
 
-  args.push(
-    "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-    "-f", "mp4",
-    "pipe:1",
-  );
+  if (format === "hls") {
+    const dir = options.hlsDir || HLS_DIR;
+    args.push(
+      "-f", "hls",
+      "-hls_time", "1",
+      "-hls_list_size", "5",
+      "-hls_delete_threshold", "2",
+      "-hls_flags", "delete_segments+independent_segments+temp_file",
+      "-hls_segment_filename", path.join(dir, "seg_%05d.ts"),
+      path.join(dir, "index.m3u8"),
+    );
+  } else {
+    args.push(
+      "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+      "-f", "mp4",
+      "pipe:1",
+    );
+  }
   return args;
+}
+
+function buildFallbackCandidates(caps) {
+  const raw = [];
+  if (caps.ddagrab && caps.nvenc) {
+    raw.push({ ddagrab: true, nvenc: true, audioDevice: caps.audioDevice || "", label: "ddagrab+nvenc" });
+    if (caps.audioDevice) raw.push({ ddagrab: true, nvenc: true, audioDevice: "", label: "ddagrab+nvenc" });
+  }
+  if (caps.nvenc) {
+    raw.push({ ddagrab: false, nvenc: true, audioDevice: caps.audioDevice || "", label: "gdigrab+nvenc" });
+    if (caps.audioDevice) raw.push({ ddagrab: false, nvenc: true, audioDevice: "", label: "gdigrab+nvenc" });
+  }
+  if (caps.audioDevice) {
+    raw.push({ ddagrab: false, nvenc: false, audioDevice: caps.audioDevice, label: "gdigrab+x264" });
+  }
+  raw.push({ ddagrab: false, nvenc: false, audioDevice: "", label: "gdigrab+x264" });
+
+  const seen = new Set();
+  return raw.filter((item) => {
+    const key = `${item.ddagrab ? 1 : 0}:${item.nvenc ? 1 : 0}:${item.audioDevice ? 1 : 0}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function tryStartHlsCandidate(ffmpeg, qualityId, candidate, session) {
+  return new Promise((resolve) => {
+    if (session.cancelled) {
+      resolve({ ok: false, error: "已取消串流。" });
+      return;
+    }
+    cleanHlsDir(session.dir);
+    const args = buildCaptureArgs(qualityId, candidate, { format: "hls", hlsDir: session.dir });
+    const proc = spawn(ffmpeg, args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    session.proc = proc;
+
+    let stderr = "";
+    let settled = false;
+    let exited = false;
+    let exitCode = null;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(timeout);
+      resolve(result);
+    };
+
+    proc.stderr?.on("data", (chunk) => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-1500);
+    });
+    proc.on("error", (err) => {
+      exited = true;
+      finish({ ok: false, error: err instanceof Error ? err.message : "無法啟動 FFmpeg。" });
+    });
+    proc.on("exit", (code) => {
+      exited = true;
+      exitCode = code;
+      if (!settled) {
+        finish({ ok: false, error: stderr.trim() || `FFmpeg 提前結束（code ${code ?? "?"}）` });
+      } else if (hlsSession === session) {
+        if (stderr.trim()) lastCaptureError = stderr.trim();
+        hlsSession = null;
+        activeCaptureMode = "";
+      }
+    });
+
+    const playlistPath = path.join(session.dir, "index.m3u8");
+    const poll = setInterval(() => {
+      if (session.cancelled || exited) {
+        finish({ ok: false, error: stderr.trim() || `FFmpeg 提前結束（code ${exitCode ?? "?"}）` });
+        return;
+      }
+      try {
+        const content = fs.readFileSync(playlistPath, "utf8");
+        const segMatch = /seg_\d+\.ts/.exec(content);
+        if (segMatch && fs.existsSync(path.join(session.dir, segMatch[0]))) {
+          finish({ ok: true, mode: candidate.label });
+        }
+      } catch { /* waiting for first segment */ }
+    }, 150);
+
+    const timeout = setTimeout(() => {
+      killProc(proc);
+      finish({ ok: false, error: stderr.trim() || `等待畫面擷取逾時（${candidate.label}）。` });
+    }, 6500);
+  });
+}
+
+function ensureMpvHls(qualityId = "1080p60", rev = "") {
+  const normalizedQuality = QUALITY_PRESETS[qualityId] ? qualityId : "1080p60";
+  const revKey = String(rev || "");
+  if (
+    hlsSession &&
+    !hlsSession.cancelled &&
+    hlsSession.qualityId === normalizedQuality &&
+    (!revKey || hlsSession.rev === revKey) &&
+    (!hlsSession.proc || hlsSession.proc.exitCode === null)
+  ) {
+    hlsSession.lastAccess = Date.now();
+    return hlsSession.readyPromise;
+  }
+
+  const ffmpeg = findFfmpeg();
+  const caps = probeFfmpegCapabilities();
+  if (!ffmpeg || !caps.available) {
+    lastCaptureError = "電腦端尚未安裝 FFmpeg，無法擷取 MPV 畫面。";
+    return Promise.resolve({ ok: false, error: lastCaptureError });
+  }
+
+  stopMpvCapture();
+  lastCaptureError = "";
+
+  const session = {
+    id: ++hlsSeq,
+    qualityId: normalizedQuality,
+    rev: revKey,
+    dir: HLS_DIR,
+    proc: null,
+    cancelled: false,
+    lastAccess: Date.now(),
+    idleTimer: null,
+    readyPromise: null,
+  };
+  hlsSession = session;
+
+  session.readyPromise = (async () => {
+    const candidates = buildFallbackCandidates(caps);
+    let lastErr = "無法啟動畫面擷取。";
+    for (const candidate of candidates) {
+      if (session.cancelled || hlsSession !== session) {
+        return { ok: false, error: "串流已切換。" };
+      }
+      const res = await tryStartHlsCandidate(ffmpeg, normalizedQuality, candidate, session);
+      if (res.ok) {
+        lastCaptureError = "";
+        activeCaptureMode = res.mode || candidate.label;
+        session.lastAccess = Date.now();
+        session.idleTimer = setInterval(() => {
+          if (hlsSession !== session) {
+            clearInterval(session.idleTimer);
+            return;
+          }
+          if (Date.now() - session.lastAccess > HLS_IDLE_MS) {
+            stopHlsSession();
+          }
+        }, 10_000);
+        return { ok: true, mode: activeCaptureMode };
+      }
+      lastErr = res.error || lastErr;
+      killProc(session.proc);
+      session.proc = null;
+    }
+    lastCaptureError = lastErr;
+    if (hlsSession === session) stopHlsSession();
+    return { ok: false, error: lastErr };
+  })();
+
+  return session.readyPromise;
+}
+
+async function serveMpvHlsPlaylist(req, res, qualityId = "1080p60", rev = "") {
+  const ready = await ensureMpvHls(qualityId, rev);
+  if (!ready.ok) {
+    res.writeHead(502, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: false, message: ready.error || "無法啟動 MPV HLS 串流。" }));
+    return;
+  }
+  if (hlsSession) hlsSession.lastAccess = Date.now();
+  const playlistPath = path.join(HLS_DIR, "index.m3u8");
+  let content = "";
+  try {
+    content = fs.readFileSync(playlistPath, "utf8");
+  } catch {
+    res.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: false, message: "串流播放清單尚未就緒，請稍候重試。" }));
+    return;
+  }
+  res.writeHead(200, {
+    "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+    "Cache-Control": "private, no-store, no-cache",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(content);
+}
+
+function serveMpvHlsSegment(req, res, filename) {
+  if (!/^seg_\d+\.ts$/.test(filename)) {
+    res.writeHead(400);
+    res.end("bad segment");
+    return;
+  }
+  if (hlsSession) hlsSession.lastAccess = Date.now();
+  const full = path.join(HLS_DIR, filename);
+  let stat;
+  try {
+    stat = fs.statSync(full);
+  } catch {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, {
+    "Content-Type": "video/mp2t",
+    "Content-Length": stat.size,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  fs.createReadStream(full).pipe(res);
 }
 
 function streamMpvCapture(req, res, qualityId = "1080p60") {
@@ -366,8 +635,10 @@ function streamMpvCapture(req, res, qualityId = "1080p60") {
 
   // Only allow one active live capture process at a time to protect GPU NVENC sessions
   stopMpvCapture();
+  lastCaptureError = "";
 
-  const args = buildCaptureArgs(qualityId, caps);
+  const args = buildCaptureArgs(qualityId, caps, { format: "mp4" });
+  activeCaptureMode = caps.ddagrab && caps.nvenc ? "ddagrab+nvenc" : caps.nvenc ? "gdigrab+nvenc" : "gdigrab+x264";
   res.writeHead(200, {
     "Content-Type": "video/mp4",
     "Cache-Control": "private, no-store",
@@ -377,25 +648,35 @@ function streamMpvCapture(req, res, qualityId = "1080p60") {
   const proc = spawn(ffmpeg, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   activeCapture = proc;
 
+  let stderr = "";
+  proc.stderr?.on("data", (chunk) => {
+    stderr = (stderr + chunk.toString("utf8")).slice(-1500);
+  });
+
   let closed = false;
   const cleanup = () => {
     if (closed) return;
     closed = true;
-    if (activeCapture === proc) activeCapture = null;
-    try { proc.kill("SIGTERM"); } catch { /* ignore */ }
-    setTimeout(() => {
-      try { if (proc.exitCode == null) proc.kill("SIGKILL"); } catch { /* ignore */ }
-    }, 1200);
+    if (activeCapture === proc) {
+      activeCapture = null;
+      activeCaptureMode = "";
+    }
+    killProc(proc);
   };
 
   proc.stdout.pipe(res);
-  proc.on("error", () => {
+  proc.on("error", (err) => {
+    lastCaptureError = err instanceof Error ? err.message : "FFmpeg 執行失敗";
     if (!res.headersSent) res.writeHead(502);
     res.end();
     cleanup();
   });
-  proc.on("exit", () => {
-    if (activeCapture === proc) activeCapture = null;
+  proc.on("exit", (code) => {
+    if (code && stderr.trim()) lastCaptureError = stderr.trim();
+    if (activeCapture === proc) {
+      activeCapture = null;
+      activeCaptureMode = "";
+    }
     if (!res.writableEnded) res.end();
   });
   req.on("close", cleanup);
@@ -406,9 +687,12 @@ module.exports = {
   QUALITY_PRESETS,
   probeFfmpegCapabilities,
   buildCaptureArgs,
+  buildFallbackCandidates,
   getMpvRemoteStatus,
   launchMpvForMobile,
   controlMpvRemote,
+  serveMpvHlsPlaylist,
+  serveMpvHlsSegment,
   streamMpvCapture,
   stopMpvCapture,
 };
