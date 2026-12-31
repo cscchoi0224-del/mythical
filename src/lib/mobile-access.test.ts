@@ -151,4 +151,10 @@ test("mpv-stream buildCaptureArgs selects NVENC/ddagrab HLS and falls back to li
   assert.equal(ladder[0].audioDevice, "Stereo Mix");
   assert.equal(ladder[ladder.length - 1].label, "gdigrab+x264");
   assert.equal(ladder[ladder.length - 1].audioDevice, "");
+
+  const mpvMod = require("../../desktop/windows/mpv.cjs");
+  assert.ok(mpvMod.cmdPaths().state.endsWith("phoenix-mpv-state.json"));
+  const luaSrc = fs.readFileSync(path.resolve("desktop/windows/phoenix-cmd.lua"), "utf8");
+  assert.ok(luaSrc.includes("write_state"));
+  assert.ok(luaSrc.includes("time-pos"));
 });

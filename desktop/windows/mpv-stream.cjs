@@ -176,16 +176,30 @@ async function callActiveMpv(commands) {
   return null;
 }
 
+let lastValidLuaState = null;
+
+function readLuaState() {
+  try {
+    const statePath = mpvMod.cmdPaths?.().state;
+    if (!statePath || !fs.existsSync(statePath)) return null;
+    const stat = fs.statSync(statePath);
+    if (Date.now() - stat.mtimeMs > 8000) return null;
+    const raw = fs.readFileSync(statePath, "utf8").trim();
+    if (!raw) return lastValidLuaState;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      lastValidLuaState = parsed;
+      return parsed;
+    }
+  } catch {
+    // Transient mid-write read: return last valid snapshot if fresh
+    return lastValidLuaState;
+  }
+  return null;
+}
+
 async function getMpvRemoteStatus() {
   const caps = probeFfmpegCapabilities();
-  const res = await callActiveMpv([
-    ["get_property", "time-pos"],
-    ["get_property", "duration"],
-    ["get_property", "pause"],
-    ["get_property", "volume"],
-    ["get_property", "media-title"],
-    ["get_property", "sub-visibility"],
-  ]);
   const base = {
     ok: true,
     captureAvailable: caps.available,
@@ -194,33 +208,74 @@ async function getMpvRemoteStatus() {
     captureMode: activeCaptureMode,
     captureError: lastCaptureError,
   };
-  if (!res) {
+
+  const preferLua = Boolean(mpvMod.isSvpResident?.());
+  if (preferLua) {
+    const st = readLuaState();
+    if (st) {
+      return {
+        ...base,
+        active: Boolean(st.active),
+        time: Number.isFinite(Number(st.time)) ? Number(st.time) : 0,
+        duration: Number.isFinite(Number(st.duration)) ? Number(st.duration) : 0,
+        paused: Boolean(st.paused),
+        volume: Number.isFinite(Number(st.volume)) ? Number(st.volume) : 100,
+        title: String(st.title || lastLaunchInfo.title || ""),
+        subVisible: st.subVisible !== false,
+      };
+    }
+  }
+
+  const res = await callActiveMpv([
+    ["get_property", "time-pos"],
+    ["get_property", "duration"],
+    ["get_property", "pause"],
+    ["get_property", "volume"],
+    ["get_property", "media-title"],
+    ["get_property", "sub-visibility"],
+  ]);
+  if (res) {
+    const time = Number(res.get(1)?.data);
+    const duration = Number(res.get(2)?.data);
+    const paused = res.get(3)?.data === true;
+    const volume = Number(res.get(4)?.data);
+    const title = String(res.get(5)?.data || lastLaunchInfo.title || "");
+    const subVisible = res.get(6)?.data !== false;
     return {
       ...base,
-      active: false,
-      time: 0,
-      duration: 0,
-      paused: false,
-      volume: 100,
-      title: lastLaunchInfo.title || "",
-      subVisible: true,
+      active: true,
+      time: Number.isFinite(time) ? time : 0,
+      duration: Number.isFinite(duration) ? duration : 0,
+      paused,
+      volume: Number.isFinite(volume) ? volume : 100,
+      title,
+      subVisible,
     };
   }
-  const time = Number(res.get(1)?.data);
-  const duration = Number(res.get(2)?.data);
-  const paused = res.get(3)?.data === true;
-  const volume = Number(res.get(4)?.data);
-  const title = String(res.get(5)?.data || lastLaunchInfo.title || "");
-  const subVisible = res.get(6)?.data !== false;
+
+  const fallbackState = readLuaState();
+  if (fallbackState) {
+    return {
+      ...base,
+      active: Boolean(fallbackState.active),
+      time: Number.isFinite(Number(fallbackState.time)) ? Number(fallbackState.time) : 0,
+      duration: Number.isFinite(Number(fallbackState.duration)) ? Number(fallbackState.duration) : 0,
+      paused: Boolean(fallbackState.paused),
+      volume: Number.isFinite(Number(fallbackState.volume)) ? Number(fallbackState.volume) : 100,
+      title: String(fallbackState.title || lastLaunchInfo.title || ""),
+      subVisible: fallbackState.subVisible !== false,
+    };
+  }
+
   return {
     ...base,
-    active: true,
-    time: Number.isFinite(time) ? time : 0,
-    duration: Number.isFinite(duration) ? duration : 0,
-    paused,
-    volume: Number.isFinite(volume) ? volume : 100,
-    title,
-    subVisible,
+    active: false,
+    time: 0,
+    duration: 0,
+    paused: false,
+    volume: 100,
+    title: lastLaunchInfo.title || "",
+    subVisible: true,
   };
 }
 
@@ -249,41 +304,64 @@ async function launchMpvForMobile(userData, { url, title, referrer }) {
   };
 }
 
+async function dispatchMpvCommand(pipeCmd, luaCmd) {
+  const preferLua = Boolean(mpvMod.isSvpResident?.());
+  if (preferLua && typeof mpvMod.sendCmds === "function") {
+    try {
+      await mpvMod.sendCmds([luaCmd], { timeoutMs: 2000 });
+      return true;
+    } catch {
+      // fall through to named pipe
+    }
+  }
+  const pipeRes = await callActiveMpv([pipeCmd]);
+  if (pipeRes) return true;
+  if (!preferLua && typeof mpvMod.sendCmds === "function") {
+    try {
+      await mpvMod.sendCmds([luaCmd], { timeoutMs: 2000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 async function controlMpvRemote(action, value) {
   if (action === "togglePause") {
-    const res = await callActiveMpv([["cycle", "pause"]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["cycle", "pause"], ["cycle", "pause"]);
+    return { ok };
   }
   if (action === "seek") {
     const sec = Number(value);
     if (!Number.isFinite(sec) || sec < 0) return { ok: false };
-    const res = await callActiveMpv([["seek", sec, "absolute"]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["seek", sec, "absolute"], ["seek", String(sec), "absolute"]);
+    return { ok };
   }
   if (action === "seekRel") {
     const delta = Number(value);
     if (!Number.isFinite(delta)) return { ok: false };
-    const res = await callActiveMpv([["seek", delta, "relative"]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["seek", delta, "relative"], ["seek", String(delta), "relative"]);
+    return { ok };
   }
   if (action === "volume") {
     const vol = Math.max(0, Math.min(130, Number(value)));
     if (!Number.isFinite(vol)) return { ok: false };
-    const res = await callActiveMpv([["set_property", "volume", vol]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["set_property", "volume", vol], ["set", "volume", String(vol)]);
+    return { ok };
   }
   if (action === "toggleSub") {
-    const res = await callActiveMpv([["cycle", "sub-visibility"]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["cycle", "sub-visibility"], ["cycle", "sub-visibility"]);
+    return { ok };
   }
   if (action === "nextSub") {
-    const res = await callActiveMpv([["cycle", "sub"]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["cycle", "sub"], ["cycle", "sub"]);
+    return { ok };
   }
   if (action === "stop") {
     stopMpvCapture();
-    const res = await callActiveMpv([["stop"]]);
-    return { ok: Boolean(res) };
+    const ok = await dispatchMpvCommand(["stop"], ["stop"]);
+    return { ok };
   }
   return { ok: false, message: "不支援的控制指令。" };
 }

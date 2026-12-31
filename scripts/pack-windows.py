@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.68.zip"
-BASE_ASSET = "Mythical-Windows-8.67.zip"
-TAG = "v8.68"
-BASE_TAG = "v8.67"
+ASSET = "Mythical-Windows-8.69.zip"
+BASE_ASSET = "Mythical-Windows-8.68.zip"
+TAG = "v8.69"
+BASE_TAG = "v8.68"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,12 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.68\n修復 iPhone Safari 播放電腦 MPV 串流中斷問題：\n"
-                "1. 原生 HLS 串流支援（`mpv-stream.cjs` / `mobile-gateway.cjs` / `MpvRemotePlayer.tsx`）：iOS Safari 原生不支援無結尾的 fragmented MP4 直播流，改為 1 秒分片 HLS（`.m3u8` + `.ts` + `temp_file` 原子寫入）並在加密 Session Cookie 保護下提供，iPhone 開啟即播。\n"
-                "2. Windows `ddagrab` 擷取修復＋自動降級備援：補上 `-init_hw_device d3d11va` 與 `output_fmt=bgra`（解決 HDR／10-bit 螢幕下 `ddagrab` 立即退出的問題），並加入 `ddagrab + NVENC` → `gdigrab + NVENC` → `gdigrab + libx264` 自動切換機制與實際 FFmpeg 錯誤回報。\n",
+                "8.69\n修復手機端電腦 MPV 串流的「全螢幕播放」與「SVP 4 模式時間軸／暫停／跳轉遙控」：\n"
+                "1. 修復 SVP 4 模式無法遙控時間軸／暫停／跳轉（`phoenix-cmd.lua` / `mpv.cjs` / `mpv-stream.cjs`）：SVP 4 會獨佔 `\\\\.\\pipe\\mpvpipe`，改由 `phoenix-cmd.lua` 即時匯出播放狀態（進度、總長、暫停、音量、字幕）並透過 `sendCmds` 執行暫停、拖曳時間軸、±10 秒快轉與字幕切換，毫秒級回應。\n"
+                "2. 新增手機全螢幕與沉浸模式（`MpvRemotePlayer.tsx`）：頂部與底部控制列皆新增「全螢幕」按鈕，iPhone Safari 呼叫原生 `webkitEnterFullscreen()`，Android／桌面全螢幕保留遙控列；另支援輕觸畫面隱藏／顯示上下工具列。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.68", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.69", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

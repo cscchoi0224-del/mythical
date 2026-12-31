@@ -558,7 +558,12 @@ function cmdPaths() {
     file: path.join(dir, "phoenix-cmd.json").replace(/\\/g, "/"),
     ack: path.join(dir, "phoenix-cmd-ack.txt").replace(/\\/g, "/"),
     ready: path.join(dir, "phoenix-mpv-ready.txt").replace(/\\/g, "/"),
+    state: path.join(dir, "phoenix-mpv-state.json").replace(/\\/g, "/"),
   };
+}
+
+function isSvpResident() {
+  return Boolean(resident && alive(resident.proc) && resident.svp);
 }
 
 function svpShaderFiles(body) {
@@ -725,7 +730,7 @@ function svpIdleArgs(body) {
   if (fs.existsSync(cmd)) {
     const pipes = cmdPaths();
     args.push(`--script=${cmd}`);
-    opts.push(`phoenix-cmd-file=${pipes.file}`, `phoenix-cmd-ack=${pipes.ack}`, `phoenix-cmd-ready=${pipes.ready}`);
+    opts.push(`phoenix-cmd-file=${pipes.file}`, `phoenix-cmd-ack=${pipes.ack}`, `phoenix-cmd-ready=${pipes.ready}`, `phoenix-cmd-state=${pipes.state}`);
   }
   args.push(...picture.args);
   opts.push(...picture.opts);
@@ -798,7 +803,7 @@ function idleArgs(body, pipeName) {
   if (svp && fs.existsSync(cmd)) {
     const pipes = cmdPaths();
     args.push(`--script=${cmd}`);
-    opts.push(`phoenix-cmd-file=${pipes.file}`, `phoenix-cmd-ack=${pipes.ack}`, `phoenix-cmd-ready=${pipes.ready}`);
+    opts.push(`phoenix-cmd-file=${pipes.file}`, `phoenix-cmd-ack=${pipes.ack}`, `phoenix-cmd-ready=${pipes.ready}`, `phoenix-cmd-state=${pipes.state}`);
   }
   if (opts.length) args.push(`--script-opts=${opts.join(",")}`);
   return args;
@@ -1942,4 +1947,4 @@ function play(body) {
   })());
 }
 
-module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, svpShaderFiles, nvidiaChain, wantNvidiaSr, wantNvidiaHdr, runtimeList, ipcBatch, sendCmds, processKey, runtimeSignature, headerSignature };
+module.exports = { play, appendPlay, setVolume, playEmbedded, stopDock, onDockEnded, dockStatus, dockKey, dockSeek, warm, shutdown, buildArgs, findMpv, armDlss, svpPlayArgs, svpIdleArgs, svpShaderFiles, nvidiaChain, wantNvidiaSr, wantNvidiaHdr, runtimeList, ipcBatch, sendCmds, cmdPaths, isSvpResident, processKey, runtimeSignature, headerSignature };

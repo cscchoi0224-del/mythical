@@ -3,7 +3,7 @@ local options = require("mp.options")
 local utils = require("mp.utils")
 local unpack = table.unpack or unpack
 
-local o = { file = "", ack = "", ready = "" }
+local o = { file = "", ack = "", ready = "", state = "" }
 options.read_options(o, "phoenix-cmd")
 
 local vf_cache = {}
@@ -19,7 +19,24 @@ local function write(path, text)
   handle:close()
 end
 
+local function write_state()
+  if not o.state or o.state == "" then return end
+  local idle = mp.get_property_bool("idle-active", true)
+  local payload = {
+    active = not idle,
+    time = mp.get_property_number("time-pos", 0) or 0,
+    duration = mp.get_property_number("duration", 0) or 0,
+    paused = mp.get_property_bool("pause", false) or false,
+    volume = mp.get_property_number("volume", 100) or 100,
+    title = mp.get_property("media-title", "") or "",
+    subVisible = mp.get_property_bool("sub-visibility", true) ~= false,
+  }
+  local ok, encoded = pcall(utils.format_json, payload)
+  if ok and encoded then write(o.state, encoded) end
+end
+
 write(o.ready, "ok")
+write_state()
 
 local queue = {}
 local running = false
@@ -96,6 +113,7 @@ local function run_next()
     return
   end
   run_cmd(item, function()
+    write_state()
     running = false
     run_next()
   end)
@@ -127,4 +145,5 @@ local function pump()
 end
 
 mp.add_periodic_timer(0.02, pump)
+mp.add_periodic_timer(0.4, write_state)
 
