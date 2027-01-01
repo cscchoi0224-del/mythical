@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.71.zip"
-BASE_ASSET = "Mythical-Windows-8.70.zip"
-TAG = "v8.71"
-BASE_TAG = "v8.70"
+ASSET = "Mythical-Windows-8.72.zip"
+BASE_ASSET = "Mythical-Windows-8.71.zip"
+TAG = "v8.72"
+BASE_TAG = "v8.71"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,12 +141,13 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.71\n根治電腦與手機端播放 4K（2160p）／10-bit／HDR 影片時 MPV 本體出現純紫屏的問題：\n"
-                "1. 修復 `phoenix-sr.lua` 在 4K／10-bit／HDR 影片上誤掛 1:1 `d3d11vpp=scaling-mode=nvidia` 的 bug：先前即使影片已是 4K 不需放大（或為 10-bit / 原生 HDR），仍會硬掛 `d3d11vpp=scaling-mode=nvidia`，導致 NVIDIA `VideoProcessorBlt` 輸出純洋紅（`#FF00FF`）紫屏；現改為僅在 8-bit SDR 且確實需要放大（`factor >= 1.05`）時才套用 NVIDIA VSR，其餘影片直接交由 `gpu-next` 與著色器原生 16-bit 渲染。\n"
-                "2. 修復 `phoenix-sr.lua` 覆寫手機串流 `rgba8` SDR 色彩設定的問題，並將 `mobileStream` 納入 `runtimeSignature`。\n",
+                "8.72\n修復 Phoenix 左側欄收合／展開時的頁面重構卡頓問題：\n"
+                "1. 將側欄與右側主區域的收合／展開動畫改為單次重排 + 純 GPU 合成（`clip-path` + FLIP `scaleX`），消除原本每幀改動寬度造成的全頁連續重排與卡頓。\n"
+                "2. 統一展開與收合狀態的側欄圖示橫向對齊（零像素跳位），文字標籤改為平滑淡出並於動畫期間暫停右側卡片懸停計算。\n"
+                "3. 優化 `FileGrid` 列高估算、`ResizeObserver` 尺寸讀取與虛擬列 `translate3d` 定位，減少額外重繪。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.71", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.72", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

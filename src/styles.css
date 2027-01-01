@@ -991,8 +991,8 @@ html[data-theme="light"] {
   flex: none;
   width: 4.75rem;
   height: 100%;
-  padding: 0.65rem 0.35rem 0.65rem 0.65rem;
-  transition: width 280ms var(--ease-out-expo);
+  padding: 0.65rem 0.45rem;
+  overflow: visible;
 }
 .shelf-rail.is-open {
   width: 15.5rem;
@@ -1010,8 +1010,26 @@ html[data-theme="light"] {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--color-ivory) 8%, transparent), transparent 22%),
     color-mix(in srgb, var(--color-panel) 62%, transparent);
-  padding: 0.7rem 0.45rem 0.55rem;
+  padding: 0.7rem 0.55rem 0.55rem;
   box-shadow: inset 0 1px 0 var(--inner-highlight);
+}
+.shelf-rail-panel.is-animating {
+  position: absolute;
+  top: 0.65rem;
+  bottom: 0.65rem;
+  left: 0.45rem;
+  width: 14.6rem;
+  will-change: clip-path;
+  contain: layout style paint;
+}
+.shelf-app.is-rail-animating .shelf-stage {
+  pointer-events: none;
+  will-change: transform;
+}
+.shelf-app.is-rail-animating .film-card,
+.shelf-app.is-rail-animating .folder-card,
+.shelf-app.is-rail-animating .discover-card {
+  transition: none !important;
 }
 html[data-theme="light"] .shelf-rail-panel {
   background:
@@ -1321,7 +1339,7 @@ html[data-theme="light"] .file-menu {
   align-items: stretch;
   gap: 0.15rem;
   overflow: hidden;
-  padding: 0.45rem 0.15rem 0.2rem;
+  padding: 0.45rem 0 0.2rem;
   scrollbar-width: none;
 }
 .shelf-rail-nav::-webkit-scrollbar { display: none; }
@@ -1337,8 +1355,8 @@ html[data-theme="light"] .file-menu {
   position: absolute;
   z-index: 0;
   top: 0.45rem;
-  left: 0.15rem;
-  right: 0.15rem;
+  left: 0;
+  right: 0;
   height: 2.75rem;
   border-radius: 0.85rem;
   background: linear-gradient(180deg, rgb(224 176 102 / 0.42), rgb(104 66 26 / 0.26) 46%, rgb(34 22 12 / 0.42));
@@ -1500,9 +1518,10 @@ html[data-theme="light"] .selection-dock {
   width: 100%;
   align-items: center;
   gap: 0.75rem;
+  overflow: hidden;
   border: 0;
   border-radius: 0.85rem;
-  padding: 0 0.8rem;
+  padding: 0 0.75rem;
   background: transparent;
   color: var(--color-ivory);
   font-size: 0.925rem;
@@ -1516,29 +1535,29 @@ html[data-theme="light"] .selection-dock {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.shelf-rail:not(.is-open) {
-  padding-left: 0.45rem;
-  padding-right: 0.45rem;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 150ms var(--ease-out-expo), transform 200ms var(--ease-out-expo);
 }
 .shelf-rail:not(.is-open) .shelf-rail-panel {
-  align-items: center;
-  padding-left: 0.35rem;
-  padding-right: 0.35rem;
+  align-items: flex-start;
 }
 .shelf-rail:not(.is-open) .shelf-rail-head {
   align-items: center;
   flex-direction: column;
   gap: 0.55rem;
-  width: 100%;
+  width: 2.75rem;
   padding-inline: 0;
 }
 .shelf-rail:not(.is-open) .shelf-rail-nav {
   align-items: stretch;
   width: 2.75rem;
-  margin-inline: auto;
+  margin-inline: 0;
   padding-left: 0;
   padding-right: 0;
+}
+.shelf-rail:not(.is-open) .shelf-rail-footer {
+  width: 2.75rem;
 }
 .shelf-rail:not(.is-open) .shelf-rail-glider {
   left: 0;
@@ -1583,25 +1602,23 @@ html[data-theme="light"] .selection-dock {
   border-radius: 0.5rem;
 }
 .shelf-rail:not(.is-open) .shelf-rail-item {
-  display: grid;
-  place-items: center;
-  justify-content: center;
-  width: 100%;
+  width: 2.75rem;
   min-width: 0;
   margin: 0;
-  padding: 0;
-  gap: 0;
   border-radius: 0.9rem;
 }
 .shelf-rail:not(.is-open) .shelf-rail-label {
-  display: none;
+  opacity: 0;
+  transform: translate3d(-6px, 0, 0);
+  pointer-events: none;
 }
 .shelf-rail-veil {
   display: none;
 }
 .link-chip {
-  left: max(0.75rem, calc(var(--phoenix-rail, 0px) + 0.75rem));
-  transition: left 280ms var(--ease-out-expo);
+  left: 0.75rem;
+  transform: translate3d(var(--phoenix-rail, 0px), 0, 0);
+  transition: transform 240ms var(--ease-out-expo);
 }
 @media (max-width: 1023px) {
   .shelf-rail.is-open {

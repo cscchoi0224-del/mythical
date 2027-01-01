@@ -47,10 +47,11 @@ function columnsFor(size: string, wide: boolean) {
   return rowCount(size);
 }
 
-/** 卡片是 16:9，列高跟著欄寬走。 */
+/** 卡片是 16:9，列高跟著欄寬走（扣除 px-2 左右 16px 內距）。 */
 function rowEstimate(width: number, cols: number) {
   const safe = width > 0 ? width : 1024;
-  const col = (safe - COL_GAP * Math.max(0, cols - 1)) / Math.max(1, cols);
+  const inner = Math.max(64, safe - 16);
+  const col = (inner - COL_GAP * Math.max(0, cols - 1)) / Math.max(1, cols);
   return Math.max(64, Math.round((col * 9) / 16));
 }
 
@@ -281,9 +282,10 @@ export const FileGrid = memo(function FileGrid({
       resizeRef.current.lastAt = performance.now();
       setLaneWidth(nextWidth);
     };
-    const read = () => {
-      const nextWidth = node.clientWidth;
-      const nextHeight = node.clientHeight || 720;
+    const read = (entries?: ResizeObserverEntry[]) => {
+      const box = entries?.[0]?.contentRect;
+      const nextWidth = box ? Math.round(box.width) : node.clientWidth;
+      const nextHeight = (box ? Math.round(box.height) : node.clientHeight) || 720;
       heightRef.current = nextHeight;
       if (Math.abs(nextWidth - widthRef.current) >= 2) {
         if (widthRef.current === 0) {
@@ -422,11 +424,11 @@ export const FileGrid = memo(function FileGrid({
               key={`row-${index}`}
               data-index={index}
               ref={index === start ? measureRow : undefined}
-              className="shelf-grid absolute inset-x-0 px-2"
+              className="shelf-grid absolute inset-x-0 top-0 px-2"
               data-size={cardSize}
               style={{
                 ["--cols" as string]: String(cols),
-                top: index * stride + 8,
+                transform: `translate3d(0, ${index * stride + 8}px, 0)`,
                 contain: "layout style",
               }}
             >

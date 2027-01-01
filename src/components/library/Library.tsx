@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { lazy, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { Database, ArrowDownWideNarrow, CaseSensitive, CheckCheck, ClipboardPaste, Clock, Cloud, Copy, Download, Film, Filter, FolderInput, FolderOpen, FolderPlus, Grid2x2, Grid3x3, HardDrive, House, Image, LayoutGrid, ListVideo, Magnet, PanelLeft, Pencil, Pin, RefreshCw, Scissors, Search, Settings as SettingsIcon, Share2, Shuffle, Square, Star, Tags, Trash2, Undo2, Upload, X } from "lucide-react";
 
@@ -547,10 +547,88 @@ export function Library() {
 	const [renaming, setRenaming] = useState("");
 	const [deleteAsk, setDeleteAsk] = useState(false);
 	const [tagWipe, setTagWipe] = useState("");
-	const [navOpen, setNavOpen] = useState(() => (typeof window === "undefined" ? true : !window.matchMedia("(max-width: 1023px)").matches));
+	const [navOpen, setNavOpenRaw] = useState(() => (typeof window === "undefined" ? true : !window.matchMedia("(max-width: 1023px)").matches));
+	const navOpenRef = useRef(navOpen);
+	navOpenRef.current = navOpen;
+	const appRef = useRef(null);
+	const railPanelRef = useRef(null);
+	const stageRef = useRef(null);
+	const railFlipRef = useRef(null);
+	const setNavOpen = useCallback((next) => {
+		const prev = navOpenRef.current;
+		const target = typeof next === "function" ? Boolean(next(prev)) : Boolean(next);
+		if (target === prev) return;
+		if (typeof window !== "undefined") {
+			const prevFlip = railFlipRef.current;
+			if (prevFlip) {
+				prevFlip.railAnim?.cancel();
+				prevFlip.stageAnim?.cancel();
+				prevFlip.cleanup?.();
+			}
+			const stageEl = stageRef.current;
+			const stageWidth = stageEl ? stageEl.getBoundingClientRect().width : 0;
+			railFlipRef.current = { stageWidth, toOpen: target, railAnim: null, stageAnim: null, cleanup: null };
+		}
+		navOpenRef.current = target;
+		setNavOpenRaw(target);
+	}, []);
 	useEffect(() => {
 		document.documentElement.style.setProperty("--phoenix-rail", navOpen ? "15.5rem" : "4.75rem");
 		return () => document.documentElement.style.removeProperty("--phoenix-rail");
+	}, [navOpen]);
+	(typeof window !== "undefined" ? useLayoutEffect : useEffect)(() => {
+		const flip = railFlipRef.current;
+		if (!flip) return;
+		if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+			railFlipRef.current = null;
+			return;
+		}
+		const appEl = appRef.current;
+		const railPanelEl = railPanelRef.current;
+		const stageEl = stageRef.current;
+		if (!appEl || !railPanelEl || !stageEl || typeof railPanelEl.animate !== "function") {
+			railFlipRef.current = null;
+			return;
+		}
+		const newStageWidth = stageEl.getBoundingClientRect().width;
+		const oldStageWidth = flip.stageWidth;
+		const duration = 240;
+		const easing = "cubic-bezier(0.16, 1, 0.3, 1)";
+		let done = false;
+		const cleanup = () => {
+			if (done) return;
+			done = true;
+			railPanelEl.classList.remove("is-animating");
+			appEl.classList.remove("is-rail-animating");
+			stageEl.style.transformOrigin = "";
+			if (railFlipRef.current === flip) railFlipRef.current = null;
+		};
+		flip.cleanup = cleanup;
+		appEl.classList.add("is-rail-animating");
+		railPanelEl.classList.add("is-animating");
+		const fromClip = flip.toOpen ? "inset(0 10.75rem 0 0 round 1.35rem)" : "inset(0 0rem 0 0 round 1.35rem)";
+		const toClip = flip.toOpen ? "inset(0 0rem 0 0 round 1.35rem)" : "inset(0 10.75rem 0 0 round 1.35rem)";
+		const railAnim = railPanelEl.animate(
+			[{ clipPath: fromClip }, { clipPath: toClip }],
+			{ duration, easing }
+		);
+		flip.railAnim = railAnim;
+		if (oldStageWidth > 0 && newStageWidth > 0 && Math.abs(oldStageWidth - newStageWidth) > 4) {
+			const sx = oldStageWidth / newStageWidth;
+			stageEl.style.transformOrigin = "right top";
+			const stageAnim = stageEl.animate(
+				[{ transform: `scaleX(${sx})` }, { transform: "scaleX(1)" }],
+				{ duration, easing }
+			);
+			flip.stageAnim = stageAnim;
+		}
+		railAnim.onfinish = cleanup;
+		railAnim.oncancel = cleanup;
+		return () => {
+			railAnim.cancel();
+			flip.stageAnim?.cancel();
+			cleanup();
+		};
 	}, [navOpen]);
 	const [desktop] = useState(() => Boolean(desktopBridge()));
 	const [shownView, setShownView] = useState("home");
@@ -4412,6 +4490,7 @@ export function Library() {
 		onUnpin: (id) => removePin(id)
 	};
 	return /* @__PURE__ */ jsxs("div", {
+		ref: appRef,
 		className: `shelf-app relative flex h-dvh max-h-dvh bg-ink text-ivory ${desktop ? "is-desktop" : ""}`,
 		onDragEnter: (event) => {
 			if (!dragHasFiles(event)) return;
@@ -4467,6 +4546,7 @@ export function Library() {
 			/* @__PURE__ */ jsx("aside", {
 				className: `shelf-rail ${navOpen ? "is-open" : ""}`,
 				children: /* @__PURE__ */ jsxs("div", {
+					ref: railPanelRef,
 					className: "shelf-rail-panel",
 					children: [
 						/* @__PURE__ */ jsxs("div", {
@@ -4643,6 +4723,7 @@ export function Library() {
 				})
 			}),
 			/* @__PURE__ */ jsxs("div", {
+				ref: stageRef,
 				className: "shelf-stage flex min-h-0 min-w-0 flex-1 flex-col",
 				children: [
 			/* @__PURE__ */ jsx("div", {
