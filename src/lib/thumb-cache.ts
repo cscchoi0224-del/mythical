@@ -1082,3 +1082,75 @@ export function loadThumb(id: string, remote: string, signal?: AbortSignal, urge
   }
   return current.task;
 }
+
+export async function thumbCacheStats(): Promise<{ count: number; bytes: number; memoryCount: number }> {
+  const db = await openDb();
+  if (!db) return { count: 0, bytes: 0, memoryCount: memory.size };
+  return new Promise((resolve) => {
+    let count = 0;
+    let bytes = 0;
+    try {
+      const tx = db.transaction(META, "readonly");
+      const req = tx.objectStore(META).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve({ count, bytes, memoryCount: memory.size });
+          return;
+        }
+        count += 1;
+        const val = cursor.value as Meta | undefined;
+        if (val && typeof val.bytes === "number" && Number.isFinite(val.bytes)) bytes += val.bytes;
+        cursor.continue();
+      };
+      req.onerror = () => resolve({ count, bytes, memoryCount: memory.size });
+    } catch {
+      resolve({ count: 0, bytes: 0, memoryCount: memory.size });
+    }
+  });
+}
+
+export async function clearThumbCache(): Promise<void> {
+  for (const [, url] of memory) {
+    if (url.startsWith("blob:")) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  memory.clear();
+  memoryRemote.clear();
+  pinned.clear();
+  pinCount.clear();
+  thumbWanted.clear();
+  thumbRevive.clear();
+  cloudQueue.length = 0;
+  cloudQueued.clear();
+  thumbNames.clear();
+  thumbIdentities.clear();
+  const db = await openDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const names = [STORE, META, NAME, IDENT].filter((s) => db.objectStoreNames.contains(s));
+        if (!names.length) {
+          resolve();
+          return;
+        }
+        const tx = db.transaction(names, "readwrite");
+        for (const name of names) tx.objectStore(name).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("mythical-cache-cleared", { detail: { scope: "thumbs" } }));
+  }
+}
+

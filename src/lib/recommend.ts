@@ -1,5 +1,5 @@
-import { readRatings, readStars } from "@/lib/library/prefs";
-import { filmKey, type TagBook } from "@/lib/tags";
+import { readRatings, readStars, readWatchHistory, type WatchBook } from "./library/prefs.ts";
+import { filmKey, type TagBook } from "./tags.ts";
 
 /** 一筆可推薦的作品。標籤用穩定字串，收藏是正面信號。 */
 export type RecItem = {
@@ -74,18 +74,21 @@ export function related(items: RecItem[], seedId: string, limit = 8, skipStarred
   return picked;
 }
 
-/** 收藏、評分、另外貼上的標籤才算口味。整庫批量標的類型不是口味。 */
+/** 收藏、評分、觀看次數與另外貼上的標籤才算口味。整庫批量標的類型不是口味。 */
 export function tasteFromBook(
   book: TagBook,
   stars?: Record<string, boolean>,
   rates?: Record<string, number>,
+  watches?: WatchBook,
 ): Taste {
   const starBook = stars || readStars();
   const rateBook = rates || readRatings();
+  const watchBook = watches || readWatchHistory();
   const mark = book.films.map((film) => `${film.key}:${film.tagIds.join(".")}:${film.shelf}`).join("|");
   const starMark = Object.keys(starBook).filter((id) => starBook[id]).sort().join(",");
   const rateMark = Object.entries(rateBook).map(([key, score]) => `${key}:${score}`).sort().join(",");
-  return cached(`taste:${mark}:${starMark}:${rateMark}`, () => {
+  const watchMark = Object.entries(watchBook).map(([key, row]) => `${key}:${row.count}`).sort().join(",");
+  return cached(`taste:${mark}:${starMark}:${rateMark}:${watchMark}`, () => {
     const names = new Map(book.tags.map((tag) => [tag.id, tag.name.trim().toLowerCase()]));
     const taste: Taste = new Map();
     const add = (name: string, weight: number) => {
@@ -96,11 +99,13 @@ export function tasteFromBook(
     for (const film of book.films) {
       const starred = Boolean(starBook[film.id] || starBook[film.key]);
       const rate = Number(rateBook[film.key] || rateBook[film.id] || 0) || 0;
+      const watchCount = Number(watchBook[film.key]?.count || watchBook[film.id]?.count || 0) || 0;
       const tagged = film.tagIds.length > 0;
-      if (!starred && rate <= 0 && !tagged) continue;
+      if (!starred && rate <= 0 && watchCount <= 0 && !tagged) continue;
       let weight = 0;
       if (starred) weight += 5;
       if (rate >= 1) weight += (rate - 3) * 2;
+      if (watchCount >= 1) weight += Math.min(3, watchCount);
       if (tagged) weight += 2;
       if (!weight) continue;
       for (const id of film.tagIds) add(names.get(id) || "", weight);
@@ -142,7 +147,7 @@ function indexFilms(book: TagBook): FilmIndex {
 
 type RecFile = { id: string; local?: boolean; localPath?: string; key?: string; starred?: boolean };
 
-/** 片庫依收藏和評分排序，一部都不拿掉。分數相同就留在原來的位置。 */
+/** 片庫依收藏、評分與觀看學習排序，一部都不拿掉。分數相同就留在原來的位置。 */
 export function rankLibrary<T extends RecFile>(files: T[], book: TagBook) {
   return recommendLibrary(files, book).files;
 }
@@ -156,6 +161,7 @@ type Profile<T> = {
   index: number;
   rate: number;
   starred: boolean;
+  watchCount: number;
 };
 
 function profileOf<T extends RecFile>(
@@ -164,29 +170,32 @@ function profileOf<T extends RecFile>(
   index: FilmIndex,
   stars: Record<string, boolean>,
   rates: Record<string, number>,
+  watches: WatchBook,
 ): Profile<T> {
   const film = lookupFilm(file, index);
   const key = film?.key || filmKey(file);
   const id = String(file.id || "");
   const rate = Number(rates[key] || rates[film?.id || ""] || rates[id] || 0) || 0;
+  const watchCount = Number(watches[key]?.count || watches[film?.id || ""]?.count || watches[id]?.count || 0) || 0;
   const starred = id && stars[id] === false ? false : Boolean(
     file.starred
     || (film && (stars[film.id] || stars[film.key]))
     || stars[key]
     || stars[id],
   );
-  return { file, index: indexAt, rate, starred };
+  return { file, index: indexAt, rate, starred, watchCount };
 }
 
 /**
- * 推介只按收藏和評分排序，不看標籤，也不看類型。
- * 低分排到後面，但仍留在清單裡。沒有收藏或評分時維持原順序。
+ * 推介按收藏、評分與觀看學習權重排序。
+ * 低分排到後面，但仍留在清單裡。沒有任何信號時維持原順序。
  */
 export function recommendLibrary<T extends RecFile>(
   files: T[],
   book: TagBook,
   stars?: Record<string, boolean>,
   rates?: Record<string, number>,
+  watches?: WatchBook,
 ): { files: T[]; mode: "taste" | "keep" } {
   const starBook = { ...(stars || readStars()) };
   for (const file of files) {
@@ -194,12 +203,14 @@ export function recommendLibrary<T extends RecFile>(
     if (file?.starred && id && starBook[id] !== false) starBook[id] = true;
   }
   const rateBook = rates || readRatings();
+  const watchBook = watches || readWatchHistory();
   const index = indexFilms(book);
   const ranked = files.map((file, indexAt) => {
-    const row = profileOf(file, indexAt, index, starBook, rateBook);
+    const row = profileOf(file, indexAt, index, starBook, rateBook, watchBook);
     let score = 0;
     if (row.starred) score += 50;
     if (row.rate >= 1) score += (row.rate - 3) * 12;
+    if (row.watchCount >= 1) score += Math.min(18, row.watchCount * 6);
     return { ...row, score };
   });
   ranked.sort((a, b) => {

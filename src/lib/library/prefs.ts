@@ -185,3 +185,219 @@ export function writeRatings(pairs: Array<[string, number]>) {
   localStorage.setItem(RATE_KEY, JSON.stringify(all));
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-ratings"));
 }
+
+export function replaceRatings(incoming: Record<string, number>) {
+  const next: Record<string, number> = {};
+  for (const [key, value] of Object.entries(incoming || {})) {
+    const score = Math.round(Number(value));
+    if (key && score >= 1 && score <= 5) next[key] = score;
+  }
+  rateCache = next;
+  if (typeof localStorage !== "undefined") localStorage.setItem(RATE_KEY, JSON.stringify(next));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-ratings"));
+}
+
+export function clearCovers() {
+  coverCache = {};
+  if (typeof localStorage !== "undefined") localStorage.removeItem(COVER_KEY);
+}
+
+const WATCH_KEY = "phoenix-watch";
+export type WatchEntry = { count: number; at: number };
+export type WatchBook = Record<string, WatchEntry>;
+let watchCache: WatchBook | null = null;
+
+export function readWatchHistory(): WatchBook {
+  if (watchCache) return watchCache;
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}");
+    const next: WatchBook = {};
+    if (parsed && typeof parsed === "object") {
+      for (const [key, raw] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!key || !raw || typeof raw !== "object") continue;
+        const row = raw as { count?: unknown; at?: unknown };
+        const count = Math.max(1, Math.min(999, Math.round(Number(row.count) || 0)));
+        const at = Number(row.at) || 0;
+        if (count > 0) next[key] = { count, at };
+      }
+    }
+    watchCache = next;
+  } catch {
+    watchCache = {};
+  }
+  return watchCache;
+}
+
+export function recordWatch(key: string) {
+  const id = String(key || "").trim();
+  if (!id || typeof localStorage === "undefined") return;
+  const all = { ...readWatchHistory() };
+  const prev = all[id];
+  all[id] = { count: Math.min(999, (prev?.count || 0) + 1), at: Date.now() };
+  const keys = Object.keys(all);
+  if (keys.length > 500) {
+    keys
+      .sort((a, b) => (all[a]?.at || 0) - (all[b]?.at || 0))
+      .slice(0, keys.length - 500)
+      .forEach((dropKey) => {
+        delete all[dropKey];
+      });
+  }
+  watchCache = all;
+  localStorage.setItem(WATCH_KEY, JSON.stringify(all));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-watch"));
+}
+
+export function clearWatchHistory() {
+  watchCache = {};
+  if (typeof localStorage !== "undefined") localStorage.removeItem(WATCH_KEY);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-watch"));
+}
+
+export function countWatchHistory() {
+  return Object.keys(readWatchHistory()).length;
+}
+
+const PROGRESS_KEY = "phoenix-progress";
+export type PlayProgressEntry = { time: number; duration: number; at: number };
+type ProgressBook = Record<string, PlayProgressEntry>;
+let progressCache: ProgressBook | null = null;
+
+function readProgressBook(): ProgressBook {
+  if (progressCache) return progressCache;
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+    const next: ProgressBook = {};
+    if (parsed && typeof parsed === "object") {
+      for (const [key, raw] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!key || !raw || typeof raw !== "object") continue;
+        const row = raw as { time?: unknown; duration?: unknown; at?: unknown };
+        const time = Number(row.time) || 0;
+        const duration = Number(row.duration) || 0;
+        const at = Number(row.at) || 0;
+        if (Number.isFinite(time) && time >= 5) {
+          next[key] = { time, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, at };
+        }
+      }
+    }
+    progressCache = next;
+  } catch {
+    progressCache = {};
+  }
+  return progressCache;
+}
+
+function saveProgressBook(book: ProgressBook) {
+  const keys = Object.keys(book);
+  if (keys.length > 500) {
+    keys
+      .sort((a, b) => (book[a]?.at || 0) - (book[b]?.at || 0))
+      .slice(0, keys.length - 500)
+      .forEach((dropKey) => {
+        delete book[dropKey];
+      });
+  }
+  progressCache = book;
+  if (typeof localStorage !== "undefined") localStorage.setItem(PROGRESS_KEY, JSON.stringify(book));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-progress"));
+}
+
+export function readPlayProgress(key: string): number {
+  const id = String(key || "").trim();
+  if (!id) return 0;
+  const row = readProgressBook()[id];
+  if (!row || !Number.isFinite(row.time) || row.time < 5) return 0;
+  if (row.duration > 0 && row.time >= row.duration - 10) return 0;
+  return row.time;
+}
+
+export function writePlayProgress(key: string, time: number, duration = 0) {
+  const id = String(key || "").trim();
+  if (!id) return;
+  const book = { ...readProgressBook() };
+  const finiteTime = Number.isFinite(time) ? time : 0;
+  const finiteDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  if (finiteTime < 5 || (finiteDur > 0 && finiteTime >= finiteDur - 10)) {
+    if (!(id in book)) return;
+    delete book[id];
+    saveProgressBook(book);
+    return;
+  }
+  book[id] = { time: Math.round(finiteTime * 10) / 10, duration: Math.round(finiteDur), at: Date.now() };
+  saveProgressBook(book);
+}
+
+export function clearPlayProgress() {
+  progressCache = {};
+  if (typeof localStorage !== "undefined") localStorage.removeItem(PROGRESS_KEY);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mythical-progress"));
+}
+
+export function countPlayProgress() {
+  return Object.keys(readProgressBook()).length;
+}
+
+export function formatResumeTime(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export function attachProgressMemory(
+  video: HTMLVideoElement,
+  key: string,
+  enabled: boolean,
+  onResumed?: (seconds: number) => void,
+): () => void {
+  const id = String(key || "").trim();
+  if (!video || !id || !enabled) return () => {};
+  let restored = false;
+  let lastSavedAt = 0;
+
+  const tryRestore = () => {
+    if (restored) return;
+    restored = true;
+    const saved = readPlayProgress(id);
+    if (saved < 5) return;
+    const dur = Number.isFinite(video.duration) ? video.duration : 0;
+    if (dur > 0 && saved >= dur - 10) return;
+    try {
+      video.currentTime = saved;
+      onResumed?.(saved);
+    } catch {
+      /* ignore seek errors before metadata */
+    }
+  };
+
+  const flush = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastSavedAt < 2000) return;
+    lastSavedAt = now;
+    writePlayProgress(id, video.currentTime || 0, video.duration || 0);
+  };
+
+  const onTimeUpdate = () => flush(false);
+  const onPause = () => flush(true);
+  const onEnded = () => writePlayProgress(id, 0, video.duration || 0);
+
+  if (video.readyState >= 1) tryRestore();
+  video.addEventListener("loadedmetadata", tryRestore);
+  video.addEventListener("timeupdate", onTimeUpdate);
+  video.addEventListener("pause", onPause);
+  video.addEventListener("ended", onEnded);
+
+  return () => {
+    flush(true);
+    video.removeEventListener("loadedmetadata", tryRestore);
+    video.removeEventListener("timeupdate", onTimeUpdate);
+    video.removeEventListener("pause", onPause);
+    video.removeEventListener("ended", onEnded);
+  };
+}
+

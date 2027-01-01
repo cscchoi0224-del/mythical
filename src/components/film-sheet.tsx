@@ -7,6 +7,7 @@ import { setCachedCloudLinks } from "@/lib/pikpak/link-cache";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
 import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
+import { attachProgressMemory, formatResumeTime } from "@/lib/library/prefs";
 import { picturePayload, useShelf } from "@/lib/shelf";
 import { MediaVideo } from "@/components/media-video";
 import { desktopBridge, desktopPlay } from "@/lib/desktop";
@@ -168,6 +169,15 @@ export function FilmSheet({
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const cuesRef = useRef<AiCue[]>([]);
   const creds = useShelf((state) => state.creds);
+  const rememberProgress = useShelf((state) => state.rememberProgress);
+
+  useEffect(() => {
+    if (!videoEl || !current) return;
+    const progressKey = detail.id || detail.hash || detail.name || current.url;
+    return attachProgressMemory(videoEl, progressKey, rememberProgress !== false, (saved) => {
+      setNote(`已從 ${formatResumeTime(saved)} 續播`);
+    });
+  }, [videoEl, detail.id, detail.hash, detail.name, current?.url, rememberProgress]);
 
   useEffect(() => {
     const bump = () => {

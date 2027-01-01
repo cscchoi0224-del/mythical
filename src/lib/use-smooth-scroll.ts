@@ -100,7 +100,7 @@ export function useSmoothScroll(ref: RefObject<HTMLElement | null>, ease = 0.12,
       stop();
     };
     const onWheel = (event: WheelEvent) => {
-      if (reduced || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      if (reduced || document.documentElement.dataset.motion === "reduced" || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       if (!frame) {
         if (ro && node.firstElementChild && node.firstElementChild !== observedChild) {
           if (observedChild) ro.unobserve(observedChild);

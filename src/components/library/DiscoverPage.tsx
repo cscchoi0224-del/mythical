@@ -553,6 +553,7 @@ export const DiscoverPage = memo(function DiscoverPage({
   }, []);
   const handleDiscoverPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "touch" || scrollPauseRef.current.active) return;
+    if (typeof document !== "undefined" && (document.documentElement.dataset.cardGlow === "off" || document.documentElement.dataset.motion === "reduced")) return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const state = glowRef.current;
     state.x = event.clientX;

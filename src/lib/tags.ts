@@ -1,4 +1,4 @@
-import { falseAvName } from "@/lib/discover/kind";
+import { falseAvName } from "./discover/kind.ts";
 
 const KEY = "phoenix-tags";
 

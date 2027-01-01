@@ -164,6 +164,7 @@ import { bindPlayerDock, desktopBridge, desktopPlay, desktopPlayMore, desktopShe
 import { isMobileGateway, mobileLocalBridge, pushMobileTagSync, subscribeMobileGateway, syncDesktopVaultToMobile } from "@/lib/mobile-client";
 import { loadAiPlay } from "@/lib/pikpak/ai-play";
 import { clearLinkCaches, invalidateCloudLinks, invalidateOnlineStream, prefetchCloudLink, prefetchOnlineLink, resolveCloudLink, resolveOnlineLink, setCachedCloudLinks } from "@/lib/pikpak/link-cache";
+import { isReducedMotion } from "@/lib/appearance";
 import { picturePayload, useShelf, preferredFolder } from "@/lib/shelf";
 import { applyAvWork, applyTypedTags, avReady, createTag, createType, filmHasTag, filmKey, filmShelf, filmsAsFiles, readTagBook, removeTag, removeTags, removeType, renameTag, renameType, setFilmShelf, SHELVES, toggleFilmTag, writeTagBook } from "@/lib/tags";
 import { setPhoenixSides } from "@/lib/side-buttons";
@@ -178,7 +179,7 @@ import { SelectionBar } from "@/components/library/SelectionBar";
 import { usePresentedFiles } from "@/hooks/useLibraryFiles";
 import { useSelection } from "@/hooks/useSelection";
 import { collectDrop, isTextField, keepTextMenu, placeMenu, textSelected, wantsTextSelection } from "@/lib/library/dom";
-import { forgetCover, pinAsFile, readCovers, readHand, readRating, readRatings, readSlidePref, readStars, samePath, toPin, writeCover, writeHand, writeRatings, writeSlidePref, writeStars } from "@/lib/library/prefs";
+import { attachProgressMemory, forgetCover, pinAsFile, readCovers, readHand, readRating, readRatings, readSlidePref, readStars, readWatchHistory, recordWatch, samePath, toPin, writeCover, writeHand, writeRatings, writeSlidePref, writeStars } from "@/lib/library/prefs";
 import { isStarredFile, keepKind, mergeFiles, orderOf, publishList, snapKey } from "@/lib/library/present";
 import { recommendLibrary } from "@/lib/recommend";
 import { onIdle } from "@/lib/library/idle";
@@ -388,7 +389,14 @@ export function Library() {
 		name: "常用"
 	}]);
 	const [files, setFiles] = useState([]);
-	const [homeLane, setHomeLane] = useState("rec");
+	const [initialStartView] = useState(() => {
+		const s = useShelf.getState().startView;
+		return s === "local" || s === "folder" || s === "tags" || s === "star" || s === "pins" ? s : "home";
+	});
+	const [homeLane, setHomeLane] = useState(() => {
+		const l = useShelf.getState().startHomeLane;
+		return l === "all" || l === "cloud" || l === "local" || l === "discover" ? l : "rec";
+	});
 	const [homeLocal, setHomeLocal] = useState([]);
 	const [homeLocalDone, setHomeLocalDone] = useState(true);
 	const [cloudOpen, setCloudOpen] = useState(false);
@@ -408,7 +416,7 @@ export function Library() {
 	const [searchHits, setSearchHits] = useState([]);
 	const [searchBusy, setSearchBusy] = useState(false);
 	const [searchHistory, setSearchHistory] = useState([]);
-	const [view, setView] = useState("home");
+	const [view, setView] = useState(initialStartView);
 	const [initVisited, setInitVisited] = useState(false);
 	useEffect(() => {
 		if (view === "init") setInitVisited(true);
@@ -547,7 +555,14 @@ export function Library() {
 	const [renaming, setRenaming] = useState("");
 	const [deleteAsk, setDeleteAsk] = useState(false);
 	const [tagWipe, setTagWipe] = useState("");
-	const [navOpen, setNavOpenRaw] = useState(() => (typeof window === "undefined" ? true : !window.matchMedia("(max-width: 1023px)").matches));
+	const [navOpen, setNavOpenRaw] = useState(() => {
+		if (typeof window === "undefined") return true;
+		if (window.matchMedia("(max-width: 1023px)").matches) return false;
+		const { railMode, railOpen } = useShelf.getState();
+		if (railMode === "open") return true;
+		if (railMode === "collapsed") return false;
+		return railOpen !== false;
+	});
 	const navOpenRef = useRef(navOpen);
 	navOpenRef.current = navOpen;
 	const appRef = useRef(null);
@@ -559,6 +574,9 @@ export function Library() {
 		const target = typeof next === "function" ? Boolean(next(prev)) : Boolean(next);
 		if (target === prev) return;
 		if (typeof window !== "undefined") {
+			if (!window.matchMedia("(max-width: 1023px)").matches) {
+				useShelf.getState().setRailOpen(target);
+			}
 			const prevFlip = railFlipRef.current;
 			if (prevFlip) {
 				prevFlip.railAnim?.cancel();
@@ -579,7 +597,7 @@ export function Library() {
 	(typeof window !== "undefined" ? useLayoutEffect : useEffect)(() => {
 		const flip = railFlipRef.current;
 		if (!flip) return;
-		if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+		if (typeof window === "undefined" || isReducedMotion()) {
 			railFlipRef.current = null;
 			return;
 		}
@@ -631,7 +649,7 @@ export function Library() {
 		};
 	}, [navOpen]);
 	const [desktop] = useState(() => Boolean(desktopBridge()));
-	const [shownView, setShownView] = useState("home");
+	const [shownView, setShownView] = useState(initialStartView);
 	const [shownPlace, setShownPlace] = useState("");
 	const [trailTick, setTrailTick] = useState(0);
 	const [fileMenu, setFileMenu] = useState(null);
@@ -660,14 +678,14 @@ export function Library() {
 	const searchLive = useRef(false);
 	const filesRef = useRef([]);
 	const listedKeyRef = useRef("");
-	const viewRef = useRef("home");
+	const viewRef = useRef(initialStartView);
 	const navKeyRef = useRef("");
 	const readyRef = useRef("");
 	const placeReady = useRef(false);
 	const pageShot = useRef({ query: "", sort: "new", tags: [] });
 	const thumbStop = useRef(null);
 	const historyRef = useRef([{
-		view: "home",
+		view: initialStartView,
 		crumbs: [{
 			id: "",
 			name: "雲端"
@@ -1402,7 +1420,7 @@ export function Library() {
 						busy: false
 					} : null;
 					if (searchPage.current) void moreCloud();
-					if (word) setSearchHistory((current) => {
+					if (word && useShelf.getState().learnRecommend !== false) setSearchHistory((current) => {
 						const next = [word, ...current.filter((item) => item !== word)].slice(0, 12);
 						writeSearchHistory(next);
 						return next;
@@ -1904,7 +1922,59 @@ export function Library() {
 	useEffect(() => {
 		const bump = () => setRateRev((value) => value + 1);
 		window.addEventListener("mythical-ratings", bump);
-		return () => window.removeEventListener("mythical-ratings", bump);
+		window.addEventListener("mythical-watch", bump);
+		return () => {
+			window.removeEventListener("mythical-ratings", bump);
+			window.removeEventListener("mythical-watch", bump);
+		};
+	}, []);
+	useEffect(() => {
+		const onCacheCleared = (event) => {
+			const scope = event?.detail?.scope;
+			if (scope === "lists") {
+				listCache.current.clear();
+				prefetched.current.clear();
+				prefetching.current.clear();
+				replaceList.current = true;
+				void load();
+			} else if (scope === "thumbs") {
+				setCovers({});
+			}
+		};
+		window.addEventListener("mythical-cache-cleared", onCacheCleared);
+		return () => window.removeEventListener("mythical-cache-cleared", onCacheCleared);
+	}, [load]);
+	useEffect(() => {
+		if (initialStartView === "home" && homeLane === "discover") {
+			void loadDiscoverPage();
+		}
+		if (initialStartView !== "local") return;
+		let alive = true;
+		void (async () => {
+			try {
+				const downloads = await loadDownloads();
+				const saved = savedLocalRoot(downloads);
+				if (saved && localBridge()?.listDir) {
+					if (!alive) return;
+					setLocalNeedsGrant(false);
+					setLocalCrumbs([{ id: "local-root", name: saved.name || "本地" }]);
+					return;
+				}
+				const handle = await downloads.grantDownloadDir(false);
+				if (!alive) return;
+				if (!handle) {
+					setLocalNeedsGrant(true);
+					return;
+				}
+				localRootRef.current = handle;
+				localDirRef.current.set("local-root", handle);
+				setLocalNeedsGrant(false);
+				setLocalCrumbs([{ id: "local-root", name: handle.name || "本地" }]);
+			} catch {
+				if (alive) setLocalNeedsGrant(true);
+			}
+		})();
+		return () => { alive = false; };
 	}, []);
 	useEffect(() => {
 		let cancel = false;
@@ -2116,7 +2186,7 @@ export function Library() {
 		}
 		const pool = [...byId.values()];
 		if (!pool.length) return { files: [], mode: "keep" };
-		const picked = recommendLibrary(pool, tagBook, starBook, readRatings());
+		const picked = recommendLibrary(pool, tagBook, starBook, readRatings(), readWatchHistory());
 		return { files: picked.files, mode: picked.mode };
 	}, [view, homeLane, files, homeLocal, fileKind, tagBook, starBook, starFiles, rateRev]);
 	useEffect(() => {
@@ -2136,10 +2206,11 @@ export function Library() {
 			}
 			const next = recModel.files;
 			const mode = recModel.mode;
+			const learning = useShelf.getState().learnRecommend !== false;
 			startTransition(() => {
 				setRecSnapshot(next);
 				setRecReady(true);
-				setRecHint(!starReady ? "正在讀取收藏…" : mode === "keep" ? "還沒有收藏或評分，先照原順序顯示全部。收藏或評分之後會按這兩項排。" : "");
+				setRecHint(!starReady ? "正在讀取收藏…" : mode === "keep" ? (learning ? "還沒有收藏、評分或觀看紀錄，先照原順序顯示全部。" : "無痕瀏覽中（暫停推介學習），先照原順序顯示全部。") : (learning ? "" : "無痕瀏覽中 · 已暫停記錄新的觀看偏好"));
 			});
 		}, wait);
 		return () => {
@@ -3665,6 +3736,9 @@ export function Library() {
 		setNote("");
 	}
 	async function playFile(file, where = "window") {
+		if (useShelf.getState().learnRecommend !== false && file && file.kind !== "drive#folder") {
+			recordWatch(filmKey(file));
+		}
 		if (where === "page") openLibraryDetail(file);
 		if (file.online) {
 			await playOnline(file, where);
@@ -4277,6 +4351,10 @@ export function Library() {
 		onCardPointerDown: (event, file) => {
 			if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
 			beginCarry(event, file);
+			if (useShelf.getState().clickMode === "select") {
+				skipOpen.current = false;
+				return;
+			}
 			if (picked.size && !picked.has(file.id)) {
 				skipOpen.current = true;
 				return;
@@ -4295,6 +4373,10 @@ export function Library() {
 				toggle(file.id);
 				return;
 			}
+			if (useShelf.getState().clickMode === "select") {
+				toggle(file.id);
+				return;
+			}
 			if (skipOpen.current) {
 				const clear = picked.size && !picked.has(file.id);
 				skipOpen.current = false;
@@ -4309,6 +4391,18 @@ export function Library() {
 		},
 		onCardDoubleClick: (event, file) => {
 			if (event.ctrlKey || event.metaKey) return;
+			if (useShelf.getState().clickMode === "select") {
+				if (file.kind === "drive#folder") {
+					openItem(file);
+				} else if (isImage(file)) {
+					setPhoto(file);
+				} else if (isVideo(file) || file.online) {
+					void playFile(file);
+				} else {
+					openItem(file);
+				}
+				return;
+			}
 			doubleCard(file);
 		},
 		onCardContextMenu: (event, file) => {
@@ -4318,6 +4412,7 @@ export function Library() {
 			openFileMenu(file, event.clientX, event.clientY);
 		},
 		onPrefetch: (file) => {
+			if (useShelf.getState().hoverPrefetch === false) return;
 			if (file.kind === "drive#folder" && !file.local) {
 				prefetchFolder(file.id);
 				return;
@@ -5393,6 +5488,14 @@ export function Library() {
 					},
 					children: /* @__PURE__ */ jsx(X, {})
 				}), /* @__PURE__ */ jsx("video", {
+					ref: (el) => {
+						if (!el) return;
+						return attachProgressMemory(
+							el,
+							open.localPath || open.id || open.name || "",
+							useShelf.getState().rememberProgress !== false
+						);
+					},
 					src: open.localPlay,
 					controls: true,
 					autoPlay: true,
@@ -5429,6 +5532,7 @@ export function Library() {
 			}) : null,
 			photo ? /* @__PURE__ */ jsxs("div", {
 				ref: photoStage,
+				"data-photo-frame": "",
 				className: "fixed inset-0 z-40 grid place-items-center bg-ink/80 p-4",
 				role: "dialog",
 				"aria-modal": "true",

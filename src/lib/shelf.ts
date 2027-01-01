@@ -6,6 +6,12 @@ export type SortKey = "new" | "name" | "size" | "score";
 export type CardSize = "sm" | "md" | "lg";
 export type FileKind = "all" | "video" | "image";
 export type ThemeName = "dark" | "light";
+export type AccentName = "brass" | "amber" | "glacier" | "emerald" | "rose" | "silver";
+export type TyndallMode = "drift" | "static" | "off";
+export type StartView = "home" | "local" | "folder" | "tags" | "star" | "pins";
+export type HomeLane = "rec" | "all" | "cloud" | "local" | "discover";
+export type RailMode = "remember" | "open" | "collapsed";
+export type ClickMode = "play" | "select";
 export type Level = "low" | "mid" | "high" | "ultra";
 
 const LOGIN_KEY = "pianxia-login";
@@ -62,13 +68,30 @@ export type PictureProfile = {
   shader: "off" | "light" | "strong" | Level | "artcnn" | "artcnn-ds" | "artcnn-ds-32" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
 };
 
-type Shelf = {
-  deviceId: string;
-  username: string;
-  creds: Creds | null;
+export type ExportableShelfSettings = {
   sorts: Record<string, SortKey>;
   pins: Pin[];
   theme: ThemeName;
+  accent: AccentName;
+  tyndallMode: TyndallMode;
+  cardGlow: boolean;
+  cardHover: boolean;
+  smoothScroll: boolean;
+  reduceMotion: boolean;
+  startView: StartView;
+  startHomeLane: HomeLane;
+  railMode: RailMode;
+  railOpen: boolean;
+  showCardDuration: boolean;
+  showCardSize: boolean;
+  showCardTag: boolean;
+  showCardStar: boolean;
+  clickMode: ClickMode;
+  hoverPrefetch: boolean;
+  privacyBlurOnBlur: boolean;
+  privacyBossKey: boolean;
+  learnRecommend: boolean;
+  rememberProgress: boolean;
   defaultSort: SortKey;
   cardSize: CardSize;
   fileKind: FileKind;
@@ -95,17 +118,43 @@ type Shelf = {
   interpolate: boolean;
   renderer: "gpu-next" | "gpu";
   gpuApi: "d3d11" | "vulkan" | "opengl";
-  scale: "sharp" | "ewa" | "sharper" | "soft" | "plain" | "bilinear" | "spline36" | "lanczos" | "ewa_lanczos" | "ewa_lanczossharp" | "mitchell" | "nnedi3";
-  shader: "off" | "light" | "strong" | Level | "artcnn" | "artcnn-ds" | "artcnn-ds-32" | "anime4k" | "krig" | "cfl" | "ssim" | "ravu";
+  scale: PictureProfile["scale"];
+  shader: PictureProfile["shader"];
   pictureProfiles: PictureProfile[];
   activePicture: string;
   saveFolder: { id: string; name: string } | null;
+};
+
+type Shelf = ExportableShelfSettings & {
+  deviceId: string;
+  username: string;
+  creds: Creds | null;
   setSaveFolder: (saveFolder: { id: string; name: string } | null) => void;
   setDeviceId: (deviceId: string) => void;
   setSession: (username: string, creds: Creds) => void;
   setCreds: (creds: Creds) => void;
   setFolderSort: (key: string, sort: SortKey) => void;
   setTheme: (theme: ThemeName) => void;
+  setAccent: (accent: AccentName) => void;
+  setTyndallMode: (tyndallMode: TyndallMode) => void;
+  setCardGlow: (cardGlow: boolean) => void;
+  setCardHover: (cardHover: boolean) => void;
+  setSmoothScroll: (smoothScroll: boolean) => void;
+  setReduceMotion: (reduceMotion: boolean) => void;
+  setStartView: (startView: StartView) => void;
+  setStartHomeLane: (startHomeLane: HomeLane) => void;
+  setRailMode: (railMode: RailMode) => void;
+  setRailOpen: (railOpen: boolean) => void;
+  setShowCardDuration: (showCardDuration: boolean) => void;
+  setShowCardSize: (showCardSize: boolean) => void;
+  setShowCardTag: (showCardTag: boolean) => void;
+  setShowCardStar: (showCardStar: boolean) => void;
+  setClickMode: (clickMode: ClickMode) => void;
+  setHoverPrefetch: (hoverPrefetch: boolean) => void;
+  setPrivacyBlurOnBlur: (privacyBlurOnBlur: boolean) => void;
+  setPrivacyBossKey: (privacyBossKey: boolean) => void;
+  setLearnRecommend: (learnRecommend: boolean) => void;
+  setRememberProgress: (rememberProgress: boolean) => void;
   setDefaultSort: (defaultSort: SortKey) => void;
   setCardSize: (cardSize: CardSize) => void;
   setFileKind: (fileKind: FileKind) => void;
@@ -140,6 +189,7 @@ type Shelf = {
   addPins: (incoming: Pin[]) => void;
   removePin: (id: string) => void;
   renamePin: (id: string, name: string) => void;
+  importSettings: (patch: Partial<ExportableShelfSettings>) => void;
   expire: () => void;
   logout: () => void;
 };
@@ -153,6 +203,26 @@ export const useShelf = create<Shelf>()(
       sorts: {},
       pins: [],
       theme: "dark",
+      accent: "brass",
+      tyndallMode: "drift",
+      cardGlow: true,
+      cardHover: true,
+      smoothScroll: true,
+      reduceMotion: false,
+      startView: "home",
+      startHomeLane: "rec",
+      railMode: "remember",
+      railOpen: true,
+      showCardDuration: true,
+      showCardSize: true,
+      showCardTag: true,
+      showCardStar: true,
+      clickMode: "play",
+      hoverPrefetch: true,
+      privacyBlurOnBlur: false,
+      privacyBossKey: true,
+      learnRecommend: true,
+      rememberProgress: true,
       defaultSort: "new",
       cardSize: "lg",
       fileKind: "all",
@@ -190,6 +260,26 @@ export const useShelf = create<Shelf>()(
       setCreds: (creds) => set({ creds }),
       setFolderSort: (key, sort) => set((state) => ({ sorts: { ...state.sorts, [key]: sort } })),
       setTheme: (theme) => set({ theme }),
+      setAccent: (accent) => set({ accent }),
+      setTyndallMode: (tyndallMode) => set({ tyndallMode }),
+      setCardGlow: (cardGlow) => set({ cardGlow }),
+      setCardHover: (cardHover) => set({ cardHover }),
+      setSmoothScroll: (smoothScroll) => set({ smoothScroll }),
+      setReduceMotion: (reduceMotion) => set({ reduceMotion }),
+      setStartView: (startView) => set({ startView }),
+      setStartHomeLane: (startHomeLane) => set({ startHomeLane }),
+      setRailMode: (railMode) => set({ railMode }),
+      setRailOpen: (railOpen) => set({ railOpen }),
+      setShowCardDuration: (showCardDuration) => set({ showCardDuration }),
+      setShowCardSize: (showCardSize) => set({ showCardSize }),
+      setShowCardTag: (showCardTag) => set({ showCardTag }),
+      setShowCardStar: (showCardStar) => set({ showCardStar }),
+      setClickMode: (clickMode) => set({ clickMode }),
+      setHoverPrefetch: (hoverPrefetch) => set({ hoverPrefetch }),
+      setPrivacyBlurOnBlur: (privacyBlurOnBlur) => set({ privacyBlurOnBlur }),
+      setPrivacyBossKey: (privacyBossKey) => set({ privacyBossKey }),
+      setLearnRecommend: (learnRecommend) => set({ learnRecommend }),
+      setRememberProgress: (rememberProgress) => set({ rememberProgress }),
       setDefaultSort: (defaultSort) => set({ defaultSort }),
       setCardSize: (cardSize) => set({ cardSize }),
       setFileKind: (fileKind) => set({ fileKind }),
@@ -259,6 +349,7 @@ export const useShelf = create<Shelf>()(
       removePin: (id) => set((state) => ({ pins: state.pins.filter((pin) => pin.id !== id) })),
       renamePin: (id, name) =>
         set((state) => ({ pins: state.pins.map((pin) => (pin.id === id ? { ...pin, name } : pin)) })),
+      importSettings: (patch) => set((state) => ({ ...state, ...patch })),
       expire: () => set({ creds: null }),
       logout: () => {
         clearLogin();
@@ -267,13 +358,33 @@ export const useShelf = create<Shelf>()(
     }),
     {
       name: "pianxia",
-      version: 3,
+      version: 4,
       migrate: (persisted, fromVersion) => {
         const base = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
         return {
           ...base,
           ...(fromVersion < 2 ? { nvidiaSr: true, interpolate: true } : {}),
           pictureEnabled: typeof base.pictureEnabled === "boolean" ? base.pictureEnabled : true,
+          accent: typeof base.accent === "string" ? base.accent : "brass",
+          tyndallMode: typeof base.tyndallMode === "string" ? base.tyndallMode : "drift",
+          cardGlow: typeof base.cardGlow === "boolean" ? base.cardGlow : true,
+          cardHover: typeof base.cardHover === "boolean" ? base.cardHover : true,
+          smoothScroll: typeof base.smoothScroll === "boolean" ? base.smoothScroll : true,
+          reduceMotion: typeof base.reduceMotion === "boolean" ? base.reduceMotion : false,
+          startView: typeof base.startView === "string" ? base.startView : "home",
+          startHomeLane: typeof base.startHomeLane === "string" ? base.startHomeLane : "rec",
+          railMode: typeof base.railMode === "string" ? base.railMode : "remember",
+          railOpen: typeof base.railOpen === "boolean" ? base.railOpen : true,
+          showCardDuration: typeof base.showCardDuration === "boolean" ? base.showCardDuration : true,
+          showCardSize: typeof base.showCardSize === "boolean" ? base.showCardSize : true,
+          showCardTag: typeof base.showCardTag === "boolean" ? base.showCardTag : true,
+          showCardStar: typeof base.showCardStar === "boolean" ? base.showCardStar : true,
+          clickMode: typeof base.clickMode === "string" ? base.clickMode : "play",
+          hoverPrefetch: typeof base.hoverPrefetch === "boolean" ? base.hoverPrefetch : true,
+          privacyBlurOnBlur: typeof base.privacyBlurOnBlur === "boolean" ? base.privacyBlurOnBlur : false,
+          privacyBossKey: typeof base.privacyBossKey === "boolean" ? base.privacyBossKey : true,
+          learnRecommend: typeof base.learnRecommend === "boolean" ? base.learnRecommend : true,
+          rememberProgress: typeof base.rememberProgress === "boolean" ? base.rememberProgress : true,
         };
       },
       storage: createJSONStorage(() => localStorage),
@@ -285,6 +396,26 @@ export const useShelf = create<Shelf>()(
         sorts: state.sorts,
         pins: state.pins,
         theme: state.theme,
+        accent: state.accent,
+        tyndallMode: state.tyndallMode,
+        cardGlow: state.cardGlow,
+        cardHover: state.cardHover,
+        smoothScroll: state.smoothScroll,
+        reduceMotion: state.reduceMotion,
+        startView: state.startView,
+        startHomeLane: state.startHomeLane,
+        railMode: state.railMode,
+        railOpen: state.railOpen,
+        showCardDuration: state.showCardDuration,
+        showCardSize: state.showCardSize,
+        showCardTag: state.showCardTag,
+        showCardStar: state.showCardStar,
+        clickMode: state.clickMode,
+        hoverPrefetch: state.hoverPrefetch,
+        privacyBlurOnBlur: state.privacyBlurOnBlur,
+        privacyBossKey: state.privacyBossKey,
+        learnRecommend: state.learnRecommend,
+        rememberProgress: state.rememberProgress,
         defaultSort: state.defaultSort,
         cardSize: state.cardSize,
         fileKind: state.fileKind,
@@ -383,9 +514,10 @@ export function pictureSnapshot(state: {
   };
 }
 
-export function picturePayloadFrom(state: Parameters<typeof pictureSnapshot>[0]) {
+export function picturePayloadFrom(state: Parameters<typeof pictureSnapshot>[0] & { rememberProgress?: boolean }) {
   const shot = pictureSnapshot(state);
   const enabled = shot.pictureEnabled !== false;
+  const rememberProgress = state.rememberProgress !== false;
   if (!enabled) {
     return {
       ...shot,
@@ -400,12 +532,14 @@ export function picturePayloadFrom(state: Parameters<typeof pictureSnapshot>[0])
       deband: "off" as const,
       scale: "plain" as const,
       shader: "off" as const,
+      rememberProgress,
     };
   }
   return {
     ...shot,
     superResolution: shot.nvidiaSr,
     hdr: shot.nvidiaHdr,
+    rememberProgress,
   };
 }
 

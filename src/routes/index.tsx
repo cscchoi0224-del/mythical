@@ -1,10 +1,12 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { applyAppearanceToDom, isReducedMotion } from "@/lib/appearance";
 import { desktopBridge } from "@/lib/desktop";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import { useMist } from "@/lib/mist/store";
 import { bootstrapMobileGateway, syncDesktopVaultToMobile } from "@/lib/mobile-client";
 import { withAppPrefix } from "@/lib/prefix";
+import { clearPrivacyBlur, getPrivacySnapshot, setAutoPrivacyBlur, subscribePrivacy, togglePrivacyBlur } from "@/lib/privacy";
 import { useRealm } from "@/lib/realm";
 import { installSideRouter } from "@/lib/side-buttons";
 import { useShelf } from "@/lib/shelf";
@@ -116,6 +118,59 @@ function MagnetDockHost() {
   );
 }
 
+function PrivacyBlurHost() {
+  const blurOnBlur = useShelf((s) => s.privacyBlurOnBlur);
+  const bossKey = useShelf((s) => s.privacyBossKey);
+  const [snap, setSnap] = useState(() => getPrivacySnapshot());
+
+  useEffect(() => subscribePrivacy(() => setSnap(getPrivacySnapshot())), []);
+
+  useEffect(() => {
+    if (!blurOnBlur) {
+      setAutoPrivacyBlur(false);
+      return;
+    }
+    const onBlur = () => setAutoPrivacyBlur(true);
+    const onFocus = () => setAutoPrivacyBlur(false);
+    const onVis = () => setAutoPrivacyBlur(document.hidden);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      setAutoPrivacyBlur(false);
+    };
+  }, [blurOnBlur]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (bossKey && event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        togglePrivacyBlur();
+        return;
+      }
+      if (event.key === "Escape" && getPrivacySnapshot().manual) {
+        clearPrivacyBlur();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [bossKey]);
+
+  if (!snap.active) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => clearPrivacyBlur()}
+      className="fixed top-3 left-1/2 z-[260] -translate-x-1/2 rounded-full border border-brass/60 bg-ink/90 px-4 py-1.5 text-xs font-medium text-ivory shadow-lg backdrop-blur-md"
+    >
+      隱私遮蔽中 · 點擊{bossKey ? "或按 Alt+B " : ""}解除
+    </button>
+  );
+}
+
 function SettingsHost({ shell, initial }: { shell: boolean; initial: SettingsTab | null }) {
   const [loaded, setLoaded] = useState(shell);
   const [req, setReq] = useState<{ open: boolean; tab: SettingsTab | null }>({ open: shell, tab: initial });
@@ -162,7 +217,7 @@ function useRealmFade(realm: string) {
       setLeaving(false);
       return;
     }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (isReducedMotion()) {
       setShown(realm);
       setLeaving(false);
       return;
@@ -185,6 +240,11 @@ function MythicalApp() {
   const realm = useRealm((s) => s.realm);
   const { shown, leaving } = useRealmFade(realm);
   const theme = useShelf((s) => s.theme);
+  const accent = useShelf((s) => s.accent);
+  const tyndallMode = useShelf((s) => s.tyndallMode);
+  const cardGlow = useShelf((s) => s.cardGlow);
+  const cardHover = useShelf((s) => s.cardHover);
+  const reduceMotion = useShelf((s) => s.reduceMotion);
   const shelfCreds = useShelf((s) => s.creds);
   const shelfUser = useShelf((s) => s.username);
 
@@ -207,9 +267,9 @@ function MythicalApp() {
 
   useEffect(() => {
     const next = theme ?? "dark";
-    document.documentElement.dataset.theme = next;
+    applyAppearanceToDom({ theme: next, accent, tyndallMode, cardGlow, cardHover, reduceMotion });
     if (useMist.getState().theme !== next) useMist.getState().setTheme(next);
-  }, [theme]);
+  }, [theme, accent, tyndallMode, cardGlow, cardHover, reduceMotion]);
 
   useEffect(() => {
     for (const file of ["/phoenix.png", "/chimera.png", "/mythical.png"]) {
@@ -248,10 +308,10 @@ function MythicalApp() {
   }, [realm, settingsShell]);
 
   return (
-    <div className="relative h-dvh overflow-hidden bg-[#110e0b]">
+    <div className="relative h-dvh overflow-hidden bg-ink">
       {settingsShell ? null : (
         <>
-          <Suspense fallback={<div className="absolute inset-0 bg-[#110e0b]" />}>
+          <Suspense fallback={<div className="absolute inset-0 bg-ink" />}>
             <div className={`realm-stage absolute inset-0 ${leaving ? "is-off" : ""}`}>
             <div key={shown} className={`realm-enter absolute inset-0 ${shown === "chimera" ? "realm-chimera" : ""}`}>
             {shown === "phoenix" ? <ShelfApp /> : <MistRoot />}
@@ -262,6 +322,7 @@ function MythicalApp() {
         </>
       )}
       <SettingsHost shell={settingsShell} initial={mode} />
+      <PrivacyBlurHost />
     </div>
   );
 }

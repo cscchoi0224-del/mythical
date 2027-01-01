@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop" / "windows"
 WEB = SHELL / "web"
 PREFIX = "Mythical-win32-x64/resources/app/"
-ASSET = "Mythical-Windows-8.72.zip"
-BASE_ASSET = "Mythical-Windows-8.71.zip"
-TAG = "v8.72"
-BASE_TAG = "v8.71"
+ASSET = "Mythical-Windows-8.73.zip"
+BASE_ASSET = "Mythical-Windows-8.72.zip"
+TAG = "v8.73"
+BASE_TAG = "v8.72"
 REPO = "cscchoi0224-del/mythical"
 
 
@@ -141,13 +141,14 @@ def main():
         if view.returncode != 0:
             notes = Path("/tmp") / "mythical-release-notes.txt"
             notes.write_text(
-                "8.72\n修復 Phoenix 左側欄收合／展開時的頁面重構卡頓問題：\n"
-                "1. 將側欄與右側主區域的收合／展開動畫改為單次重排 + 純 GPU 合成（`clip-path` + FLIP `scaleX`），消除原本每幀改動寬度造成的全頁連續重排與卡頓。\n"
-                "2. 統一展開與收合狀態的側欄圖示橫向對齊（零像素跳位），文字標籤改為平滑淡出並於動畫期間暫停右側卡片懸停計算。\n"
-                "3. 優化 `FileGrid` 列高估算、`ResizeObserver` 尺寸讀取與虛擬列 `translate3d` 定位，減少額外重繪。\n",
+                "8.73\n全面升級 Phoenix／Chimera 個性化設定與功能開關：\n"
+                "1. 外觀與動效：新增 6 套全局強調色主題（暖銅／琥珀／冰藍／翡翠／玫瑰／銀霧，黑夜與白天模式同步適配）、丁達爾光影模式（動態／靜態／純色）、卡片滑鼠微光、懸停微動、平滑滾動與低動效／極速模式。\n"
+                "2. 片庫瀏覽與播放：新增啟動預設頁面、主頁預設分頁、側欄預設展開／收合／記憶、卡片點擊行為（直接播放／點擊選取）、4 項卡片資訊顯示開關、滑鼠懸停預載連結，以及跨內建播放器與 Windows MPV 的播放進度記憶與清除功能。\n"
+                "3. 隱私與推介：新增視窗失焦自動模糊、快速遮蔽快捷鍵（`Alt + B`）與即時遮蔽／解除、推介觀看學習開關（關閉即無痕瀏覽）與觀看紀錄清除。\n"
+                "4. 快取管理與設定備份：新增縮圖與列表索引快取即時容量統計與一鍵清除重建，以及應用程式設定 JSON 匯出／匯入備份還原（自動排除所有帳號與登入憑證）。\n",
                 encoding="utf-8",
             )
-            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.72", "--notes-file", str(notes)])
+            subprocess.check_call(["gh", "release", "create", TAG, "--repo", REPO, "--title", "8.73", "--notes-file", str(notes)])
         subprocess.check_call(["gh", "release", "upload", TAG, str(args.out), "--clobber", "--repo", REPO])
         shell = ROOT / "public" / "windows-shell.zip"
         subprocess.check_call(["gh", "release", "upload", TAG, str(shell), "--clobber", "--repo", REPO])

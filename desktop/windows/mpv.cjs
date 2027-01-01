@@ -158,6 +158,24 @@ function shaderCacheDir() {
   return dir.replace(/\\/g, "/");
 }
 
+function watchLaterDir() {
+  const dir = path.join(process.env.APPDATA || os.tmpdir(), "phoenix", "watch-later");
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+  return dir.replace(/\\/g, "/");
+}
+
+function resumeArgs(body) {
+  if (body?.rememberProgress === false) {
+    return ["--save-position-on-quit=no", "--no-resume-playback"];
+  }
+  return [
+    "--save-position-on-quit=yes",
+    "--resume-playback=yes",
+    `--watch-later-directory=${watchLaterDir()}`,
+    "--watch-later-options=start",
+  ];
+}
+
 function shaderFiles(body) {
   if (!wantPicture(body)) return [];
   const hdr = wantNvidiaHdr(body);
@@ -333,6 +351,7 @@ function buildArgs(body, playlistPath, safe) {
     body.fullscreen === false ? "--no-fs" : "--fs",
     body.closeOnEnd ? "--keep-open=no" : "--keep-open=yes",
     body.autoplay === false ? "--pause=yes" : "--pause=no",
+    ...resumeArgs(body),
     `--volume=${volumeOf(body)}`,
   ];
   const scale = picOn ? effectiveScale(body) : "";
@@ -542,6 +561,7 @@ function runtimeSignature(body) {
     b.fullscreen === false ? 0 : 1,
     b.closeOnEnd ? 1 : 0,
     b.autoplay === false ? 0 : 1,
+    b.rememberProgress === false ? 0 : 1,
     b.theme === "light" ? "light" : "dark",
     b.mobileStream ? 1 : 0,
     svp ? svpShaderFiles(b) : shaderFiles(b),
@@ -669,7 +689,7 @@ function svpPlayArgs(body, playlistPath) {
     "--vd-lavc-dr=no",
     "--hr-seek=no",
     "--hr-seek-framedrop=no",
-    "--no-resume-playback",
+    ...resumeArgs(body),
     "--cache=yes",
     "--demuxer-seekable-cache=yes",
     "--demuxer-max-bytes=512MiB",
@@ -711,7 +731,7 @@ function svpIdleArgs(body) {
     "--vd-lavc-dr=no",
     "--hr-seek=no",
     "--hr-seek-framedrop=no",
-    "--no-resume-playback",
+    ...resumeArgs(body),
     "--cache=yes",
     "--demuxer-seekable-cache=yes",
     "--demuxer-max-bytes=512MiB",
@@ -833,6 +853,8 @@ function runtimeList(body, svp = wantSvp(body)) {
       ["set", "fullscreen", body.fullscreen === false ? "no" : "yes"],
       ["set", "keep-open", body.closeOnEnd ? "no" : "yes"],
       ["set", "pause", body.autoplay === false ? "yes" : "no"],
+      ["set", "save-position-on-quit", body.rememberProgress === false ? "no" : "yes"],
+      ["set", "resume-playback", body.rememberProgress === false ? "no" : "yes"],
       ["set", "ontop", "yes"],
       ["set", "deband", "no"],
       ["set", "sharpen", picOn ? (shaderAmount(body?.shader) || "0") : "0"],
@@ -875,6 +897,8 @@ function runtimeList(body, svp = wantSvp(body)) {
   list.push(["set", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   list.push(["set", "keep-open", body.closeOnEnd ? "no" : "yes"]);
   list.push(["set", "pause", body.autoplay === false ? "yes" : "no"]);
+  list.push(["set", "save-position-on-quit", body.rememberProgress === false ? "no" : "yes"]);
+  list.push(["set", "resume-playback", body.rememberProgress === false ? "no" : "yes"]);
   list.push(["set", "framedrop", "no"]);
   list.push(["set", "video-sync", "audio"]);
   list.push(["set", "target-colorspace-hint", hdrOn ? "auto" : "no"]);
@@ -1104,6 +1128,8 @@ function buildRuntimeBatch(body, keptSvpFilters = [], includeHeaders = true) {
   push(["set_property", "fullscreen", body.fullscreen === false ? "no" : "yes"]);
   push(["set_property", "keep-open", body.closeOnEnd ? "no" : "yes"]);
   push(["set_property", "pause", body.autoplay === false ? "yes" : "no"]);
+  push(["set_property", "save-position-on-quit", body.rememberProgress === false ? "no" : "yes"]);
+  push(["set_property", "resume-playback", body.rememberProgress === false ? "no" : "yes"]);
   push(["set_property", "framedrop", "no"]);
   push(["set_property", "video-sync", "audio"]);
   push(["set_property", "hwdec", hwdecOf()]);

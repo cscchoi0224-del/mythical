@@ -53,6 +53,10 @@ export type FileCardProps = {
   starred: boolean;
   deferThumbs?: boolean;
   eager?: boolean;
+  showDuration?: boolean;
+  showSize?: boolean;
+  showTag?: boolean;
+  showStar?: boolean;
   bridge: RefObject<FileCardBridge | null>;
 };
 
@@ -74,12 +78,17 @@ function sameCard(prev: FileCardProps, next: FileCardProps) {
     prev.starred === next.starred &&
     prev.deferThumbs === next.deferThumbs &&
     prev.eager === next.eager &&
+    (prev.showDuration !== false) === (next.showDuration !== false) &&
+    (prev.showSize !== false) === (next.showSize !== false) &&
+    (prev.showTag !== false) === (next.showTag !== false) &&
+    (prev.showStar !== false) === (next.showStar !== false) &&
     prev.bridge === next.bridge
   );
 }
 
 let reducedMotion: boolean | null = null;
 function prefersReducedMotion() {
+  if (typeof document !== "undefined" && document.documentElement.dataset.motion === "reduced") return true;
   if (reducedMotion !== null) return reducedMotion;
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -92,6 +101,7 @@ function prefersReducedMotion() {
 
 function liveCard(node: HTMLElement) {
   if (prefersReducedMotion()) return;
+  if (typeof document !== "undefined" && document.documentElement.dataset.cardHover === "off") return;
   node.classList.add("is-live");
 }
 
@@ -117,6 +127,10 @@ export const FileCard = memo(function FileCard({
   starred,
   deferThumbs = false,
   eager = false,
+  showDuration = true,
+  showSize = true,
+  showTag = true,
+  showStar = true,
   bridge,
 }: FileCardProps) {
   const duration = formatDuration(file.duration);
@@ -208,7 +222,7 @@ export const FileCard = memo(function FileCard({
               />
             )}
           </div>
-          {duration ? (
+          {showDuration && duration ? (
             <span className="absolute right-2 bottom-12 rounded-md bg-black/75 px-2 py-0.5 text-xs text-white tabular-nums">{duration}</span>
           ) : null}
         </div>
@@ -238,17 +252,19 @@ export const FileCard = memo(function FileCard({
           <div className="flex items-center gap-2">
             <Folder className="size-4 shrink-0 text-brass" />
             <h2 className="min-w-0 flex-1 truncate text-sm select-text">{file.name}</h2>
-            <span className="shrink-0 text-xs text-mist">資料夾</span>
+            {showSize ? <span className="shrink-0 text-xs text-mist">資料夾</span> : null}
           </div>
         ) : (
           <div className="flex items-center gap-2">
             <h2 className="min-w-0 flex-1 truncate cursor-text text-sm select-text">{file.name}</h2>
-            <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{file.online ? (file.source === "jable" ? "Jable" : "MissAV") : formatBytes(file.size)}</span>
+            {showSize ? (
+              <span className="shrink-0 cursor-text text-xs text-mist tabular-nums select-text">{file.online ? (file.source === "jable" ? "Jable" : "MissAV") : formatBytes(file.size)}</span>
+            ) : null}
           </div>
         )}
-        {shownTag ? <p className="truncate text-xs text-brass select-text">{shownTag}</p> : null}
+        {showTag && shownTag ? <p className="truncate text-xs text-brass select-text">{shownTag}</p> : null}
       </div>
-      {file.kind === "drive#file" && !file.local && !file.online ? (
+      {showStar && file.kind === "drive#file" && !file.local && !file.online ? (
         <button
           type="button"
           aria-label={starred ? "已收藏" : "未收藏"}

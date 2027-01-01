@@ -3,6 +3,7 @@ import { Captions, MonitorPlay, RefreshCw, X } from "lucide-react";
 import { AiSubtitlePopover } from "@/components/library/AiSubtitleSheet";
 import { MpvRemotePlayer } from "@/components/library/MpvRemotePlayer";
 import { MediaVideo } from "@/components/media-video";
+import { attachProgressMemory, formatResumeTime } from "@/lib/library/prefs";
 import { getMobileGatewayState } from "@/lib/mobile-client";
 import { attachLiveAi } from "@/lib/pikpak/ai-live";
 import { AI_PREF_KEY, cueAt, cutCues, mergeCue, type AiCue, type AiLanguage } from "@/lib/pikpak/ai-subtitle";
@@ -23,6 +24,7 @@ export function WebPlayer({
 }) {
   const item = items[index];
   const creds = useShelf((state) => state.creds);
+  const rememberProgress = useShelf((state) => state.rememberProgress);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const cuesRef = useRef<AiCue[]>([]);
   const [sheet, setSheet] = useState(false);
@@ -53,6 +55,14 @@ export function WebPlayer({
     setTranscode(false);
     setMpvRemote(false);
   }, [item?.url, prefTick]);
+
+  useEffect(() => {
+    if (!videoEl || !item) return;
+    const progressKey = item.fileId || item.gcid || item.mediaId || item.title || item.url;
+    return attachProgressMemory(videoEl, progressKey, rememberProgress !== false, (saved) => {
+      setNote(`已從 ${formatResumeTime(saved)} 續播`);
+    });
+  }, [videoEl, item?.fileId, item?.gcid, item?.mediaId, item?.title, item?.url, rememberProgress]);
 
   useEffect(() => {
     if (!videoEl || !item) return;

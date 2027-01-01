@@ -347,3 +347,50 @@ export async function patchCachedName(id: string, name: string): Promise<void> {
   });
 }
 
+export async function listCacheStats(): Promise<{ cloudCount: number; localCount: number }> {
+  const db = await openDb();
+  if (!db) return { cloudCount: 0, localCount: 0 };
+  const countOne = (store: string) =>
+    new Promise<number>((resolve) => {
+      if (!db.objectStoreNames.contains(store)) {
+        resolve(0);
+        return;
+      }
+      try {
+        const req = db.transaction(store, "readonly").objectStore(store).count();
+        req.onsuccess = () => resolve(Number(req.result || 0));
+        req.onerror = () => resolve(0);
+      } catch {
+        resolve(0);
+      }
+    });
+  const [cloudCount, localCount] = await Promise.all([countOne(STORE), countOne(LOCAL_STORE)]);
+  return { cloudCount, localCount };
+}
+
+export async function clearListCache(): Promise<void> {
+  const db = await openDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const stores = [STORE, LOCAL_STORE].filter((name) => db.objectStoreNames.contains(name));
+        if (!stores.length) {
+          resolve();
+          return;
+        }
+        const tx = db.transaction(stores, "readwrite");
+        for (const store of stores) tx.objectStore(store).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("mythical-cache-cleared", { detail: { scope: "lists" } }));
+  }
+}
+
+

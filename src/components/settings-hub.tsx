@@ -1,10 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Download, Upload, X } from "lucide-react";
 import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
+import { ACCENT_OPTIONS } from "@/lib/appearance";
 import { APP_BUILD, APP_VERSION, desktopBridge, desktopUpdate } from "@/lib/desktop";
 import { useMist } from "@/lib/mist/store";
 import { useRealm } from "@/lib/realm";
+import { exportSettingsSnapshot, importSettingsSnapshot } from "@/lib/settings-io";
 import { useShelf } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 
@@ -343,6 +345,8 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
   const compact = useMist((s) => s.compact);
   const showPreview = useMist((s) => s.showPreview);
   const frame = useMist((s) => s.frame);
+  const accent = useShelf((s) => s.accent);
+  const setAccent = useShelf((s) => s.setAccent);
   const setTheme = useMist((s) => s.setTheme);
   const setCompact = useMist((s) => s.setCompact);
   const setShowPreview = useMist((s) => s.setShowPreview);
@@ -387,6 +391,34 @@ function ChimeraSetting({ onLogout }: { onLogout: () => void }) {
             >
               深色
             </button>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-mist">強調色主題（與 Phoenix 同步）</p>
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Chimera 強調色主題">
+            {ACCENT_OPTIONS.map((item) => {
+              const active = (accent || "brass") === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setAccent(item.id)}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-2 rounded-xl border px-2.5 text-xs font-medium",
+                    active ? "glass-select font-semibold text-brass" : "border-line/75 bg-ink/55 text-mist hover:text-ivory",
+                  )}
+                >
+                  <span
+                    className="size-3 shrink-0 rounded-full ring-1 ring-white/30"
+                    style={{ backgroundColor: theme === "light" ? item.lightSwatch : item.swatch }}
+                    aria-hidden="true"
+                  />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
         <div className="divide-y divide-line/50">
@@ -481,7 +513,10 @@ function BrowserSetting() {
 function AppSetting() {
   const [homeUrl, setHomeUrl] = useState("");
   const [note, setNote] = useState("");
+  const [backupNote, setBackupNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [versionInfo, setVersionInfo] = useState({ shell: "", web: APP_VERSION, build: APP_BUILD });
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     setHomeUrl(window.location.href);
     let dead = false;
@@ -496,6 +531,41 @@ function AppSetting() {
       dead = true;
     };
   }, []);
+
+  const handleExport = () => {
+    try {
+      const snapshot = exportSettingsSnapshot();
+      const json = JSON.stringify(snapshot, null, 2);
+      const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `mythical-settings-${stamp}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupNote({ ok: true, text: `已匯出設定檔（mythical-settings-${stamp}.json）。` });
+    } catch {
+      setBackupNote({ ok: false, text: "匯出設定失敗，請重試。" });
+    }
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const result = importSettingsSnapshot(parsed);
+      setBackupNote({ ok: result.ok, text: result.message });
+    } catch {
+      setBackupNote({ ok: false, text: "無法解析 JSON 設定檔，請確認檔案未損毀。" });
+    }
+  };
+
   const versionLabel = versionInfo.shell && versionInfo.web && versionInfo.shell !== versionInfo.web
     ? `v${versionInfo.web}（殼 v${versionInfo.shell}）${versionInfo.build ? ` · build ${versionInfo.build}` : ""}`
     : `v${versionInfo.web || versionInfo.shell}${versionInfo.build ? ` · build ${versionInfo.build}` : ""}`;
@@ -563,6 +633,44 @@ function AppSetting() {
           </button>
         </div>
       </section>
+
+      <section className="surface-highlight space-y-3 rounded-2xl border border-line/80 bg-panel/75 p-5 backdrop-blur-md">
+        <div>
+          <h2 className="text-base font-semibold text-ivory">設定備份與還原</h2>
+          <p className="mt-1 text-xs text-mist">
+            匯出／還原 Phoenix 與 Chimera 所有偏好、畫質設定檔、常用釘選與排序記憶（不含登入帳號與金鑰）。
+          </p>
+        </div>
+        {backupNote ? (
+          <p className={cn("text-xs", backupNote.ok ? "text-brass" : "text-danger")}>{backupNote.text}</p>
+        ) : null}
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(event) => void handleImportFile(event)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl glass-select px-4 text-xs font-semibold text-brass"
+          >
+            <Download className="size-3.5" />
+            匯出設定（JSON）
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-ink/60 px-4 text-xs font-medium text-ivory"
+          >
+            <Upload className="size-3.5" />
+            匯入設定（JSON）
+          </button>
+        </div>
+      </section>
+
       <p className="select-text text-right font-mono text-xs tracking-wide text-mist/75">
         Mythical {versionLabel}
       </p>

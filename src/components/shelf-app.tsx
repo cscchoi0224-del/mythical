@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Library } from "@/components/library";
+import { applyAppearanceToDom } from "@/lib/appearance";
 import { pikpakLogin } from "@/lib/pikpak/fns";
 import { useMagnetQueue } from "@/lib/magnet-queue";
 import { readLogin, useShelf } from "@/lib/shelf";
@@ -36,12 +37,17 @@ async function restoreSession() {
 export function ShelfApp() {
   const creds = useShelf((s) => s.creds);
   const theme = useShelf((s) => s.theme);
+  const accent = useShelf((s) => s.accent);
+  const tyndallMode = useShelf((s) => s.tyndallMode);
+  const cardGlow = useShelf((s) => s.cardGlow);
+  const cardHover = useShelf((s) => s.cardHover);
+  const reduceMotion = useShelf((s) => s.reduceMotion);
   const tried = useRef(false);
   const [hydrated, setHydrated] = useState(false);
 
   useIsomorphicLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme ?? "dark";
-  }, [theme]);
+    applyAppearanceToDom({ theme, accent, tyndallMode, cardGlow, cardHover, reduceMotion });
+  }, [theme, accent, tyndallMode, cardGlow, cardHover, reduceMotion]);
 
   useIsomorphicLayoutEffect(() => {
     const finish = () => setHydrated(true);

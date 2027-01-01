@@ -5,6 +5,7 @@ import type { LibraryFile } from "@/lib/library/types";
 import { withAppPrefix } from "@/lib/prefix";
 import { nativeThumb } from "@/lib/pikpak/native-thumb";
 import { noteScroll } from "@/lib/scroll-lane";
+import { useShelf } from "@/lib/shelf";
 import { labelFor, type TagBook } from "@/lib/tags";
 import { loadThumb, peekThumb, storedThumb } from "@/lib/thumb-cache";
 import { useSmoothScroll } from "@/lib/use-smooth-scroll";
@@ -109,6 +110,13 @@ export const FileGrid = memo(function FileGrid({
   paging = false,
   onNearEnd,
 }: FileGridProps) {
+  const smoothScroll = useShelf((s) => s.smoothScroll);
+  const cardGlow = useShelf((s) => s.cardGlow);
+  const reduceMotion = useShelf((s) => s.reduceMotion);
+  const showDuration = useShelf((s) => s.showCardDuration);
+  const showSize = useShelf((s) => s.showCardSize);
+  const showTag = useShelf((s) => s.showCardTag);
+  const showStar = useShelf((s) => s.showCardStar);
   const [wide, setWide] = useState(true);
   const [laneWidth, setLaneWidth] = useState(0);
   const [frame, setFrame] = useState({ scrollTop: 0, height: 720 });
@@ -124,7 +132,7 @@ export const FileGrid = memo(function FileGrid({
   const endRef = useRef(onNearEnd);
   endRef.current = onNearEnd;
   const [deferThumbs, setDeferThumbs] = useState(false);
-  useSmoothScroll(parentRef, 0.12, files.length > 0 || paging, deferThumbs);
+  useSmoothScroll(parentRef, 0.12, (files.length > 0 || paging) && smoothScroll !== false && !reduceMotion, deferThumbs);
   const speedRef = useRef({ top: 0, at: 0, timer: 0, fast: false });
   const scrollPauseRef = useRef({ active: false, timer: 0 });
   const glowRef = useRef<{ card: HTMLElement | null; raf: number; x: number; y: number; target: EventTarget | null }>({
@@ -161,6 +169,11 @@ export const FileGrid = memo(function FileGrid({
     }, 110);
   }, [clearGlow]);
   const reducedRef = useRef(false);
+  const glowEnabledRef = useRef(cardGlow !== false && !reduceMotion);
+  glowEnabledRef.current = cardGlow !== false && !reduceMotion;
+  useEffect(() => {
+    if (!glowEnabledRef.current) clearGlow();
+  }, [cardGlow, reduceMotion, clearGlow]);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -173,7 +186,7 @@ export const FileGrid = memo(function FileGrid({
     return () => mq.removeEventListener?.("change", onChange);
   }, [clearGlow]);
   const handlePointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "touch" || scrollPauseRef.current.active || reducedRef.current) return;
+    if (event.pointerType === "touch" || scrollPauseRef.current.active || reducedRef.current || !glowEnabledRef.current) return;
     const state = glowRef.current;
     state.x = event.clientX;
     state.y = event.clientY;
@@ -459,6 +472,10 @@ export const FileGrid = memo(function FileGrid({
                     fade={desktop}
                     deferThumbs={deferThumbs}
                     eager={index >= viewStart && index < viewEnd}
+                    showDuration={showDuration !== false}
+                    showSize={showSize !== false}
+                    showTag={showTag !== false}
+                    showStar={showStar !== false}
                     starred={isStarredFile(file, starredOverride, starBook, view)}
                     bridge={bridge}
                   />
